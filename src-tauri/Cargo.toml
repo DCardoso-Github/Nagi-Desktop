@@ -1,0 +1,47 @@
+[package]
+name = "nagi"
+version = "0.22.0"
+edition = "2024"
+default-run = "nagi"
+
+[lib]
+name = "nagi_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = {version="0.14",default-features=false,features= ["ring"] }
+fushi_rwkv = { path = "vendor/fushi_rwkv" }
+tauri = {version="2", features= ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = {version="1",features= ["derive"] }
+serde_json = {version="1",features= ["raw_value"] }
+rusqlite = {version="0.41",features= ["bundled", "backup", "collation"] }
+fsrs = { path = "vendor/fsrs" }
+zip = {version="4",default-features=false,features= ["deflate"] }
+uuid = {version="1",features= ["v4"] }
+sha2 = "0.10"
+base64 = "0.22"
+chrono = "0.4"
+anyhow = "1"
+encoding_rs = "0.8"
+zstd = { version = "0.13", default-features = false }
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
+regex = "1"
+quick-xml = "0.42"
+dom_query = "0.30"
+percent-encoding = "2"
+sha1 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {version="0.61",features= ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level=2
+strip=true

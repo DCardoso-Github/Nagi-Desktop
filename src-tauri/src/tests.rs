@@ -1,0 +1,947 @@
+use super::*;
+
+fn sandbox() -> Result<PathBuf> {
+    let root = std::env::temp_dir()
+        .join("nagi-test")
+        .join(uuid::Uuid::new_v4().to_string());
+    data::open(&root)?.execute(
+        "INSERT INTO works(id,title,kind,changed) VALUES('fixture','テスト','Novel',0)",
+        [],
+    )?;
+    Ok(root)
+}
+fn capture() -> Value {
+    json!({"term":"海","reading":"うみ","kind":"term","definition":"mar","source":"teste","ref":"1","target":"海","sentence":"🌊海に行く。","work":"fixture","offset16":2,"pos":0,"deck":"Imersão"})
+}
+#[test]
+fn gpu_settings_survive_reopening_and_reject_invalid_values() -> Result<()> {
+    let root = sandbox()?;
+    let set = |args: Value| execute(&root, "accelerator", &args, None);
+    assert_eq!(set(json!({}))?["device"], "auto");
+    set(json!({"device":"cpu","model":"kanaria"}))?;
+    assert!(set(json!({"device":"auto","model":"online"})).is_err());
+    let stored = set(json!({}))?;
+    assert_eq!(stored["device"], "cpu");
+    assert_eq!(stored["model"], "kanaria");
+    assert!(!accelerator::enabled(&data::open(&root)?));
+    assert!(!accelerator::Audio::Kitsune(4).available(&root));
+    assert!(!accelerator::Audio::Kanaria(4).available(&root));
+    Ok(())
+}
+
+#[test]
+fn distinguish_comic_epub_from_an_illustrated_novel() -> Result<()> {
+    use std::io::Write;
+    let root = sandbox()?;
+    for (layout, expected) in [("pre-paginated", "Mangá"), ("reflowable", "Novel")] {
+        let path = root.join(format!("{layout}.epub"));
+        let mut z = zip::ZipWriter::new(std::fs::File::create_new(&path)?);
+        z.start_file("OEBPS/book.opf", zip::write::SimpleFileOptions::default())?;
+        write!(
+            z,
+            r#"<package><metadata><meta property="rendition:layout">{layout}</meta></metadata>
+            <manifest><item media-type="image/jpeg"/><item media-type="image/png"/></manifest></package>"#
+        )?;
+        z.finish()?;
+        assert_eq!(
+            execute(
+                &root,
+                "library",
+                &json!({"op":"epubKind","path":path}),
+                None
+            )?,
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn one_sense_multiple_contexts() -> Result<()> {
+    let dir = sandbox()?;
+    let mut c = data::open(&dir)?;
+    let mut v = capture();
+    v["offset16"] = json!(1);
+    assert!(data::capture(&dir, &mut c, &v).is_err());
+    v = capture();
+    let first = data::capture(&dir, &mut c, &v)?;
+    assert_eq!(first["created"], true);
+    assert_eq!(data::capture(&dir, &mut c, &v)?["duplicate"], true);
+    v["sentence"] = json!("海に行った。");
+    v["offset16"] = json!(0);
+    assert_eq!(data::capture(&dir, &mut c, &v)?["card"], first["card"]);
+    v["definition"] = json!("imensidão");
+    v["ref"] = json!("2");
+    assert_eq!(data::capture(&dir, &mut c, &v)?["created"], true);
+    let state = execute(&dir, "snapshot", &json!({}), None)?;
+    assert_eq!(state["cards"].as_array().unwrap().len(), 2);
+    assert_eq!(state["examples"].as_array().unwrap().len(), 3);
+    Ok(())
+}
+#[test]
+fn pass_fail_only_and_idempotent() -> Result<()> {
+    let dir = sandbox()?;
+    let mut c = data::open(&dir)?;
+    let card = data::capture(&dir, &mut c, &capture())?;
+    let id = required(&card, "card")?;
+    let options = review::next(&c, id, stamp())?;
+    assert_eq!(options.as_array().unwrap().len(), 2);
+    assert_eq!(options[0]["grade"], 1);
+    assert_eq!(options[1]["grade"], 3);
+    assert_eq!(options[0]["delay"], 60_000);
+    for n in [0, 2, 4, 5] {
+        assert!(review::grade(&mut c, &json!({"id":"bad","card":id,"grade":n,"reps":0})).is_err());
+    }
+    let good = json!({"id":"a","grade":3,"reps":0,"card":id});
+    let result = review::grade(&mut c, &good)?;
+    assert!(result["due"].as_i64().unwrap() > stamp());
+    assert_eq!(review::grade(&mut c, &good)?["repeat"], true);
+    assert!(review::grade(&mut c, &json!({"id":"b","grade":1,"reps":0,"card":id})).is_err());
+    review::grade(&mut c, &json!({"id":"c","grade":1,"reps":1,"card":id}))?;
+    let state = execute(&dir, "snapshot", &json!({}), None)?;
+    assert_eq!(state["cards"][0]["reps"], 2);
+    assert_eq!(state["reviews"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        state["cards"][0]["due"].as_i64().unwrap()
+            - state["cards"][0]["last_review"].as_i64().unwrap(),
+        60_000
+    );
+    Ok(())
+}
+#[test]
+fn session_progress_and_backup() -> Result<()> {
+    let dir = sandbox()?;
+    let mut c = data::open(&dir)?;
+    for n in [15, 30, 46] {
+        data::session(
+            &mut c,
+            &json!({"work":"fixture","id":"same","seconds":n,"position":n}),
+        )?;
+    }
+    let item = data::capture(&dir, &mut c, &capture())?;
+    assert!(rows(&c, "SELECT word_audio FROM cards", [])?[0]["word_audio"] == "");
+    let file = dir.join("media").join("recording.wav");
+    std::fs::write(&file, b"test")?;
+    c.execute(
+        "UPDATE cards SET word_audio=? WHERE id=?",
+        params![file.to_string_lossy(), required(&item, "card")?],
+    )?;
+    let backup = data::backup(&c, &dir, &dir)?;
+    let folder = PathBuf::from(backup.as_str().unwrap());
+    assert_eq!(std::fs::read_dir(folder.join("media"))?.count(), 1);
+    let copy = Connection::open(folder.join("study.sqlite"))?;
+    assert_eq!(
+        copy.query_row("SELECT sum(seconds) FROM sessions", [], |r| r
+            .get::<_, i64>(0))?,
+        46
+    );
+    assert_eq!(
+        copy.query_row("SELECT position FROM works", [], |r| r.get::<_, f64>(0))?,
+        46.
+    );
+    Ok(())
+}
+#[test]
+fn offline_answers_replayed_once_even_if_late() -> Result<()> {
+    let dir = sandbox()?;
+    let mut db = data::open(&dir)?;
+    let mut input = capture();
+    input["definition"] = json!("</script><script>bad()</script>");
+    let item = data::capture(&dir, &mut db, &input)?;
+    let card = required(&item, "card")?;
+    let file = dir.join("media").join("recording.wav");
+    std::fs::write(&file, b"test")?;
+    db.execute(
+        "UPDATE cards SET word_audio=? WHERE id=?",
+        params![file.to_string_lossy(), card],
+    )?;
+    let path = dir.join("session.html");
+    let pack = transfer::export(
+        &dir,
+        &mut db,
+        &json!({"cards":[card],"path":path,"media":true}),
+    )?;
+    let html = std::fs::read_to_string(path)?;
+    assert!(!html.contains("<script>bad()"));
+    assert!(!html.contains(&dir.to_string_lossy().replace("\\", "\\\\")));
+    assert!(html.contains("data:audio/wav;base64,"));
+    let at = stamp();
+    std::thread::sleep(std::time::Duration::from_millis(8));
+    review::grade(
+        &mut db,
+        &json!({"card":card,"id":"local","reps":0,"grade":3}),
+    )?;
+    let vote = json!({"grade":1,"duration":13,"card":card,"stamp":at,"example":item["example"]});
+    let bad = json!({"id":pack["id"],"version":1,"votes":[vote,{"card":"unknown","grade":2}]});
+    assert!(transfer::merge(&mut db, &bad).is_err());
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM reviews", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
+    let batch = json!({"id":pack["id"],"version":1,"votes":[vote]});
+    assert_eq!(transfer::merge(&mut db, &batch)?["applied"], 1);
+    assert_eq!(transfer::merge(&mut db, &batch)?["repeated"], 1);
+    let mut conflict = batch.clone();
+    conflict["votes"][0]["example"] = json!("different");
+    assert!(transfer::merge(&mut db, &conflict).is_err());
+    conflict["votes"][0]["example"] = item["example"].clone();
+    conflict["votes"][0]["grade"] = json!(3);
+    assert!(transfer::merge(&mut db, &conflict).is_err());
+    let state = execute(&dir, "snapshot", &json!({}), None)?;
+    assert_eq!(state["cards"][0]["reps"], 2);
+    assert_eq!(state["reviews"][0]["grade"], 3);
+    assert_eq!(state["cards"][0]["due"], state["reviews"][0]["due"]);
+    assert_eq!(state["reviews"][1]["due"], at + 60_000);
+    assert!(state["instant"].is_null());
+    let srs = dir.join("srs");
+    std::fs::create_dir_all(&srs)?;
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../.tools/rwkv-model/sm113_weights.int8.bin"),
+        srs.join("sm113_weights.int8.bin"),
+    )?;
+    let restored = execute(&dir, "snapshot", &json!({}), None)?;
+    assert!(restored["instant"]["scores"][card].is_number());
+    assert_eq!(state["reviews"], restored["reviews"]);
+    assert_eq!(state["cards"], restored["cards"]);
+    Ok(())
+}
+#[test]
+fn catalog_keeps_user_tracking_and_deduplicates() -> Result<()> {
+    let dir = sandbox()?;
+    let mut db = data::open(&dir)?;
+    let id=catalog::register(&dir,&mut db,&json!({"key":"jiten:100","alias":"anilist:17","kind":"Anime","title":"朝","status":"Planejada","words":500}))?["id"].clone();
+    data::session(
+        &mut db,
+        &json!({"work":id,"units":5,"total":12,"rating":9,"unit":"episódios","status":"Em andamento"}),
+    )?;
+    let update = catalog::register(&dir, &mut db, &json!({"key":"anilist:17","mal":227}))?;
+    assert_eq!(update["id"], id);
+    let snapshot = execute(&dir, "snapshot", &json!({}), None)?;
+    let item = snapshot["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap();
+    assert_eq!(item["units"], 5);
+    assert_eq!(item["rating"], 9);
+    assert_eq!(item["status"], "Em andamento");
+    assert_eq!(
+        serde_json::from_str::<Value>(required(item, "metadata")?)?["words"],
+        500
+    );
+    Ok(())
+}
+
+#[test]
+fn migrate_preserves_links_and_keeps_a_verified_backup() -> Result<()> {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&root)?;
+    let db = Connection::open(root.join("study.sqlite"))?;
+    db.execute_batch(include_str!("schema.sql"))?;
+    db.execute_batch("PRAGMA user_version=1; INSERT INTO works(id,title,kind,path,position,changed) VALUES('old','旧','Novel','D:/lost/book.txt',5,0);INSERT INTO annotations VALUES('old','sync','[1]');")?;
+    drop(db);
+    let c = data::open(&root)?;
+    assert_eq!(
+        rows(
+            &c,
+            "SELECT work,position FROM files JOIN works ON works.id=files.work",
+            []
+        )?[0],
+        json!({"work":"old","position":5.0})
+    );
+    assert_eq!(
+        rows(&c, "SELECT value FROM annotations", [])?[0]["value"],
+        "[1]"
+    );
+    drop(c);
+    drop(data::open(&root)?);
+    assert_eq!(
+        std::fs::read_dir(&root)?
+            .flatten()
+            .filter(|x| x.file_name().to_string_lossy().starts_with("study-antes-"))
+            .count(),
+        1
+    );
+    Ok(())
+}
+#[test]
+fn monitor_series_stability_moves_outage_resume() -> Result<()> {
+    use std::fs;
+    let root = sandbox()?;
+    let dir = root.with_file_name(uuid::Uuid::new_v4().to_string());
+    let season = dir.join("Umibe").join("Season 1");
+    fs::create_dir_all(&season)?;
+    let mut c = data::open(&root)?;
+    library::action(&root, &mut c, &json!({"op":"watch","path":dir}), None)?;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.mp4");
+    let mut buf = fs::read(&src)?;
+    for i in 1..=12 {
+        buf.push(i);
+        fs::write(season.join(format!("Parte {i}.mp4")), &buf)?;
+    }
+    let part = season.join("Parte 13.mp4");
+    fs::write(&part, [1u8, 2])?;
+    library::scan(&mut c, 0)?;
+    assert_eq!(rows(&c, "SELECT count(*) n FROM files", [])?[0]["n"], 0);
+    library::scan(&mut c, 3000)?;
+    assert_eq!(rows(&c, "SELECT count(*) n FROM files", [])?[0]["n"], 12);
+    assert_eq!(rows(&c, "SELECT count(*) n FROM editions", [])?[0]["n"], 1);
+    fs::copy(&src, &part)?;
+    library::scan(&mut c, 4000)?;
+    library::scan(&mut c, 8000)?;
+    fs::write(
+        part.with_extension("ja.srt"),
+        "1\n00:00:01,000 --> 00:00:02,000\n海\n",
+    )?;
+    library::scan(&mut c, 9000)?;
+    library::scan(&mut c, 13000)?;
+    let key = data::add_work(
+        &mut c,
+        &json!({"path":part,"kind":"Vídeo","title":"Repetido"}),
+    )?;
+    let key = key.as_str().unwrap();
+    assert!(data::work(&c, key)?.2.ends_with("ja.srt"));
+    assert_eq!(rows(&c, "SELECT count(*) n FROM files", [])?[0]["n"], 13);
+    data::session(
+        &mut c,
+        &json!({"work":key,"position":11.,"manual":true,"seconds":10}),
+    )?;
+    library::action(&root, &mut c, &json!({"op":"priority","work":key}), None)?;
+    let j = library::action(&root, &mut c, &json!({"op":"next"}), None)?;
+    assert_eq!(j["work"], key);
+    library::action(&root, &mut c, &json!({"op":"pause","value":true}), None)?;
+    assert_eq!(
+        library::action(
+            &root,
+            &mut c,
+            &json!({"op":"progress","work":key,"revision":j["revision"],"page":1,"done":2,"total":10,"body":"音"}),
+            None
+        )?,
+        false
+    );
+    drop(c);
+    let mut c = data::open(&root)?;
+    assert_eq!(
+        library::action(&root, &mut c, &json!({"op":"next"}), None)?,
+        Value::Null
+    );
+    library::action(&root, &mut c, &json!({"op":"pause","value":false}), None)?;
+    assert_eq!(
+        library::action(&root, &mut c, &json!({"op":"next"}), None)?["done"],
+        2
+    );
+    fs::rename(&season, dir.join("Outra"))?;
+    library::scan(&mut c, 14000)?;
+    library::scan(&mut c, 18000)?;
+    assert!(Path::new(&data::work(&c, key)?.0).starts_with(root.join("Biblioteca")));
+    let origin: String = c.query_row(
+        "SELECT source FROM media_origins WHERE work=?",
+        [key],
+        |r| r.get(0),
+    )?;
+    assert!(origin.contains("Outra"));
+    assert_eq!(rows(&c, "SELECT count(*) n FROM files", [])?[0]["n"], 13);
+    let unplug = dir.with_extension("unplugged");
+    fs::rename(&dir, &unplug)?;
+    library::scan(&mut c, 19000)?;
+    assert_eq!(
+        rows(&c, "SELECT count(*) n FROM files WHERE online", [])?[0]["n"],
+        13
+    );
+    fs::rename(&unplug, &dir)?;
+    library::scan(&mut c, 20000)?;
+    library::scan(&mut c, 24000)?;
+    assert_eq!(
+        rows(&c, "SELECT count(*) n FROM files WHERE online", [])?[0]["n"],
+        13
+    );
+    assert_eq!(
+        rows(&c, "SELECT position FROM works WHERE id=?", [key])?[0]["position"],
+        11.
+    );
+    fs::remove_file(dir.join("Outra/Parte 13.ja.srt"))?;
+    let v = execute(&root, "openWork", &json!({"id":key}), None)?;
+    assert!(
+        text(&v, "sub").contains("海") && !text(&v, "sub").contains("朝、海"),
+        "A legenda importada deve continuar disponível após a remoção do original"
+    );
+    Ok(())
+}
+#[test]
+fn replace_only_one_example_without_regrading() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.mp4");
+    let work = data::add_work(&mut c, &json!({"title":"Umibe","path":src,"kind":"Vídeo"}))?;
+    let mut p = capture();
+    let card = data::capture(&root, &mut c, &p)?["card"].clone();
+    p["work"] = work.clone();
+    p["sentence"] = json!("海に行った。");
+    p["offset16"] = json!(0);
+    for s in [1., 12.] {
+        p["cue"] = json!({"body":"海に行った。","s":s,"e":s+2.,"before":"空","after":"朝"});
+        p["pos"] = json!(s);
+        p["end"] = json!(s + 2.);
+        if s > 10. {
+            p["imageFile"] = json!(Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png"));
+        }
+        data::capture(&root, &mut c, &p)?;
+    }
+    review::grade(
+        &mut c,
+        &json!({"id":"v","card":card,"reps":0,"grade":3,"duration":900}),
+    )?;
+    let before = rows(&c, "SELECT * FROM cards", [])?;
+    let original = rows(&c, "SELECT * FROM examples ORDER BY pos", [])?;
+    let mut req = json!({"work":work,"revision":1,"cues":[{"s":1.,"e":3.,"body":"海に行った。"},{"s":10.,"e":11.,"body":"空"},{"s":12.4,"e":14.4,"body":"「海に行った。」"},{"s":16.,"e":17.,"body":"朝"}]});
+    assert_eq!(examples::reconcile(&root, &mut c, &req)?["updated"], 1);
+    assert_eq!(examples::reconcile(&root, &mut c, &req)?["updated"], 0);
+    let after = rows(&c, "SELECT * FROM examples ORDER BY pos", [])?;
+    assert_eq!(after.as_array().unwrap().len(), 3);
+    assert_eq!(original[0], after[0]);
+    assert_eq!(original[1], after[1]);
+    assert_eq!(original[2]["image"], after[2]["image"]);
+    assert_ne!(original[2]["voice"], after[2]["voice"]);
+    assert_eq!(after[2]["offset16"], 1);
+    assert_eq!(before, rows(&c, "SELECT * FROM cards", [])?);
+    assert_eq!(rows(&c, "SELECT count(*) n FROM reviews", [])?[0]["n"], 1);
+    req["cues"][2]["s"] = json!(12.5);
+    req["cues"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"s":16.5,"e":17.5,"body":"海に行った。"}));
+    assert_eq!(examples::reconcile(&root, &mut c, &req)?["pending"], 1);
+    assert_eq!(after, rows(&c, "SELECT * FROM examples ORDER BY pos", [])?);
+    Ok(())
+}
+#[test]
+fn passages_rebuilt_only_for_current_revision() -> Result<()> {
+    let root = sandbox()?;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.txt");
+    let w = execute(
+        &root,
+        "addWork",
+        &json!({"kind":"Novel","title":"Umibe","path":src}),
+        None,
+    )?;
+    let op = |v: Value| execute(&root, "library", &v, None);
+    let job = op(json!({"op":"next"}))?;
+    let old = json!({"op":"finish","work":w,"revision":job["revision"],"state":"done","lines":[{"body":"朝"},{"body":"海と空"}]});
+    assert_eq!(op(old.clone())?, true);
+    assert_eq!(op(json!({"op":"find","query":"海"}))?[0]["position"], 1.0);
+    op(json!({"op":"retry","work":w}))?;
+    let new = op(json!({"op":"next"}))?;
+    assert_eq!(op(old)?, false);
+    op(
+        json!({"op":"finish","work":w,"revision":new["revision"],"state":"done","lines":[{"body":"空と山","s":2.7}]}),
+    )?;
+    assert_eq!(op(json!({"op":"find","query":"海"}))?, json!([]));
+    assert_eq!(op(json!({"op":"find","query":"山"}))?[0]["position"], 2.7);
+    Ok(())
+}
+#[test]
+fn manga_revision_and_manual_correction_survive_retry() -> Result<()> {
+    let dir = sandbox()?;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png");
+    let w = execute(
+        &dir,
+        "addWork",
+        &json!({"kind":"Mangá","title":"Volume","path":src}),
+        None,
+    )?;
+    let op = |p: Value| execute(&dir, "library", &p, None);
+    let job = op(json!({"op":"next"}))?;
+    let layout = json!({"width":200,"height":100,"bubbles":[
+      {"box":[5,5,20,90],"text":"見","glyphs":[[5,5,20,20,0]],"confidence":0.66},
+      {"box":[90,5,180,90],"text":"明日","glyphs":[]}]});
+    let progress = json!({"op":"progress","work":w,"revision":job["revision"],"done":1,"total":2,"page":0,"layout":layout,"body":"見\n明日"});
+    assert_eq!(op(progress.clone())?, true);
+    let edit = json!({"work":w,"page":0,"index":0,"original":"見","value":"海"});
+    let fixed = execute(&dir, "correctBubble", &edit, None)?;
+    assert!(execute(&dir, "correctBubble", &edit, None).is_err());
+    assert_eq!(fixed["bubbles"][0]["glyphs"], json!([]));
+    assert_eq!(fixed["bubbles"][1], layout["bubbles"][1]);
+    assert_eq!(op(progress)?, false);
+    assert_eq!(execute(&dir, "pageLayout", &edit, None)?, fixed);
+    let state = op(json!({"op":"load","work":w}))?;
+    assert_eq!(state["pages"][0]["body"], "海\n明日");
+    assert_eq!(state["pages"][0]["ready"], 1);
+    Ok(())
+}
+#[test]
+fn upgrades_library_v2_without_registering_a_second_file() -> Result<()> {
+    let dir = sandbox()?;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png");
+    let w = execute(
+        &dir,
+        "addWork",
+        &json!({"kind":"Mangá","title":"Volume","path":src}),
+        None,
+    )?;
+    let c = data::open(&dir)?;
+    c.execute_batch(
+        "DROP TABLE page_layouts; PRAGMA user_version=2; UPDATE jobs SET state='done'",
+    )?;
+    c.execute(
+        "INSERT INTO pages VALUES(?,0,'手紙')",
+        [w.as_str().unwrap()],
+    )?;
+    drop(c);
+    let c = data::open(&dir)?;
+    assert_eq!(rows(&c, "SELECT count(*) n FROM files", [])?[0]["n"], 1);
+    assert_eq!(
+        rows(&c, "SELECT state FROM jobs", [])?[0]["state"],
+        "queued"
+    );
+    assert_eq!(rows(&c, "SELECT body FROM pages", [])?[0]["body"], "手紙");
+    Ok(())
+}
+#[test]
+fn audio_publication_obeys_revision_and_does_not_touch_source() -> Result<()> {
+    let dir = sandbox()?;
+    let source = dir.join("voz.wav");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.wav"),
+        &source,
+    )?;
+    let work = execute(
+        &dir,
+        "addWork",
+        &json!({"kind":"Escuta","title":"Som","path":source}),
+        None,
+    )?;
+    let op = |p: Value| execute(&dir, "library", &p, None);
+    let first = op(json!({"op":"next"}))?;
+    let publish = |r: &Value| {
+        op(
+            json!({"op":"speech","work":work,"revision":r,"srt":"1\n00:00:00,500 --> 00:00:02,000\n海"}),
+        )
+    };
+    op(json!({"op":"retry","work":work}))?;
+    let next = op(json!({"op":"next"}))?;
+    assert_eq!(publish(&first["revision"])?, false);
+    assert_eq!(publish(&next["revision"])?, true);
+    assert!(!source.with_extension("srt").exists());
+    let stored = op(json!({"op":"load","work":work}))?;
+    assert!(stored["sub"].as_str().unwrap().contains("海"));
+    Ok(())
+}
+#[test]
+fn manual_alignment_wins_even_if_text_happens_to_match_generated_data() -> Result<()> {
+    let root = sandbox()?;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.txt");
+    let w = execute(
+        &root,
+        "addWork",
+        &json!({"kind":"Novel","title":"Libro","path":src}),
+        None,
+    )?;
+    let op = |v: Value| execute(&root, "library", &v, None);
+    let job = op(json!({"op":"next"}))?;
+    let initial = json!([{"body":"海","s":1,"e":3}]);
+    let req = json!({"op":"sync","work":w,"revision":job["revision"],"items":initial});
+    assert_eq!(op(req.clone())?, true);
+    execute(
+        &root,
+        "note",
+        &json!({"work":w,"field":"sync","value":initial}),
+        None,
+    )?;
+    assert_eq!(op(req)?, false);
+    let new = op(json!({"op":"next"}))?;
+    assert_eq!(
+        op(json!({"op":"sync","work":w,"revision":new["revision"],"items":[]}))?,
+        false
+    );
+    let items = execute(&root, "annotations", &json!({"work":w}), None)?;
+    assert_eq!(items["items"][0]["value"], initial.to_string());
+    Ok(())
+}
+#[test]
+fn card_extras_survive_reopen_and_review_edits() -> Result<()> {
+    let dir = sandbox()?;
+    let mut db = data::open(&dir)?;
+    let card = data::capture(&dir, &mut db, &capture())?["card"].clone();
+    db.execute_batch("DROP TABLE card_extras; PRAGMA user_version=5;")?;
+    db.execute(
+        "INSERT INTO anki_notes VALUES('old',?,'context','Kiku',?)",
+        params![
+            card.as_str(),
+            json!([["RelatedExpression", "海辺"]]).to_string()
+        ],
+    )?;
+    drop(db);
+    let mut db = data::open(&dir)?;
+    assert_eq!(
+        db.query_row("select related from card_extras", [], |r| r
+            .get::<_, String>(0))?,
+        "海辺"
+    );
+    data::modify(
+        &mut db,
+        &json!({"card":card,"memo":"Lembrar da viagem","related":"波、海岸"}),
+    )?;
+    data::modify(&mut db, &json!({"card":card,"mastery":"Dominado"}))?;
+    let state = execute(&dir, "snapshot", &json!({}), None)?;
+    assert_eq!(state["cards"][0]["related"], "波、海岸");
+    assert_eq!(state["cards"][0]["memo"], "Lembrar da viagem");
+    assert_eq!(state["cards"][0]["reps"], 0);
+    assert_eq!(state["examples"].as_array().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn copy_survives_removed_original_and_keeps_distinct_namesakes() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    for (name, body) in [("one", "おはよう"), ("two", "こんにちは")] {
+        let src = root.join(name).join("vol1.txt");
+        std::fs::create_dir_all(src.parent().unwrap())?;
+        std::fs::write(&src, body)?;
+        let p = json!({"path":src,"kind":"Novel","title":name});
+        let key = data::add_work(&mut c, &p)?;
+        assert_eq!(key, data::add_work(&mut c, &p)?);
+        std::fs::remove_file(&src)?;
+        let (stored, _, _) = data::work(&c, key.as_str().unwrap())?;
+        assert!(Path::new(&stored).starts_with(root.join("Biblioteca")));
+        assert_eq!(std::fs::read_to_string(&stored)?, body);
+    }
+    library::scan(&mut c, 4000)?;
+    assert_eq!(
+        rows(
+            &c,
+            "SELECT COUNT(DISTINCT path) n FROM works WHERE path<>''",
+            []
+        )?[0]["n"],
+        2
+    );
+    Ok(())
+}
+
+#[test]
+fn archived_history_stays_on_disk_only() -> Result<()> {
+    let root = sandbox()?;
+    {
+        let c = data::open(&root)?;
+        c.execute_batch(
+            "INSERT OR REPLACE INTO settings(key,value) VALUES
+          ('exam-log','[{\"score\":4}]'), ('learn:cursor','g.1'),
+          ('learn:weekly','180'), ('learn:deck:Meu','1'), ('learn:web:1','{}');",
+        )?;
+    }
+    for op in ["practiceHistory", "pitchBank", "workbook"] {
+        assert!(execute(&root, op, &json!({}), None).is_err());
+    }
+    let snap = execute(&root, "snapshot", &json!({}), None)?;
+    assert!(snap.get("attempts").is_none());
+    let keys: Vec<_> = snap["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect();
+    for key in ["exam-log", "learn:cursor"] {
+        assert!(!keys.contains(&key));
+    }
+    for key in ["learn:weekly", "learn:deck:Meu", "learn:web:1"] {
+        assert!(keys.contains(&key));
+    }
+    {
+        let c = data::open(&root)?;
+        let log: String =
+            c.query_row("SELECT value FROM settings WHERE key='exam-log'", [], |r| {
+                r.get(0)
+            })?;
+        assert_eq!(serde_json::from_str::<Value>(&log)?[0]["score"], 4);
+    }
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn reversible_collection_and_batch_actions() -> Result<()> {
+    let dir = sandbox()?;
+    let mut db = data::open(&dir)?;
+    let id = data::capture(&dir, &mut db, &capture())?["card"].clone();
+    data::trash(&mut db, &json!({"ids":["fixture"],"restore":false}))?;
+    data::batch(&mut db, &json!({"ids":[id],"op":"suspend"}))?;
+    data::batch(&mut db, &json!({"ids":[id],"op":"addTag","value":"mar"}))?;
+    assert!(
+        data::batch(
+            &mut db,
+            &json!({"ids":[id,"inexistente"],"op":"move","value":"Outra"})
+        )
+        .is_err()
+    );
+    let s = execute(&dir, "snapshot", &json!({}), None)?;
+    assert_eq!(s["works"], json!([]));
+    assert_eq!(s["trash"][0]["id"], "fixture");
+    assert_eq!(s["examples"][0]["work"], "fixture");
+    assert_eq!(s["cards"][0]["suspended"], 1);
+    assert_eq!(s["cards"][0]["labels"], "mar");
+    assert_eq!(s["cards"][0]["deck"], "Imersão");
+    data::trash(&mut db, &json!({"ids":["fixture"],"restore":true}))?;
+    data::batch(&mut db, &json!({"ids":[id],"op":"resume"}))?;
+    let s = execute(&dir, "snapshot", &json!({}), None)?;
+    assert_eq!(s["works"][0]["id"], "fixture");
+    assert_eq!(s["cards"][0]["suspended"], 0);
+    Ok(())
+}
+
+#[test]
+fn scoped_reset_and_immersion_metrics() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let mut input = capture();
+    let a = data::capture(&root, &mut c, &input)?;
+    input["deck"] = json!("Outro");
+    let b = data::capture(&root, &mut c, &input)?;
+    for item in [&a, &b] {
+        let v = review::grade(
+            &mut c,
+            &json!({"card":item["card"],"id":item["example"],"example":item["example"],"reps":0,"grade":3}),
+        )?;
+        assert!(v["stamp"].as_i64().unwrap() < v["due"].as_i64().unwrap());
+        assert!(v["stability"].as_f64().unwrap() > 0.);
+    }
+    let card = required(&a, "card")?;
+    c.execute("INSERT INTO offline_pack VALUES('p',?,0)", [card])?;
+    c.execute("UPDATE cards SET mastery='estudando'", [])?;
+    assert!(data::batch(&mut c, &json!({"op":"reset","ids":[card,"unknown"]})).is_err());
+    assert_eq!(
+        rows(&c, "SELECT * FROM reviews", [])?
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    data::batch(&mut c, &json!({"op":"reset","ids":[card]}))?;
+    assert_eq!(rows(&c, "SELECT * FROM offline_pack", [])?, json!([]));
+    assert_eq!(
+        rows(&c, "SELECT * FROM review_examples", [])?
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        rows(
+            &c,
+            "SELECT reps,due,last_review,stability,difficulty,fast,mastery FROM cards WHERE id=?",
+            [card]
+        )?,
+        json!([{"reps":0,"due":0,"last_review":0,"stability":null,"difficulty":null,"fast":null,"mastery":""}])
+    );
+    for n in [10, 25] {
+        data::session(
+            &mut c,
+            &json!({"work":"fixture","id":"s","seconds":n,"pages":3,"chars":n*5,"listening":n-1}),
+        )?;
+    }
+    data::session(
+        &mut c,
+        &json!({"work":"fixture","id":"s","seconds":22,"manual":true}),
+    )?;
+    let db = data::snapshot(&c, &dict::db(&root)?)?;
+    assert_eq!(db["reviews"][0]["card"], b["card"]);
+    assert_eq!(db["examples"].as_array().unwrap().len(), 2);
+    assert_eq!(db["sessions"][0]["listening"], 22);
+    assert_eq!(db["sessions"][0]["chars"], 125);
+    assert_eq!(db["sessions"][0]["pages"], 3);
+    Ok(())
+}
+
+#[test]
+fn recycle_separates_cards_and_deck_trees() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let d = dict::db(&root)?;
+    let mut cards = vec![];
+    for deck in ["A", "A::B", "A::B::C", "AB"] {
+        let mut p = capture();
+        p["deck"] = json!(deck);
+        let id = data::capture(&root, &mut c, &p)?["card"].clone();
+        review::grade(&mut c, &json!({"id":deck,"grade":3,"reps":0,"card":id}))?;
+        cards.push(id);
+    }
+    learning::deck(&mut c, &json!({"name":"A::Vazio"}))?;
+    recycle::change(&mut c, &json!({"op":"cards","ids":[cards[1]]}))?;
+    assert!(recycle::change(&mut c, &json!({"op":"deck","deck":"A","count":3})).is_err());
+    recycle::change(&mut c, &json!({"op":"deck","deck":"A","count":2}))?;
+    let state = data::snapshot(&c, &d)?;
+    for k in ["cards", "reviews", "examples"] {
+        assert_eq!(state[k].as_array().unwrap().len(), 1);
+    }
+    assert_eq!(state["cards"][0]["deck"], "AB");
+    assert!(
+        review::grade(
+            &mut c,
+            &json!({"id":"bad","grade":3,"reps":1,"card":cards[0]})
+        )
+        .is_err()
+    );
+    let items = recycle::list(&c)?;
+    assert_eq!(items.as_array().unwrap().len(), 2);
+    let deck = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["kind"] == "deck")
+        .unwrap();
+    recycle::change(&mut c, &json!({"op":"restore","ids":[deck]}))?;
+    let state = data::snapshot(&c, &d)?;
+    assert_eq!(state["reviews"].as_array().unwrap().len(), 3);
+    assert!(
+        state["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["key"] == "learn:deck:A::Vazio")
+    );
+    let rest = recycle::list(&c)?;
+    recycle::change(&mut c, &json!({"op":"restore","ids":rest}))?;
+    let state = data::snapshot(&c, &d)?;
+    assert_eq!(state["cards"].as_array().unwrap().len(), 4);
+    assert_eq!(state["reviews"].as_array().unwrap().len(), 4);
+    assert_eq!(recycle::list(&c)?, json!([]));
+    Ok(())
+}
+
+#[test]
+fn japanese_names_preserve_sources_and_links() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    for (ext, k, title) in [
+        ("mkv", "Vídeo", "フールナイト 第1話"),
+        ("cbz", "Mangá", "作品 第1巻"),
+        ("txt", "Novel", "作品 第2章"),
+    ] {
+        let src = root.join(format!("Fool.Night.S01E01.{ext}"));
+        std::fs::write(&src, ext)?;
+        if k == "Mangá" {
+            std::fs::write(src.with_extension("mokuro"), "OCR")?;
+        }
+        if k == "Vídeo" {
+            std::fs::write(src.with_extension("ja.srt"), "Legenda")?;
+        }
+        let p = json!({"title":"Arquivo","kind":k,"path":src});
+        let id = data::add_work(&mut c, &p)?;
+        let old = data::work(&c, id.as_str().unwrap())?.0;
+        catalog::identify(
+            &root,
+            &mut c,
+            &json!({"work":id,"op":"save","local":{"title":"Fool Night","episode":1},"state":"manual","result":{"title":"作品","key":"teste"},"copyTitle":title}),
+            None,
+        )?;
+        let (path, _, side) = data::work(&c, id.as_str().unwrap())?;
+        assert!(path.ends_with(&format!("{title}.{ext}")));
+        assert!(src.exists() && Path::new(&path).exists() && !Path::new(&old).exists());
+        assert_eq!(std::fs::read_to_string(&path)?, ext);
+        if k == "Vídeo" {
+            assert_eq!(std::fs::read_to_string(side)?, "Legenda");
+        }
+        if k == "Mangá" {
+            assert!(Path::new(&path).with_extension("mokuro").exists());
+        }
+        assert_eq!(id, data::add_work(&mut c, &p)?);
+        assert_eq!(data::work(&c, id.as_str().unwrap())?.0, path);
+    }
+    Ok(())
+}
+
+#[test]
+fn nagi_roundtrip_and_mobile() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let mut p = capture();
+    p["deck"] = json!("Estudo::N1");
+    let saved = data::capture(&root, &mut c, &p)?;
+    let card = required(&saved, "card")?;
+    let image = root.join("media/test.jpg");
+    std::fs::write(&image, [255u8, 216, 255, 1])?;
+    c.execute(
+        "UPDATE examples SET image=? WHERE card=?",
+        params![image.to_string_lossy(), card],
+    )?;
+    review::grade(
+        &mut c,
+        &json!({"id":"r","card":card,"example":saved["example"],"grade":3,"reps":0}),
+    )?;
+    data::session(
+        &mut c,
+        &json!({"id":"ss","work":"fixture","seconds":28,"chars":75}),
+    )?;
+    p["deck"] = json!("Outro");
+    data::capture(&root, &mut c, &p)?;
+    dict::db(&root)?.execute(
+        "INSERT INTO terms VALUES('海','うみ','mar','Teste','x',1,'term')",
+        [],
+    )?;
+    let path = root.join("x.nagi");
+    let summary = bundle::write(
+        &root,
+        &c,
+        &json!({"deck":"Estudo","works":[],"media":true,"progress":true,"dictionary":true}),
+        &path,
+    )?;
+    assert_eq!(summary["cards"], 1);
+    let next = root.join("new");
+    let mut dest = data::open(&next)?;
+    for _ in 0..2 {
+        bundle::read(&next, &mut dest, &path, false)?;
+    }
+    let state = data::snapshot(&dest, &dict::db(&next)?)?;
+    assert_eq!(state["cards"].as_array().unwrap().len(), 1);
+    assert_eq!(state["cards"][0]["reps"], 1);
+    assert_eq!(state["reviews"].as_array().unwrap().len(), 1);
+    assert_eq!(state["sessions"][0]["seconds"], 28);
+    assert!(Path::new(text(&state["examples"][0], "image")).starts_with(&next));
+    assert_eq!(
+        std::fs::read(text(&state["examples"][0], "image"))?,
+        [255u8, 216, 255, 1]
+    );
+    Ok(())
+}
+
+#[test]
+fn android_pairing_loopback() -> Result<()> {
+    let Some(java) = std::env::var_os("NAGI_TEST_JAVA") else {
+        return Ok(());
+    };
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    c.execute("INSERT INTO cards(id,sense,term,reading,definition,source,created,word_audio,word_synth,deck,kind) VALUES('c1','s','犬','いぬ','cachorro','Teste',1,'',0,'Teste','term')",[])?;
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".tools/android/test");
+    for op in ["send", "receive", "receive"] {
+        let v = handoff::run(
+            &root,
+            &mut c,
+            &json!({"op":op,"loopback":true,"deck":"*","works":[]}),
+        )?;
+        let result = std::process::Command::new(&java)
+            .arg("-cp")
+            .arg(&classes)
+            .arg("local.nagi.immersao.TestPairing")
+            .arg(format!("{} {}", text(&v, "address"), text(&v, "code")))
+            .arg(op)
+            .status()?;
+        let ticket = handoff::run(&root, &mut c, &json!({"op":"status","id":v["id"]}))?;
+        assert_eq!(ticket["state"], "done", "{ticket}");
+        assert!(result.success());
+    }
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM sessions WHERE id='abc'", [], |r| r
+            .get::<_, i64>(0))?,
+        1
+    );
+    assert_eq!(
+        c.query_row("SELECT reps FROM cards WHERE id='c1'", [], |r| r
+            .get::<_, i64>(0))?,
+        1
+    );
+    Ok(())
+}

@@ -1,0 +1,96 @@
+import { describe, it, expect } from 'vitest'
+import { initial, type Card } from './core'
+import { areas, activity, course, coverage, grammarLevel, levels, starter, type Syllabus } from './jlpt'
+const training = { words: [], grammar: [] }
+const card = (term: string, reading: string): Card =>
+  ({
+    term,
+    reading,
+    kind: 'term',
+    reps: 5,
+    stability: 22,
+    due: Date.now() + 600_000,
+    mastery: '',
+  }) as Card
+describe('Trilha JLPT', () => {
+  it('todas as frases permitem destaque literal do alvo e cobrem os cinco níveis', () => {
+    expect(starter).toHaveLength(101)
+    for (const row of starter) {
+      expect(row.example).toContain(row.term)
+      expect(levels).toContain(row.level)
+      expect(row.meaning).toBeTruthy()
+    }
+    for (const level of levels) {
+      const list = course(initial, training).filter((t) => t.level === level)
+      for (const area of areas) expect(list.some((t) => t.area === area)).toBe(true)
+    }
+  })
+  it('extrai nível do cabeçalho do pacote japonês e não de uma fórmula N1 + N2', () => {
+    expect(grammarLevel('【【JLPT N１】文法・例文：〜あっての】')).toBe('1')
+    expect(grammarLevel('[JLPT レベル]\n N4')).toBe('4')
+    expect(grammarLevel('N1 + あってのN2')).toBeUndefined()
+  })
+  it('distingue leituras e sentidos, agrupando duplicatas no nível e mantendo a prioridade da primeira fonte', () => {
+    const idx: Syllabus = {
+      words: [
+        { term: '生', reading: 'なま', level: 'N4' },
+        { term: '生', reading: 'せい', level: 'N2' },
+        { term: '先生', reading: 'せんせい', level: 'N5' },
+      ],
+      grammar: [
+        { term: '〜あっての', definition: '【JLPT N１】', dict: 'A' },
+        { term: 'あっての', definition: '【JLPT N２】', dict: 'B' },
+      ],
+    }
+    const c = card('生', 'ナマ')
+    const gram = { ...card('あっての', 'あっての'), kind: 'grammar' }
+    const list = course({ ...initial, cards: [c, c, gram] }, idx)
+    const vocab = list.filter((t) => t.area === areas[0])
+    expect(coverage(vocab)).toEqual({ total: 3, known: 1, learning: 0, percent: 33 })
+    expect(vocab[0].cards).toBe(2)
+    expect(list.find((t) => t.area === 'Kanji' && t.term === '生')).toMatchObject({
+      level: 'N5',
+      status: 'Aprendendo',
+    })
+    expect(list.filter((t) => t.key === 'gあっての')).toMatchObject([
+      { source: 'A', status: 'Dominado', level: 'N1' },
+    ])
+  })
+  it('prioriza ajuste manual e restaura os estados de revisão', () => {
+    const db = { ...initial, cards: [card('海', 'うみ')] }
+    const tracked = (value: string) =>
+      course({ ...db, settings: [{ key: 'study:v海|うみ', value }] }, training).find(
+        (x) => x.term === '海' && x.area === areas[0],
+      )
+    expect(tracked('Novo')).toMatchObject({ status: 'Novo', manual: true })
+    expect(tracked('')).toMatchObject({ status: 'Dominado', manual: false })
+  })
+  it('soma revisões e tempo em dias locais sem contar registros vazios', () => {
+    const date = new Date(2026, 11, 20, 14)
+    const db = {
+      ...initial,
+      sessions: [{ stamp: +date, seconds: 120, work: 'a', id: 's', note: '', manual: 1 }],
+      reviews: [{ stamp: +new Date(2026, 11, 19, 20), card: 'a', grade: 3 }],
+    }
+    const log = activity(db, date)
+    expect(log.streak).toBe(2)
+    expect(log.today.minutes).toBe(2)
+    expect(log.calendar).toHaveLength(91)
+    expect(activity(db, new Date(2026, 11, 21, 14)).streak).toBe(2)
+    expect(activity(db, new Date(2026, 11, 22, 14)).streak).toBe(0)
+  })
+})
+
+it('deduplica tempos sobrepostos e separa os dias locais', () => {
+  const stamp = +new Date(2026, 2, 10, 23, 58)
+  const sessions = [0, 60].map((offset, i) => ({
+    work: String(i),
+    id: String(i),
+    stamp: stamp + offset * 1000,
+    seconds: 180,
+    note: '',
+    manual: 0,
+  }))
+  const { week } = activity({ ...initial, sessions }, new Date(stamp + 200000))
+  expect(week.slice(-2).map((d) => d.minutes)).toEqual([2, 2])
+})

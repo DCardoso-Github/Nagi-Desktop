@@ -1,0 +1,474 @@
+import { Exchange, ExchangeButton } from './Exchange'
+import { useCardTrash } from './CardTrash'
+import { Trash2 } from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react'
+import {
+  Archive,
+  ArrowDownToLine,
+  ChevronRight,
+  Layers3,
+  ListFilter,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  SquareStack,
+} from 'lucide-react'
+import { call, notifyError, num, type Card, type Data } from './core'
+import { deckGroups } from './deckGroups'
+import { eligible } from './reviewQueue'
+import { Modal, type Services } from './ui'
+import { movePreferences, usePreference } from './preferences'
+
+import { openMenu } from './ContextMenu'
+import { scheduled, optionsFor, type DeckOptions } from './deckOptions'
+export function counts(cards: Iterable<Card>, db: Data, now: number) {
+  let fresh = 0,
+    learning = 0,
+    due = 0
+  for (const card of cards) {
+    if (!eligible(card, db.instant, now)) continue
+    if (!card.reps) fresh++
+    else if (card.stability < 1) learning++
+    else due++
+  }
+  return [fresh, learning, due]
+}
+type Nav = (route: 'Revisão' | 'Cartões' | 'Configurações', seed?: string) => void
+function Options({
+  db,
+  deck,
+  close,
+  go,
+  rename,
+}: {
+  rename: (s: string) => void
+  db: Data
+  deck: string
+  close: () => void
+  go: Nav
+}) {
+  const [, save] = usePreference<DeckOptions | null>(db, 'deck-options.' + deck, null)
+  const [options, change] = useState(() => optionsFor(db, deck))
+  return (
+    <Modal title={deck || 'Todos os baralhos'} close={close}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save(options)
+          close()
+        }}
+      >
+        <section className="deck-limits">
+          <h3>Limites</h3>
+          <div>
+            {(
+              [
+                ['newDaily', 'Novos por dia'],
+                ['reviewDaily', 'Revisões por dia'],
+                ['limit', 'Por sessão'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type="number"
+                  min={0}
+                  max={99999}
+                  value={options[key] ?? 0}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => change({ ...options, [key]: +e.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+          <small>
+            Zero libera todos. Os limites diários valem por baralho e reiniciam à meia-noite.
+          </small>
+        </section>
+        <h3>Apresentação</h3>
+        <div className="deck-pair">
+          <label>
+            Ordem da fila
+            <select
+              value={options.order || 'due'}
+              onChange={(e) => change({ ...options, order: e.target.value as DeckOptions['order'] })}
+            >
+              <option value="due">Revisões primeiro</option>
+              <option value="new">Novos primeiro</option>
+              <option value="mix">Intercalar</option>
+            </select>
+          </label>
+          <label>
+            Cartões novos
+            <select
+              value={options.newOrder || 'old'}
+              onChange={(e) =>
+                change({ ...options, newOrder: e.target.value as DeckOptions['newOrder'] })
+              }
+            >
+              <option value="old">Mais antigos primeiro</option>
+              <option value="recent">Mais recentes primeiro</option>
+            </select>
+          </label>
+        </div>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={options.autoplay !== false}
+            onChange={(e) => change({ ...options, autoplay: e.target.checked })}
+          />
+          Reproduzir palavra e frase ao revelar o verso
+        </label>
+        <label>
+          Frente do cartão
+          <select
+            value={options.writing == null ? 'auto' : String(options.writing)}
+            onChange={(e) =>
+              change({
+                ...options,
+                writing: e.target.value === 'auto' ? undefined : e.target.value === 'true',
+              })
+            }
+          >
+            <option value="auto">Conforme o modelo</option>
+            <option value="false">Palavra em japonês</option>
+            <option value="true">Leitura para treinar a escrita</option>
+          </select>
+        </label>
+        <div className="deck-more">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => go('Cartões', deck ? 'deck:' + deck : '')}
+          >
+            <Search />
+            Explorar cartões
+          </button>
+          <button type="button" className="secondary" onClick={() => go('Configurações', 'review')}>
+            <Settings2 />
+            Agendamento
+          </button>
+          {deck && (
+            <button type="button" className="secondary" onClick={() => rename(deck)}>
+              Renomear ou mover
+            </button>
+          )}
+        </div>
+        {deck && (
+          <label>
+            Copiar opções de
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) change(optionsFor(db, e.target.value))
+              }}
+            >
+              <option value="">Selecionar baralho…</option>
+              {deckGroups(db)
+                .names.filter((n) => n !== deck)
+                .map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+            </select>
+          </label>
+        )}
+        <footer>
+          <button
+            className="textbtn"
+            type="button"
+            onClick={() => {
+              if (deck) {
+                save(null)
+                close()
+              } else change({ limit: 0 })
+            }}
+          >
+            {deck ? 'Herdar opções padrão' : 'Restaurar padrão'}
+          </button>
+          <button className="primary" type="submit">
+            Salvar
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  )
+}
+export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Nav }) {
+  const { db } = api
+  const [outgoing, exportDeck] = useState<string>()
+  const { openTrash, removeDeck, modal } = useCardTrash(api)
+  const [rename, setRename] = useState<string>()
+  const [name, setName] = useState('')
+  const [error, fail] = useState('')
+  const [saving, hold] = useState(false)
+  const changeName = (s: string) => {
+    edit(undefined)
+    setName(s)
+    setRename(s)
+    fail('')
+  }
+  const [target, edit] = useState<string>()
+  const [query, search] = useState('')
+  const { names, groups } = deckGroups(db)
+  const available = useMemo(
+    () => new Set(scheduled(db, db.cards, now, optionsFor(db, ''))),
+    [db, now, target],
+  )
+  const statsFor = (cards: Iterable<Card>) =>
+    counts(
+      [...cards].filter((c) => available.has(c)),
+      db,
+      now,
+    )
+  const rows = useMemo(
+    () =>
+      names.map((name) => ({
+        name,
+        stats: statsFor(groups.get(name)!),
+        size: groups.get(name)!.size,
+      })),
+    [db, now, available],
+  )
+  const visible = rows.filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const [collapsed, toggle] = useState<string[]>([])
+  const total = statsFor(db.cards)
+  const folders = new Map<string, typeof visible>()
+  for (const row of visible) {
+    const root = row.name.split('::')[0]
+    if (!folders.has(root)) folders.set(root, [])
+    folders.get(root)!.push(row)
+  }
+  return (
+    <section className="deck-home">
+      {modal}
+      {outgoing && <Exchange api={api} initial={outgoing} close={() => exportDeck(undefined)} />}
+      <div className="line spread wrap">
+        <div className="line wrap">
+          <button className="secondary" onClick={() => go('Cartões')}>
+            <SquareStack />
+            Explorar cartões
+          </button>
+          <button className="textbtn" onClick={() => go('Cartões', 'anki')}>
+            <ArrowDownToLine />
+            Importar
+          </button>
+          <button className="textbtn" onClick={() => go('Cartões', 'packs')}>
+            <Archive />
+            Baralhos prontos
+          </button>
+          <button className="textbtn" onClick={() => go('Cartões', 'web')}>
+            <Search />
+            Buscar cartões
+          </button>
+          <button className="textbtn" onClick={() => edit('')}>
+            <Settings2 />
+            Opções
+          </button>
+          <ExchangeButton api={api} />
+          <button onClick={openTrash} className="textbtn">
+            <Trash2 />
+            Lixeira
+          </button>
+        </div>
+        <button className="primary" onClick={() => go('Revisão', 'all')}>
+          <ListFilter />
+          Revisão personalizada
+        </button>
+      </div>
+      <div className="line spread wrap deck-caption">
+        <h2>
+          Baralhos <small>{names.length}</small>
+        </h2>
+        <button className="textbtn" onClick={() => changeName('')}>
+          Criar baralho
+        </button>
+        <label className="deck-search">
+          <Search />
+          <input
+            type="search"
+            placeholder="Buscar baralho"
+            aria-label="Buscar baralho"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="deck-table">
+        <div className="deck-line deck-thead">
+          <span>Baralho</span>
+          <span>Novos</span>
+          <span>Aprendendo</span>
+          <span>A revisar</span>
+          <span />
+        </div>
+        {[...folders].map(([folder, children]) => {
+          const grouped = children.some((x) => x.name !== folder)
+          const expanded = !!query.trim() || !collapsed.includes(folder)
+          const all = new Set<Card>()
+          if (grouped) for (const { name } of children) for (const c of groups.get(name)!) all.add(c)
+          return (
+            <Fragment key={folder}>
+              {grouped && (
+                <div
+                  className="deck-line deck-folder"
+                  onContextMenu={(e) =>
+                    openMenu(e, [
+                      {
+                        name: 'Explorar sub-baralhos',
+                        Icon: Search,
+                        run: () => go('Cartões', 'deck:' + folder),
+                      },
+                      { name: 'Opções do grupo', Icon: SlidersHorizontal, run: () => edit(folder) },
+                      { name: 'Renomear ou mover', run: () => changeName(folder) },
+                      { name: 'Exportar baralho', Icon: Archive, run: () => exportDeck(folder) },
+                      removeDeck(folder),
+                    ])
+                  }
+                >
+                  <button
+                    className="deck-name"
+                    aria-expanded={expanded}
+                    disabled={!!query.trim()}
+                    onClick={() =>
+                      toggle(expanded ? [...collapsed, folder] : collapsed.filter((x) => x !== folder))
+                    }
+                  >
+                    <ChevronRight />
+                    <b>{folder}</b>
+                    <small>{children.length}</small>
+                  </button>
+                  {statsFor(all).map((n, i) => (
+                    <b className={n ? 'col-' + i : 'none'} key={i}>
+                      {num(n)}
+                    </b>
+                  ))}
+                </div>
+              )}
+              {expanded &&
+                children.map(({ name, stats, size }) => (
+                  <div
+                    className="deck-line"
+                    key={name}
+                    onContextMenu={(e) =>
+                      openMenu(e, [
+                        {
+                          name: 'Revisar baralho',
+                          Icon: Layers3,
+                          run: () => go('Revisão', 'deck:' + name),
+                        },
+                        {
+                          name: 'Explorar cartões',
+                          Icon: Search,
+                          run: () => go('Cartões', 'deck:' + name),
+                        },
+                        { name: 'Opções do baralho', Icon: SlidersHorizontal, run: () => edit(name) },
+                        { name: 'Renomear ou mover', run: () => changeName(name) },
+                        { name: 'Exportar baralho', Icon: Archive, run: () => exportDeck(name) },
+                        removeDeck(name),
+                      ])
+                    }
+                  >
+                    <button
+                      className={grouped ? 'deck-name child' : 'deck-name'}
+                      aria-label={name}
+                      data-origin={'deck:' + name}
+                      onClick={() => go('Revisão', 'deck:' + name)}
+                    >
+                      <span className="deck-mark">
+                        <Layers3 />
+                      </span>
+                      <span>
+                        <b>
+                          {name === folder
+                            ? name
+                            : name.slice(folder.length + 2).replaceAll('::', ' › ')}
+                        </b>
+                        <small>{num(size)} cartões</small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                    {stats.map((n, i) => (
+                      <b key={i} className={n ? 'col-' + i : 'none'}>
+                        {num(n)}
+                      </b>
+                    ))}
+                    <button
+                      className="icon"
+                      aria-label={'Opções de ' + name}
+                      title="Opções do baralho"
+                      onClick={() => edit(name)}
+                    >
+                      <SlidersHorizontal />
+                    </button>
+                  </div>
+                ))}
+            </Fragment>
+          )
+        })}
+        {!visible.length && (
+          <p>
+            {names.length
+              ? 'Nenhum baralho encontrado.'
+              : 'Importe um baralho ou crie cartões durante a imersão.'}
+          </p>
+        )}
+        {!query && !!names.length && (
+          <div className="deck-line deck-total">
+            <button className="textbtn" onClick={() => go('Revisão', 'all')}>
+              Todos os cartões <ChevronRight />
+            </button>
+            {total.map((n, i) => (
+              <b key={i}>{num(n)}</b>
+            ))}
+          </div>
+        )}
+      </div>
+      {rename !== undefined && (
+        <Modal title={rename ? 'Renomear ou mover' : 'Criar baralho'} close={() => setRename(undefined)}>
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              hold(true)
+              try {
+                await call('deck', { name, old: rename })
+                if (rename)
+                  try {
+                    movePreferences(db, rename, name.trim())
+                  } catch {
+                    api.msg('Baralho movido. Confira os atalhos e limites locais.')
+                  }
+                await api.refresh()
+                setRename(undefined)
+              } catch (e) {
+                fail(notifyError(e))
+              } finally {
+                hold(false)
+              }
+            }}
+          >
+            <label>
+              Nome do baralho
+              <input
+                autoFocus
+                required
+                placeholder="Minhas obras::Novels"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <small>Use dois sinais de dois-pontos para criar um sub-baralho.</small>
+            {error && <p role="alert">{error}</p>}
+            <button className="primary" disabled={saving || !name.trim() || name === rename}>
+              Salvar
+            </button>
+          </form>
+        </Modal>
+      )}
+      {target !== undefined && (
+        <Options rename={changeName} db={db} go={go} deck={target} close={() => edit(undefined)} />
+      )}
+    </section>
+  )
+}

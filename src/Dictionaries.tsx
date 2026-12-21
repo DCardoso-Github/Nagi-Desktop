@@ -1,0 +1,208 @@
+import { useState, useEffect } from 'react'
+import { ChevronUp, ChevronDown, ChevronsUp, LoaderCircle, Check } from 'lucide-react'
+import { type Services } from './ui'
+import { type Data, call, num, notifyError } from './core'
+import { contour, readings, type MetaItem } from './pitch'
+import './dictionary.css'
+
+export function Pitch({ reading, n, source }: { reading: string; n: number; source: string[] }) {
+  const data = contour(reading, n)
+  if (!data) return null
+  const hint =
+    source.join(' · ') + ' · ' + data.type + (n === 0 ? ' · Sem queda' : ' · Queda após a mora ' + n)
+  return (
+    <span className="pitch" tabIndex={0} title={hint} aria-label={hint}>
+      <span className="moras" lang="ja">
+        {data.points.map(({ s, high }, i) => (
+          <span
+            key={i}
+            className={
+              (high ? 'high' : 'low') +
+              (i && high !== data.points[i - 1].high ? ' bend' : '') +
+              (i === data.points.length - 1 ? ' particle' : '')
+            }
+          >
+            {s}
+          </span>
+        ))}
+      </span>
+      <b>[{n}]</b>
+    </span>
+  )
+}
+export function Frequency({
+  term,
+  reading,
+  compact = false,
+  mode = 'all',
+}: {
+  term: string
+  reading: string
+  compact?: boolean
+  mode?: 'pitch' | 'freq' | 'all'
+}) {
+  const [rows, set] = useState<MetaItem[]>([])
+  useEffect(() => {
+    let live = true
+    set([])
+    call<MetaItem[]>('frequencies', { term, reading })
+      .then((r) => {
+        if (live) set(r)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [term, reading])
+  const { frequencies, accents, records } = readings(rows, reading)
+  if (mode !== 'pitch' && term === reading && /[\p{Script=Han}]/u.test(term))
+    for (const r of records.filter((x) => x.kanji))
+      frequencies.push([r.label, [...r.specific, ...r.general].join(' · ')])
+  if ((mode === 'freq' || !accents.length) && (mode === 'pitch' || !frequencies.length)) return null
+  return (
+    <div className={'phonetics' + (compact ? ' compact' : '')}>
+      {mode !== 'freq' && accents.length > 0 && (
+        <div className="accentline">
+          {accents.map(([n, src]) => (
+            <Pitch key={n} n={n} reading={reading} source={src} />
+          ))}
+        </div>
+      )}
+      {mode !== 'pitch' && frequencies.length > 0 && (
+        <div className="freq">
+          {frequencies.map(([k, v]) => (
+            <small key={k}>
+              {k} <b>{v}</b>
+            </small>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+type Packs = Data['packages']
+export function DictionarySettings({ api, pending }: { api: Services; pending: boolean }) {
+  const original = api.db.packages
+  const [busy, wait] = useState(false),
+    [items, change] = useState(original)
+  useEffect(() => change(original), [original])
+  const locked = pending || busy
+  async function commit(list: Packs, reset = false) {
+    if (locked) return
+    wait(true)
+    change(list)
+    try {
+      await call('dictionaryPrefs', {
+        reset,
+        items: list.map(({ title, enabled }) => ({ title, enabled })),
+      })
+      await api.refresh()
+    } catch (e) {
+      change(original)
+      api.msg(notifyError(e))
+    } finally {
+      wait(false)
+    }
+  }
+  function move(from: number, to: number) {
+    if (from === to || to < 0 || to >= items.length) return
+    const a = [...items]
+    const [x] = a.splice(from, 1)
+    a.splice(to, 0, x)
+    commit(a)
+  }
+  if (!items.length) return <p>Importe os seus dicionários Yomitan v3 para começar.</p>
+  return (
+    <>
+      <div className="dictinfo">
+        <div>
+          <strong>Ordem de consulta</strong>
+          <p>O primeiro dicionário com resultado será usado ao adicionar um cartão diretamente.</p>
+        </div>
+        <small className="line" role="status">
+          {busy ? <LoaderCircle /> : <Check />}
+          {items.filter((d) => d.enabled).length} ativos
+        </small>
+        <button
+          className="textbtn"
+          disabled={locked}
+          title="Restaurar a ordem e as ativações do seu perfil"
+          onClick={() => commit(items, true)}
+        >
+          Restaurar padrão
+        </button>
+        <button
+          disabled={locked || items.every((p) => p.enabled)}
+          className="secondary"
+          onClick={() => commit(items.map((p) => ({ ...p, enabled: 1 })))}
+        >
+          Ativar todos
+        </button>
+      </div>
+      {items.map((p, i) => (
+        <div key={p.title} className={'row dictrow' + (p.enabled ? '' : ' inactive')}>
+          <button
+            role="switch"
+            aria-checked={!!p.enabled}
+            className="dictswitch"
+            aria-label={p.title}
+            disabled={locked}
+            title={p.enabled ? 'Desativar' : 'Ativar'}
+            onClick={() =>
+              commit(items.map((a) => (a.title === p.title ? { ...a, enabled: a.enabled ? 0 : 1 } : a)))
+            }
+          >
+            <i />
+          </button>
+          <select
+            className="dictorder"
+            aria-label={'Prioridade de ' + p.title}
+            value={i}
+            disabled={locked}
+            onChange={(e) => move(i, Number(e.target.value))}
+          >
+            {items.map((_, n) => (
+              <option value={n} key={n}>
+                {n + 1}
+              </option>
+            ))}
+          </select>
+          <div className="grow">
+            <b>{p.title}</b>
+            <small>Revisão {p.revision}</small>
+          </div>
+          <small>{num(p.entries)} registros</small>
+          <div className="line">
+            <button
+              disabled={locked || !i}
+              className="icon"
+              title="Mover ao topo"
+              aria-label={'Mover ao topo ' + p.title}
+              onClick={() => move(i, 0)}
+            >
+              <ChevronsUp />
+            </button>
+            <button
+              disabled={locked || !i}
+              className="icon"
+              title="Subir"
+              aria-label={'Subir ' + p.title}
+              onClick={() => move(i, i - 1)}
+            >
+              <ChevronUp />
+            </button>
+            <button
+              disabled={locked || i === items.length - 1}
+              className="icon"
+              title="Descer"
+              aria-label={'Descer ' + p.title}
+              onClick={() => move(i, i + 1)}
+            >
+              <ChevronDown />
+            </button>
+          </div>
+        </div>
+      ))}
+    </>
+  )
+}

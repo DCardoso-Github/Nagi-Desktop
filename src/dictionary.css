@@ -1,0 +1,163 @@
+.dictinfo {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 4px 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.dictinfo > div {
+  flex: 1;
+}
+.dictinfo strong {
+  font-size: 16px;
+}
+.dictinfo p {
+  max-width: 58ch;
+  margin: 5px 0 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+.dictinfo small {
+  color: var(--mint);
+}
+.dictinfo svg {
+  width: 16px;
+}
+.dictrow.inactive .grow,
+.dictrow.inactive > small {
+  opacity: 0.52;
+}
+.dictrow .line {
+  gap: 3px;
+}
+.dictrow .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dictrow select.dictorder {
+  width: 70px;
+  flex: none;
+  padding: 7px 8px;
+  font-size: 13px;
+  text-align: center;
+  background-position: right 8px center;
+}
+.dictrow .icon {
+  width: 30px;
+  height: 30px;
+}
+.dictrow .icon svg {
+  width: 17px;
+}
+.dictswitch {
+  width: 36px;
+  height: 21px;
+  border-radius: 50px;
+  background: var(--muted);
+  padding: 3px;
+  justify-content: start;
+  flex: none;
+}
+.dictswitch i {
+  height: 15px;
+  width: 15px;
+  display: block;
+  background: white;
+  border-radius: 50%;
+  transition: translate 0.16s ease;
+}
+.dictswitch[aria-checked='true'] {
+  background: var(--brand);
+}
+.dictswitch[aria-checked='true'] i {
+  translate: 15px;
+}
+.phonetics {
+  display: grid;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  margin-block: 4px;
+}
+.accentline {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pitch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+  cursor: help;
+}
+.pitch b {
+  color: var(--accent);
+}
+.pitch small {
+  color: var(--dim);
+  font-size: 11px;
+}
+.moras {
+  display: flex;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+}
+.moras > span {
+  padding: 1px;
+  position: relative;
+  min-width: 14px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.moras > span::before,
+.moras > span.bend::after {
+  content: '';
+  position: absolute;
+  background: var(--mint);
+  left: 0;
+}
+.moras > span::before {
+  width: 100%;
+  height: 2px;
+  bottom: 0;
+}
+.moras > span.high::before {
+  top: 0;
+  bottom: auto;
+}
+.moras > span.bend::after {
+  height: 100%;
+  width: 1.5px;
+  top: 0;
+}
+.moras > span.particle {
+  opacity: 0.58;
+}
+.phonetics.compact .freq,
+.phonetics.compact .accentline {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  align-items: center;
+  max-width: 100%;
+}
+.phonetics.compact .freq small {
+  flex: none;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.meaning .phonetics .freq {
+  display: none;
+}
+.meaning .phonetics {
+  margin: 4px 0 10px;
+}
+.meaning .accentline {
+  justify-content: safe center;
+}

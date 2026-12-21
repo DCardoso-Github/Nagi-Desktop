@@ -1,0 +1,67 @@
+{
+  "runtime": [
+    {
+      "file": "Nagi-ONNX-0.22.0.zip",
+      "url": "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-ONNX-0.22.0.zip",
+      "sha": "5e96db53e026673648938cc07f2073ca39b968dec3e5da9556d3aa911f9afe1d"
+    }
+  ],
+  "speech": [
+    {
+      "file": "Nagi-Whisper-0.22.0.zip",
+      "url": "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-Whisper-0.22.0.zip",
+      "sha": "6fb7bf4e0429dd58378d9a63f12e8620a8f8101a0a432038393bcd6744474601"
+    }
+  ],
+  "fushi-subs": [
+    {
+      "file": "Nagi-ReazonSpeech-0.22.0.zip",
+      "url": "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-ReazonSpeech-0.22.0.zip",
+      "sha": "2408d9e658f5e7dc8c80c0986de9498722eab791becc017bc49df8ad43a17b0d"
+    }
+  ],
+  "ocr": [
+    {
+      "file": "model.onnx",
+      "url": "https://huggingface.co/muscgab/manga-ocr-charspot-small/resolve/72ca29202673880ca9c67b1c02c107535be4472b/model.onnx",
+      "sha": "05fb79760f8e3dbc989b61f23a34c46b511818a2166573ce7e41d994f4403843"
+    },
+    {
+      "file": "vocab.json",
+      "url": "https://huggingface.co/muscgab/manga-ocr-charspot-small/resolve/72ca29202673880ca9c67b1c02c107535be4472b/vocab.json",
+      "sha": "9f72fc7852b1432bcb61b3b94b2e4cd8abef52b01e9051550a6a3070e2b314d5"
+    },
+    {
+      "file": "detector.onnx",
+      "url": "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/16e8a622f91fabc6b5b65c96d32d1183f8843546/detector-v4-s_int8.onnx",
+      "sha": "5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79"
+    }
+  ],
+  "alignment": [
+    {
+      "file": "forced_aligner.onnx",
+      "url": "https://huggingface.co/monun/Qwen3-ForcedAligner-0.6B-ONNX-W8A16/resolve/86b05d5a31ee5cf44059af194aba02aa3cec2d32/forced_aligner.onnx",
+      "sha": "d1f9e02a3a35f9b82dd0c48bb674d0bd82f27532cbbcf9f1805f0487ce4c598a"
+    },
+    {
+      "file": "forced_aligner.onnx.data",
+      "url": "https://huggingface.co/monun/Qwen3-ForcedAligner-0.6B-ONNX-W8A16/resolve/86b05d5a31ee5cf44059af194aba02aa3cec2d32/forced_aligner.onnx.data",
+      "sha": "b81909a2681b86bf3cd49a05986d4e678e067152ced5f4eb41892f472bc060f1"
+    },
+    {
+      "file": "LICENSE",
+      "url": "https://huggingface.co/monun/Qwen3-ForcedAligner-0.6B-ONNX-W8A16/resolve/86b05d5a31ee5cf44059af194aba02aa3cec2d32/LICENSE",
+      "sha": "a44a6081c73ad75f0255bb2bb5cab74ef1829565a895a24e53a4f11290ab7655"
+    },
+    {
+      "file": "NOTICE",
+      "url": "https://huggingface.co/monun/Qwen3-ForcedAligner-0.6B-ONNX-W8A16/resolve/86b05d5a31ee5cf44059af194aba02aa3cec2d32/NOTICE",
+      "sha": "1378efa08b7b59e1c7bc2d4b419b8220acdf5ef58aff908a62ab66db4c590176"
+    },
+    {
+      "file": "vocab.json",
+      "url": "https://huggingface.co/monun/Qwen3-ForcedAligner-0.6B-ONNX-W8A16/resolve/86b05d5a31ee5cf44059af194aba02aa3cec2d32/vocab.json",
+      "sha": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    }
+  ]
+}

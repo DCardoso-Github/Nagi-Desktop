@@ -1,0 +1,1087 @@
+.jtext > span.found-word,
+.jtext > span.found-word:hover {
+  color: var(--hl);
+  background: var(--active);
+  box-shadow: 0 2px var(--accent);
+}
+.minipop {
+  --surface: #191921;
+  --surface-raised: #21212d;
+  --entry-ink: #f3f2fc;
+  --detail: #b2afc4;
+  --tint: #b59bff;
+  --rule: #ffffff16;
+  --lift: #ffffff0a;
+  --violet: #9676ff1f;
+  --pitch: #7ee6c6;
+  --readingfont: 'Yu Gothic UI', 'Meiryo', 'Noto Sans JP', sans-serif;
+  position: fixed;
+  z-index: 15;
+  isolation: isolate;
+  container-type: size;
+  color: var(--entry-ink);
+  background: var(--surface);
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--tint) 24%, var(--rule));
+  box-shadow:
+    0 2px 3px #08062522,
+    0 10px 30px #08062238,
+    0 28px 90px #03031450;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  font:
+    14px/1.5 'Inter Variable',
+    var(--readingfont);
+  text-align: left;
+  animation: openlex 0.17s cubic-bezier(0.2, 0.78, 0.39, 1);
+}
+:root[data-theme='light'] .minipop:where([data-palette='auto'], :not([data-palette])) {
+  --surface: #fff;
+  --surface-raised: #fafaff;
+  --entry-ink: #202034;
+  --detail: #656277;
+  --tint: #6440bf;
+  --rule: #2514541a;
+  --lift: #40266d0b;
+  --violet: #7441f112;
+  --pitch: #047969;
+  box-shadow:
+    0 4px 12px #2616470d,
+    0 22px 70px #2b17422b,
+    0 2px 5px #2822491a;
+}
+.lexpane:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+.minipop
+  :where(
+    header,
+    footer,
+    .statstrip,
+    .mainpitch,
+    .popword,
+    .lexactions,
+    .popcontext,
+    .poprow,
+    .popactions,
+    .poppatterns,
+    .pitchrow,
+    .rankset
+  ) {
+  display: flex;
+  align-items: center;
+}
+.minipop button {
+  color: inherit;
+  font-family: inherit;
+  gap: 6px;
+}
+.minipop button:disabled {
+  cursor: default;
+}
+.minipop svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.85;
+}
+.minipop :is(button, select, .popdef):focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+.lextop {
+  position: relative;
+  flex: none;
+  max-height: 55%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(ellipse at 0 -30%, var(--violet) 0%, transparent 75%), var(--surface-raised);
+  padding: 15px 21px 13px;
+  border-bottom: 1px solid var(--rule);
+}
+.lextop header {
+  min-height: 54px;
+  gap: 10px;
+  justify-content: space-between;
+}
+.popword {
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  row-gap: 5px;
+  align-items: center;
+}
+.lexeme {
+  font: 600 37px/1.21 var(--jp);
+  letter-spacing: 0.025em;
+  overflow-wrap: anywhere;
+}
+.lexeme ruby {
+  ruby-position: over;
+}
+.lexeme rt {
+  color: var(--tint);
+  font: 600 14px/1.19 var(--readingfont);
+  letter-spacing: 0.075em;
+}
+.lexlevel {
+  background: var(--violet);
+  color: var(--tint);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.lexactions {
+  gap: 5px;
+}
+.minipop .lexiconbutton,
+.minipop .popadd {
+  border-radius: 11px;
+  min-height: 0;
+  padding: 0;
+  width: 33px;
+  height: 33px;
+  flex: none;
+  color: var(--detail);
+  background: transparent;
+}
+.minipop .lexiconbutton.listen {
+  background: var(--violet);
+  color: var(--tint);
+  width: 38px;
+  height: 38px;
+  border: 1px solid color-mix(in srgb, var(--tint) 16%, transparent);
+}
+.minipop .lexiconbutton.listen svg {
+  width: 21px;
+  height: 21px;
+}
+.minipop .lexiconbutton:hover,
+.minipop .lexiconbutton[aria-pressed='true'],
+.minipop .popadd:hover,
+.minipop .editword:hover {
+  color: var(--tint);
+  background: var(--violet);
+}
+.minipop .statstrip {
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: nowrap;
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.mainpitch {
+  min-width: 0;
+  max-width: 55%;
+  overflow: auto;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+  padding-right: 6px;
+}
+.minipop .pitch {
+  font-weight: 550;
+  gap: 6px;
+}
+.minipop .moras {
+  font: 600 15px var(--readingfont);
+}
+.minipop .moras > span {
+  height: 24px;
+  min-width: 12px;
+}
+.minipop .moras > span::before,
+.minipop .moras > span.bend::after {
+  background: var(--pitch);
+}
+.minipop .pitch b {
+  color: var(--pitch);
+  font-weight: 600;
+  font-size: 12px;
+}
+.minipop .pitch small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--detail);
+}
+.rankpill {
+  font-size: 11.5px;
+  line-height: 1.52;
+  border-radius: 7px;
+  color: var(--detail);
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  border: 1px solid var(--rule);
+  background: var(--lift);
+  overflow: hidden;
+}
+.rankpill small,
+.rankpill b {
+  padding: 3px 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rankpill small {
+  font-size: 11px;
+  font-weight: 550;
+}
+.rankpill b {
+  background: var(--violet);
+  color: var(--tint);
+  font-weight: 650;
+}
+.minipop .statsbutton {
+  margin-left: auto;
+  flex: none;
+  gap: 2px;
+  padding: 5px;
+  color: var(--detail);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.statsbutton svg,
+.deckchoice svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+.minipop .statsbutton:hover {
+  background: var(--lift);
+  color: var(--tint);
+}
+.popstats {
+  margin-top: 10px;
+  border: 1px solid var(--rule);
+  padding: 13px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.popstats h4 {
+  font-size: 12px;
+  margin: 0 0 7px;
+  font-weight: 600;
+}
+.popstats h4:not(:first-child) {
+  margin-top: 15px;
+}
+.popstats .pitchrow {
+  gap: 10px;
+  margin-block: 6px;
+  flex-wrap: wrap;
+}
+.popstats .pitchrow > small {
+  font-size: 11px;
+  color: var(--detail);
+  overflow-wrap: anywhere;
+}
+.popstats .rankset {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.popcontext {
+  color: var(--detail);
+  gap: 10px;
+  margin-top: 12px;
+}
+.popcontext > div {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 16px/1.6 var(--readingfont);
+}
+.popcontext svg {
+  color: var(--tint);
+  width: 16px;
+  height: 16px;
+}
+.popcontext mark {
+  color: var(--tint);
+  font-weight: 700;
+}
+.popcontext small {
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--detail);
+  background: var(--lift);
+  border: 1px solid var(--rule);
+  padding: 2px 7px;
+  border-radius: 7px;
+}
+.poplist {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding: 2px 10px 15px 18px;
+  scroll-padding-block: 10px;
+}
+.dictflow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-block: 9px;
+  --frame: var(--rule, var(--line));
+}
+.lexform {
+  min-width: 0;
+}
+.lexsource {
+  border-radius: 14px;
+  border: 1px solid var(--frame);
+  background: color-mix(in srgb, var(--surface-raised, var(--active)) 55%, transparent);
+  padding: 0 4px 7px;
+  min-width: 0;
+  scroll-margin-block: 2px;
+}
+.lexsource + .lexsource {
+  margin-top: 9px;
+}
+.sourcetitle,
+.flowheading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.sourcetitle {
+  padding: 9px 8px 4px;
+  justify-content: space-between;
+  line-height: 1.4;
+  margin-bottom: 0;
+}
+.sourcetitle span {
+  overflow-wrap: anywhere;
+  font: 650 12px/1.5 var(--readingfont);
+  padding: 2px 8px;
+  color: var(--tint);
+  background: var(--violet);
+  border-radius: 6px;
+}
+.sourcetitle small,
+.flowheading small {
+  color: var(--detail);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 45%;
+}
+.flowheading {
+  padding: 14px 6px 10px;
+  row-gap: 5px;
+  flex-wrap: wrap;
+}
+.flowheading .lexeme,
+.minipop .flowheading .lexeme {
+  font-size: 25px;
+}
+.flowheading .lexeme rt {
+  font-size: 12px;
+}
+.flowheading .listen {
+  margin-left: auto;
+}
+.poprow {
+  align-items: flex-start;
+  display: flex;
+  gap: 2px;
+  position: relative;
+  padding-inline: 0 4px;
+  margin: 0;
+  border: 0;
+}
+.poprow.picked::before {
+  content: '';
+  width: 3px;
+  background: var(--tint);
+  position: absolute;
+  border-radius: 4px;
+  left: -5px;
+  top: 4px;
+  bottom: 4px;
+}
+.poprow .popdef:hover {
+  background: var(--lift, var(--active));
+}
+.popdef {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  align-items: start;
+  cursor: pointer;
+  user-select: text;
+  padding: 10px 6px 11px 10px;
+  border-radius: 12px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.poprow .ordinal {
+  display: grid;
+  place-items: center;
+  grid-column: 1;
+  background: var(--lift);
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 650;
+  width: 22px;
+  height: 22px;
+  color: var(--detail);
+  line-height: 1;
+  margin-top: 3px;
+}
+.poprow.picked .ordinal {
+  background: #8260e5;
+  color: #fff;
+}
+.sensecopy {
+  min-width: 0;
+  font: 400 17px/1.72 var(--readingfont);
+  color: var(--entry-ink);
+  grid-column: 2;
+  line-break: strict;
+  text-wrap: pretty;
+}
+.sensecopy .wordclass {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tint);
+  background: var(--violet);
+  padding: 1px 5px;
+  margin-right: 6px;
+  border-radius: 5px;
+}
+.sensecopy .glossbody {
+  white-space: pre-line;
+}
+.sensecopy rt {
+  font-size: 0.58em;
+  color: var(--tint);
+}
+.sensecopy .cited {
+  color: var(--detail);
+  font-size: 0.95em;
+}
+.minipop .popadd {
+  margin-top: 8px;
+  background: var(--lift);
+  border: 1px solid var(--rule);
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+.minipop .picked .popadd {
+  color: var(--tint);
+  border-color: color-mix(in srgb, var(--tint) 28%, transparent);
+  background: var(--violet);
+}
+.minipop .popadd:not(:disabled):hover {
+  color: white;
+  background: var(--brand);
+}
+.minipop .popadd:disabled {
+  opacity: 1;
+  color: var(--mint);
+}
+.lexempty,
+.lexend {
+  font-size: 12px;
+  color: var(--detail);
+  text-align: center;
+  padding: 20px;
+  grid-column: 1/-1;
+}
+.lexempty {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  min-height: 100%;
+  font-size: 13px;
+}
+.lexempty b {
+  color: var(--entry-ink);
+  font-size: 15px;
+}
+.lexempty svg {
+  width: 26px;
+  height: 26px;
+  color: var(--tint);
+}
+.poppatterns {
+  gap: 8px;
+  white-space: nowrap;
+  overflow-x: auto;
+  flex: none;
+  padding: 8px 18px;
+  border-top: 1px solid var(--rule);
+  color: var(--detail);
+}
+.minipop .pattern {
+  border-radius: 8px;
+  padding: 4px 8px;
+  background: var(--lift);
+  color: var(--tint);
+  font: 600 13px var(--readingfont);
+}
+.minipop .error {
+  display: block;
+  margin: 0 18px;
+  padding: 6px 0;
+  max-height: 58px;
+  overflow: auto;
+  font-size: 12px;
+}
+.minipop footer {
+  flex: none;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+  background: var(--surface-raised);
+  padding: 13px 19px;
+}
+.deckchoice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  position: relative;
+  font-size: 13px;
+  min-width: 0;
+  max-width: 38%;
+  margin-right: auto;
+}
+.minipop .deckchoice select {
+  appearance: none;
+  background: none;
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+  letter-spacing: 0;
+  line-height: 1.3;
+  padding: 10px 23px 10px 29px;
+  border: 1px solid transparent;
+  font:
+    550 13px 'Inter Variable',
+    sans-serif;
+  color: var(--entry-ink);
+  text-overflow: ellipsis;
+}
+.minipop .deckchoice select:hover {
+  background: var(--lift);
+}
+.deckchoice > svg {
+  position: absolute;
+  left: 4px;
+  pointer-events: none;
+  color: var(--detail);
+}
+.deckchoice > svg:last-child {
+  left: auto;
+  right: 4px;
+}
+.minipop .editword {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--detail);
+  padding: 9px;
+  border-radius: 10px;
+}
+.minipop footer .primary {
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 15px;
+  height: 40px;
+  min-height: 0;
+  flex: none;
+  border-radius: 12px;
+  gap: 7px;
+  background: linear-gradient(128deg, #815ef4, #6845dd);
+  box-shadow:
+    0 3px 14px #4931c026,
+    inset 0 1px #ffffff40;
+}
+.minipop footer .primary:hover {
+  filter: brightness(1.09);
+}
+.minipop .primary .keyhint {
+  width: 15px;
+  opacity: 0.72;
+  margin-left: 6px;
+}
+.minipop .lextop:has(.popstats) .popcontext {
+  display: none;
+}
+.minipop .lexsource .poprow:has(.popdef:focus-visible) .ordinal {
+  background: var(--brand);
+  color: white;
+}
+.minipop .lexpane:not([hidden]) {
+  animation: fadelex 0.16s ease-out;
+}
+@keyframes fadelex {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.minipop .popspin {
+  animation: lexspin 0.78s linear infinite;
+}
+@container (max-width:455px) {
+  .minipop .copyword,
+  .minipop .editword span,
+  .minipop .primary .keyhint,
+  .statstrip .pitch small {
+    display: none;
+  }
+  .minipop .lextop,
+  .minipop footer {
+    padding-inline: 12px;
+  }
+  .minipop .poplist {
+    padding-inline: 10px 5px;
+  }
+  .minipop footer,
+  .minipop .popword {
+    gap: 5px;
+  }
+  .minipop .lexeme {
+    font-size: 30px;
+  }
+  .minipop .lexactions {
+    gap: 2px;
+  }
+  .minipop .deckchoice {
+    max-width: 37%;
+  }
+  .minipop .primary {
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 715px) {
+  .minipop .lextop {
+    padding-block: 9px;
+  }
+  .lextop header {
+    min-height: 46px;
+  }
+  .minipop .popcontext,
+  .minipop .statstrip {
+    margin-top: 7px;
+  }
+  .minipop footer {
+    padding-block: 9px;
+  }
+}
+@keyframes lexspin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes openlex {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .minipop,
+  .minipop .lexpane:not([hidden]),
+  .minipop .popspin {
+    animation: none;
+  }
+}
+.sensecontent {
+  flex: 1;
+  min-width: 0;
+}
+.sensecontent .glossbody[lang='en'] {
+  font:
+    430 15px/1.7 'Inter Variable',
+    var(--readingfont);
+}
+.senseaside {
+  padding: 0 4px 2px 38px;
+  font: 400 14.5px/1.55 var(--readingfont);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--detail);
+}
+.sensenotes {
+  margin: 3px 0;
+}
+.senseexamples .phrasepair:not(.bilingual) + .phrasepair {
+  margin-left: 3px;
+}
+.senseexamples .bilingual {
+  display: block;
+  color: var(--entry-ink);
+}
+.senseaside small {
+  display: inline;
+  font:
+    650 10.5px 'Inter Variable',
+    sans-serif;
+  color: var(--tint);
+  margin-right: 7px;
+}
+
+.senseaside rt {
+  color: var(--tint);
+  font-size: 0.57em;
+}
+.phrasepair + .phrasepair {
+  margin-top: 4px;
+}
+.phrasepair .translation {
+  display: block;
+  font:
+    420 13.5px/1.5 'Inter Variable',
+    sans-serif;
+  color: var(--detail);
+  margin-top: 0;
+}
+@container (max-width:455px) {
+  .popcontext small {
+    max-width: 43%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .senseaside {
+    padding-left: 12px;
+  }
+}
+@container (max-height:575px) {
+  .minipop .lextop {
+    padding-block: 7px;
+  }
+  .minipop .lexeme {
+    font-size: 29px;
+  }
+  .minipop .lextop header {
+    min-height: 40px;
+  }
+  .minipop .popcontext,
+  .minipop .statstrip {
+    margin-top: 6px;
+  }
+  .minipop footer {
+    padding-block: 7px;
+  }
+  .minipop .poppatterns {
+    padding-block: 4px;
+  }
+  .minipop .sensecopy {
+    font-size: 16px;
+  }
+}
+.proncontrol,
+.pronchoice {
+  display: flex;
+  align-items: center;
+}
+.minipop .proncontrol:has(.pronchoice) .listen {
+  border-radius: 11px 0 0 11px;
+  border-right: 0;
+}
+.pronchoice {
+  position: relative;
+  overflow: clip;
+  height: 38px;
+  padding: 0 7px;
+  gap: 4px;
+  flex-direction: row;
+  color: var(--tint);
+  background: var(--violet);
+  border: 1px solid color-mix(in srgb, var(--tint) 16%, transparent);
+  border-radius: 0 11px 11px 0;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.pronchoice:hover,
+.pronchoice:focus-within {
+  background: var(--active);
+  color: var(--entry-ink);
+}
+.pronchoice span {
+  max-width: 64px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.proncontrol .pronchoice svg {
+  width: 13px;
+  height: 13px;
+}
+.proncontrol .pronchoice select {
+  position: absolute;
+  inset: 0;
+  field-sizing: fixed;
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  transition: none;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
+  padding: 0;
+}
+.pronchoice select::picker(select) {
+  min-width: 260px;
+  max-width: min(90vw, 380px);
+}
+@container (max-width:480px) {
+  .pronchoice span {
+    display: none;
+  }
+}
+.readingpick {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--accent);
+  padding: 5px 7px;
+  background: var(--active);
+  border-radius: 8px;
+  overflow: clip;
+}
+.readingpick svg {
+  width: 13px;
+  height: 13px;
+}
+.readingpick select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  field-sizing: fixed;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  padding: 0;
+  transition: none;
+}
+.readingpick select::picker(select) {
+  min-width: 185px;
+  max-width: min(90vw, 400px);
+}
+.readingpick:focus-within {
+  outline: 2px solid var(--accent);
+}
+.fullentry {
+  --tint: var(--accent);
+  --entry-ink: var(--ink);
+  --detail: var(--dim);
+  --violet: var(--active);
+  --readingfont: 'Yu Gothic UI', 'Meiryo', sans-serif;
+}
+.articlehead {
+  white-space: pre-line;
+  user-select: text;
+  font: 500 14px/1.7 var(--readingfont);
+  color: var(--detail);
+  overflow-wrap: anywhere;
+  padding: 9px 8px 0 11px;
+}
+.articlehead rt {
+  font-size: 0.56em;
+}
+
+.lexfigures {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 4px 0 12px 40px;
+  align-items: flex-start;
+}
+.lexfigures .lexfigure {
+  min-height: 52px;
+  min-width: 70px;
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 10px;
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--dim);
+}
+.lexfigures .lexfigure img {
+  display: block;
+  object-fit: contain;
+  max-width: 100%;
+  max-height: 195px;
+  background: white;
+}
+.lexfigure svg {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  color: white;
+  background: #171820c7;
+  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+}
+.lexfigures .glyph:not(.zoom) {
+  min-height: 25px;
+  min-width: 25px;
+  border-radius: 5px;
+}
+.lexfigures .glyph:not(.zoom) img {
+  height: 26px;
+  width: auto;
+  max-width: 96px;
+}
+.lexfigures .glyph:not(.zoom) svg {
+  display: none;
+}
+.lexfigures .zoom {
+  width: 100%;
+  cursor: zoom-out;
+}
+.lexfigures .zoom img {
+  width: 100%;
+  max-height: 85vh;
+}
+.lexfigures .zoom.glyph img {
+  max-height: 150px;
+}
+.lexfigures .lexfigure:focus-visible {
+  outline: 2px solid var(--accent);
+}
+@container (max-width:455px) {
+  .lexfigures {
+    margin-left: 10px;
+  }
+  .minipop .popword {
+    gap: 6px;
+  }
+}
+.fullentry .proncontrol {
+  margin-left: auto;
+  gap: 4px;
+}
+.fullentry .pronchoice {
+  border-radius: 9px;
+}
+.lexsource .senseaside .phrasepair + .phrasepair {
+  margin-top: 1px;
+}
+.lexsource .articlehead {
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 1px 4px 0 9px;
+}
+.lexsource .sensecontent .popdef {
+  padding: 4px 4px 4px 9px;
+  border-radius: 6px;
+}
+.lexsource .sensecopy {
+  line-height: 1.54;
+}
+.lexsource .popdef:not(:has(.ordinal)) {
+  display: block;
+}
+.lexsource .sensecontent:not(:has(.ordinal)) :is(.senseaside, .lexfigures) {
+  padding-left: 9px;
+  margin-left: 0;
+}
+.lexsource .popadd {
+  margin-top: 3px;
+}
+.lookup.fullentry .sensecopy {
+  font-size: 15px;
+}
+.readingpick optgroup {
+  color: var(--detail, var(--dim));
+  font-weight: 600;
+}
+.readingpick optgroup option {
+  color: var(--ink);
+  font-weight: 450;
+}
+.minipop .lexsource {
+  background: var(--surface-raised);
+}
+.minipop .sourcetitle {
+  position: sticky;
+  top: -2px;
+  z-index: 1;
+  background: var(--surface-raised);
+  border-radius: 12px 12px 0 0;
+}
+.minipop .poprow .popdef,
+.minipop .lexfigure {
+  scroll-margin-top: 34px;
+}
+.minipop .lexsource .poprow + .poprow {
+  margin-top: 3px;
+}
+.minipop .sourcetitle small {
+  font-size: 11px;
+}
+.minipop .lexsource .sensecopy {
+  font-size: 16px;
+}
+
+.minipop .popdef:focus-visible {
+  outline: none;
+  background: var(--lift);
+}
+.minipop .poprow:not(.picked, :hover, :focus-within) .popadd:not(:disabled) {
+  opacity: 0.58;
+}
+@media (hover: hover) {
+  .lexsource .poprow:not(.picked, :hover, :focus-within):has(.ordinal) .popadd:not(:disabled) {
+    opacity: 0;
+  }
+}
+/* Keep all text searchable. Let WebView2 skip layout for distant homophones. */
+.dictflow.long .lexform {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 500px;
+}
+.dictflow .senseaside {
+  cursor: pointer;
+}
+.dictflow .phrasepair small {
+  display: inline;
+}
+.dictflow .phrasepair .translation {
+  display: block;
+}

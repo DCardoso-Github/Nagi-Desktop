@@ -1,0 +1,20 @@
+{
+  "bundle": {
+    "resources": {
+      "../browser/": "Extensao-Edge/",
+      "../.tools/installer-resources/Core/": "Motores/Core/"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "zlib",
+        "languages": [
+          "PortugueseBR"
+        ]
+      }
+    }
+  }
+}

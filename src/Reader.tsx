@@ -1,0 +1,1903 @@
+import { finishCaptures } from './core'
+import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { NovelReader, BookBar } from './NovelReader'
+import { MangaReader } from './MangaReader'
+import { Mpv, type Transport } from './Mpv'
+import { Bookmark, ScanText, ChartNoAxesCombined, AudioLines, Pause } from 'lucide-react'
+import { MarkList, Scan, SyncEditor, Inspector, storeNote, type Info } from './Sessions'
+import { type Hit } from './language'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { activeRows, listeningCues, type ChapterSub } from './narration'
+import {
+  PanelRight,
+  ListMusic,
+  Headphones,
+  Clapperboard,
+  ArrowLeft,
+  Repeat,
+  Settings2,
+  Captions,
+  Volume2,
+  BookOpen,
+} from 'lucide-react'
+import {
+  call,
+  choose,
+  ext,
+  url,
+  parseSubs,
+  subs,
+  time,
+  pic,
+  plainText,
+  notifyError,
+  type Capture,
+  type Work,
+  type Cue,
+} from './core'
+import { type Services, CaptureDialog } from './ui'
+import { Type, Maximize, X, MonitorPlay, LoaderCircle } from 'lucide-react'
+import { LookPanel, styleLook, useLook } from './Appearance'
+import {
+  TrackMenu,
+  initialTracks,
+  loadTracks,
+  saveTracks,
+  type Stream,
+  type SubChoice,
+  japanese,
+  trackDetails,
+} from './Tracks'
+import { Player } from './Player'
+import { type Layout } from './manga'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { listen } from '@tauri-apps/api/event'
+
+type Opened = {
+  path: string
+  sub?: string
+  external?: string
+  content?: string
+  streams?: Stream[]
+  linked?: Cue[]
+  chapterSubs?: ChapterSub[]
+}
+import { ReadingMeter } from './immersionStats'
+type Page = { src: string; text: string[]; bubbles?: import('./book').Bubble[] }
+export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit: () => void }) {
+  const listening = w.kind === 'Escuta',
+    timed = listening || w.kind === 'Vídeo',
+    comic = w.kind === 'Mangá'
+  const [bookLook, bookPatch] = useLook('book')
+  const [subLook, subPatch] = useLook('captions')
+  const [hidden, hideText] = useState(false)
+  const [external, setExternal] = useState('')
+  const [selected, selectSub] = useState<SubChoice>('auto')
+  const [drawer, openDrawer] = useState<'tracks' | 'options' | 'appearance' | ''>('')
+  const [preparing, prepare] = useState('Abrindo a obra…')
+  const [converted, progressTo] = useState(0)
+  useEffect(() => {
+    if (!timed) return
+    const stop = listen<{ id: string; seconds: number }>('playback-progress', ({ payload }) => {
+      if (payload.id === w.id) progressTo(payload.seconds)
+    })
+    return () => {
+      void stop.then((unlisten) => unlisten())
+    }
+  }, [timed, w.id])
+  const [changingSub, loadingSub] = useState(false)
+  const resume = useRef(false)
+  const forced = useRef(false)
+  const automaticCues = useRef<Cue[]>([])
+  const [ready, load] = useState(false),
+    [err, error] = useState(''),
+    [src, setSrc] = useState(''),
+    [cues, setCues] = useState<Cue[]>([]),
+    [lines, setLines] = useState<string[]>([])
+  const [layout, setLayout] = useState<{
+    chapters: { title: string; line: number }[]
+    ruby: Record<number, import('./book').RubyNote[]>
+    art: Record<number, string[]>
+  }>()
+  const [furigana, toggleRuby] = useState(localStorage.getItem('novel.ruby') !== 'no')
+  const [margin, setMargin] = useState(Number(localStorage.getItem('novel.margin') ?? 6))
+  const [dim, setDim] = useState(localStorage.getItem('novel.focus') === 'yes')
+  const [quiet, idle] = useState(false)
+  const novel = !comic && !timed
+  useEffect(() => {
+    if (!novel) return
+    let timer: number
+    const active = () => {
+      idle(false)
+      clearTimeout(timer)
+      timer = window.setTimeout(() => idle(true), 2700)
+    }
+    active()
+    window.addEventListener('pointermove', active)
+    window.addEventListener('pointerdown', active)
+    window.addEventListener('keydown', active)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', active)
+      window.removeEventListener('pointerdown', active)
+      window.removeEventListener('keydown', active)
+    }
+  }, [novel])
+  const [pages, setPages] = useState<Page[]>([]),
+    [i, page] = useState(Math.floor(w.position)),
+    [t, seconds] = useState(w.position),
+    [repeating, repeat] = useState(false),
+    [beforeMargin, setBefore] = useState(0),
+    [afterMargin, setAfter] = useState(0),
+    [switching, switchTrack] = useState(false)
+  const loop = useRef<Cue | null>(null)
+  const resumeAt = useRef(w.position)
+  const padded = (c: Cue) => ({
+    ...c,
+    s: Math.max(0, c.s + delay - beforeMargin),
+    e: c.e + delay + afterMargin,
+  })
+  const [dialog, edit] = useState<{ cap: Capture; anchor?: HTMLElement; serial: number } | null>(null),
+    [delay, setDelay] = useState(0),
+    [audio, setAudio] = useState(0),
+    [streams, setStreams] = useState<Stream[]>([])
+  const [body, write] = useState(''),
+    [vertical, orient] = useState(false),
+    [font, size] = useState(bookLook.size),
+    [cover, showCover] = useState('')
+  const [pdf, documentPDF] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null)
+  const [panel, transcribe] = useState(false)
+  const closeDrawer = () => openDrawer('')
+  const toggleDrawer = (name: 'tracks' | 'options' | 'appearance') => {
+    openDrawer(drawer === name ? '' : name)
+    if (!listening) transcribe(false)
+  }
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        document.querySelector('[role=dialog]') ||
+        document.querySelector('select:open')
+      )
+        return
+      if (e.key === 'Escape' && (drawer || panel)) {
+        e.preventDefault()
+        closeDrawer()
+        transcribe(false)
+      } else if (
+        e.code === 'KeyT' &&
+        timed &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !(e.target instanceof HTMLElement && e.target.matches('input,select,textarea'))
+      ) {
+        closeDrawer()
+        transcribe(!panel)
+      }
+    }
+    function outside(e: PointerEvent) {
+      if (!(e.target instanceof Element)) return
+      if (e.target.closest('.pages,.cinema video,.native-frame,.listening,.comic')) closeDrawer()
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', outside)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', outside)
+    }
+  }, [panel, drawer, timed])
+  const screen = useRef<Transport | null>(null),
+    image = useRef<HTMLImageElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null)
+  const key = useRef(crypto.randomUUID()),
+    progress = useRef(w.position),
+    active = useRef(0),
+    last = useRef(Date.now()),
+    handler = useRef<ReturnType<typeof setInterval> | null>(null),
+    busy = useRef(false)
+  const [tool, show] = useState(''),
+    [info, assign] = useState<Info>({}),
+    [duration, setDuration] = useState(0),
+    [scanSrc, scan] = useState(''),
+    [cropped, cut] = useState('')
+  const [loaded, complete] = useState(false)
+  const [autoText, setAutoText] = useState<Record<number, string>>({})
+  const currentAuto = autoText[i]
+  const [detected, setDetected] = useState<{ page: number; layout: Layout } | null>(null)
+  const [editingBubble, setEditingBubble] = useState<number | null>(null)
+  const boxes = detected?.page === i && !pages[i]?.text.length ? detected.layout : undefined
+  const bubble = editingBubble !== null ? boxes?.bubbles[editingBubble] : undefined
+  const boundary = useRef(0)
+  const popSerial = useRef(0)
+  const hovering = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(hovering.current), [])
+  const [pauseOnEnd, changePause] = useState(false)
+  const note = async (field: string, value: unknown) => {
+    await storeNote(w, field, value)
+    assign((prev) => ({ ...prev, [field]: value }))
+  }
+  const selectTool = (x: string) => {
+    pauseMedia(screen.current)
+    boundary.current = 0
+    show(x)
+  }
+  const close = () => selectTool('')
+  const sample = (s: number, e: number) => {
+    const v = screen.current
+    if (!v) return
+    boundary.current = e
+    v.currentTime = s
+    playMedia(v).catch((e) => api.msg(notifyError(e)))
+  }
+  const activeAudio = timed ? src : info.audio ? url(info.audio) : ''
+  const [chapterIndex, setChapterIndex] = useState(0)
+  const [follow, following] = useState(true)
+  const narration = useMemo(() => activeRows(info.sync, info.syncMeta), [info.sync, info.syncMeta])
+  function jumpBook(n: number) {
+    page(n)
+    const row = narration?.[n]
+    if (follow && screen.current && row) screen.current.currentTime = row.s
+  }
+  useEffect(() => {
+    if (timed || comic) return
+    let alive = true
+    const refresh = async (e: Event) => {
+      if ((e as CustomEvent).detail !== w.id) return
+      try {
+        const r = await call<{
+          audio?: string
+          chapters: Info['chapters']
+          items: { field: string; value: string }[]
+        }>('annotations', { work: w.id })
+        const sync = Object.fromEntries(
+          r.items
+            .filter((x) => ['sync', 'syncMeta', 'syncOrigin'].includes(x.field))
+            .map((x) => [x.field, JSON.parse(x.value)]),
+        )
+        if (alive) assign((prev) => ({ ...prev, ...sync, audio: r.audio, chapters: r.chapters }))
+      } catch (e) {
+        api.msg(notifyError(e))
+      }
+    }
+    window.addEventListener('nagi-jobs', refresh)
+    return () => {
+      alive = false
+      window.removeEventListener('nagi-jobs', refresh)
+    }
+  }, [w.id, comic, timed])
+  useEffect(() => {
+    if (timed || comic) return
+    let alive = true
+    async function onReady(ev: Event) {
+      if ((ev as CustomEvent<string>).detail !== w.id) return
+      try {
+        const r = await call<{
+          audio?: string
+          chapters: Info['chapters']
+          items: { field: string; value: string }[]
+        }>('annotations', { work: w.id })
+        const fields = Object.fromEntries(r.items.map((x) => [x.field, JSON.parse(x.value)]))
+        if (alive)
+          assign((old) => ({
+            ...old,
+            audio: r.audio,
+            chapters: r.chapters,
+            sync: fields.sync,
+            syncMeta: fields.syncMeta,
+          }))
+      } catch (e) {
+        if (alive) api.msg(notifyError(e))
+      }
+    }
+    window.addEventListener('nagi-jobs', onReady)
+    return () => {
+      alive = false
+      window.removeEventListener('nagi-jobs', onReady)
+    }
+  }, [w.id, timed, comic])
+  useEffect(() => {
+    let alive = true
+    call<{
+      audio?: string
+      chapters: Info['chapters']
+      pages: { number: number; body: string }[]
+      items: { field: string; value: string }[]
+    }>('annotations', { work: w.id })
+      .then((r) => {
+        if (!alive) return
+        const next: Info = {
+          audio: r.audio,
+          chapters: r.chapters,
+          ...Object.fromEntries(r.items.map((row) => [row.field, JSON.parse(row.value)])),
+        }
+        if (r.pages.length) setAutoText(Object.fromEntries(r.pages.map((p) => [p.number, p.body])))
+        if (next.reading) {
+          size(next.reading.font)
+          orient(next.reading.vertical)
+        }
+        assign(next)
+        complete(true)
+      })
+      .catch((e) => api.msg(notifyError(e)))
+    return () => {
+      alive = false
+    }
+  }, [])
+  useEffect(() => {
+    if (!timed && ready && loaded && !comic) {
+      const h = setTimeout(() => {
+        storeNote(w, 'reading', { font, vertical }).catch((e) => api.msg(notifyError(e)))
+      }, 250)
+      return () => clearTimeout(h)
+    }
+  }, [loaded, ready, font, vertical])
+  useEffect(() => {
+    if (ready && listening && info.sync?.length) setCues(info.sync)
+  }, [info.sync, ready])
+  useEffect(() => {
+    if (comic) {
+      write(info.ocr?.[i] ?? (pages[i]?.text.length || boxes?.bubbles.length ? '' : currentAuto || ''))
+      cut('')
+      setEditingBubble(null)
+    }
+  }, [i, loaded, currentAuto, pages, boxes])
+  useEffect(() => {
+    if (!comic) return
+    let alive = true
+    const onPage = (event: Event) => {
+      const detail = (event as CustomEvent).detail
+      if (detail.work !== w.id) return
+      setAutoText((prev) => ({ ...prev, [detail.page]: detail.body }))
+      if (detail.page === i) {
+        alive = false
+        setDetected(detail.layout ? { layout: detail.layout, page: i } : null)
+      }
+    }
+    window.addEventListener('nagi-page', onPage)
+    call<Layout | null>('pageLayout', { work: w.id, page: i })
+      .then((layout) => {
+        if (alive) setDetected(layout ? { page: i, layout } : null)
+      })
+      .catch((e) => api.msg(notifyError(e)))
+    return () => {
+      alive = false
+      window.removeEventListener('nagi-page', onPage)
+    }
+  }, [comic, w.id, i])
+  useEffect(() => {
+    if (!ready || !timed || cues.length) return
+    let active = true
+    const updateSubtitle = async (ev: Event) => {
+      if ((ev as CustomEvent<string>).detail !== w.id) return
+      try {
+        const f = await call<Opened>('openWork', { id: w.id })
+        if (active && (f.sub || f.linked?.length || f.chapterSubs?.length)) {
+          const next = listeningCues(f)
+          automaticCues.current = !f.external && selected === 'auto' ? next : []
+          if (f.external) {
+            setExternal(f.external)
+            selectSub('external')
+          }
+          setCues((prev) => (prev.length ? prev : next))
+        }
+      } catch (e) {
+        if (active) api.msg(notifyError(e))
+      }
+    }
+    window.addEventListener('nagi-jobs', updateSubtitle)
+    return () => {
+      active = false
+      window.removeEventListener('nagi-jobs', updateSubtitle)
+    }
+  }, [ready, cues.length, selected])
+
+  const numPages = pdf?.numPages ?? pages.length
+  const index = cues.findIndex((c) => t >= c.s + delay && t < c.e + delay)
+  const cue = cues[index]
+  const meter = useRef(new ReadingMeter())
+  const trackPage = useRef(() => {})
+  trackPage.current = () => {
+    if (comic) {
+      const text =
+        info.ocr?.[i] ??
+        (pages[i]?.text.join('') || boxes?.bubbles.map((b) => b.text).join('') || currentAuto || '')
+      meter.current.visit(i, text, true)
+    } else if (novel) {
+      const pane = document.querySelector('.novel-view .readingtext')
+      if (!pane) return
+      const bounds = pane.getBoundingClientRect()
+      for (const child of pane.children) {
+        const r = child.getBoundingClientRect()
+        const n = Number(child.id.slice(4))
+        if (
+          r.bottom > bounds.top + 5 &&
+          r.top < bounds.bottom - 5 &&
+          r.right > bounds.left + 5 &&
+          r.left < bounds.right - 5 &&
+          lines[n]
+        )
+          meter.current.visit(n, lines[n], false)
+      }
+    }
+  }
+  const save = async () => {
+    if (!ready) return
+    const pos = progress.current
+    await call('session', {
+      work: w.id,
+      id: key.current,
+      seconds: Math.round(active.current),
+      ...meter.current.snapshot(),
+      position: pos,
+      progress: timed ? time(pos) : comic ? 'Página ' + (pos + 1) : 'Trecho ' + (pos + 1),
+      note: 'Imersão no aplicativo',
+    })
+  }
+  const saveState = useRef(save)
+  saveState.current = save
+  useEffect(() => {
+    const win = getCurrentWindow()
+    const cleanup = win.onCloseRequested(async (e) => {
+      e.preventDefault()
+      if (busy.current) return
+      busy.current = true
+      clearInterval(handler.current!)
+      pauseMedia(screen.current)
+      try {
+        await finishCaptures()
+        await saveState.current()
+        await win.destroy()
+      } catch (e) {
+        api.msg(notifyError(e))
+        busy.current = false
+      }
+    })
+    return () => {
+      cleanup.then((unlisten) => unlisten())
+    }
+  }, [])
+  const quit = async () => {
+    if (busy.current) return
+    busy.current = true
+    clearInterval(handler.current!)
+    pauseMedia(screen.current)
+    try {
+      await finishCaptures()
+      await save()
+      exit()
+    } catch (e) {
+      api.msg(notifyError(e))
+      busy.current = false
+    }
+  }
+  useEffect(() => {
+    if (!ready) return
+    let before = Date.now()
+    const tick = setInterval(() => {
+      const now = Date.now()
+      const elapsed = Math.min(2, (now - before) / 1000)
+      before = now
+      const reading = !timed && document.hasFocus() && !document.hidden && now - last.current < 120000
+      const playing =
+        !!screen.current &&
+        !screen.current.paused &&
+        (!(screen.current instanceof HTMLMediaElement) ||
+          (!screen.current.ended && screen.current.readyState >= 2))
+      if (!dialog && !tool && (reading || playing)) {
+        void countsTime(reading)
+          .then((count) => {
+            if (count && !busy.current) {
+              active.current += elapsed
+              if (playing) meter.current.listening += elapsed
+              if (reading) trackPage.current()
+            }
+          })
+          .catch(() => {})
+      }
+    }, 1000)
+    handler.current = setInterval(() => save().catch((e) => api.msg(notifyError(e))), 15000)
+    return () => {
+      clearInterval(tick)
+      clearInterval(handler.current!)
+    }
+  }, [dialog, ready, tool])
+  useEffect(() => {
+    const blobs: string[] = []
+    let stopped = false
+    const make = (b: Blob) => {
+      const u = URL.createObjectURL(b)
+      blobs.push(u)
+      return u
+    }
+    async function init() {
+      const f = await call<Opened>('openWork', { id: w.id })
+      if (stopped) return
+      const src = url(f.path)
+      const streams = f.streams || []
+      setStreams(streams)
+      if (timed) {
+        const prefs = initialTracks(streams, loadTracks(w.id), f.external)
+        const subs = streams.filter((s) => s.codec_type === 'subtitle')
+        setAudio(prefs.audio)
+        setDelay(prefs.delay)
+        setExternal(f.external || '')
+        hideText(prefs.hidden)
+        const imported = listeningCues(f)
+        automaticCues.current = !f.external && !subs.some(japanese) ? imported : []
+        setCues(imported)
+        let sub = prefs.sub
+        if (
+          typeof sub === 'number' &&
+          (f.external || !imported.length || sub !== subs.findIndex(japanese))
+        ) {
+          try {
+            const cues = parseSubs(await call<string>('subs', { id: w.id, index: sub }))
+            if (!cues.length) throw Error('Sem texto')
+            setCues(cues)
+          } catch {
+            sub = imported.length ? initialTracks(streams, {}, f.external).sub : 'auto'
+            api.msg('Não foi possível abrir a legenda selecionada. Escolha outra faixa de texto.')
+          }
+        }
+        selectSub(sub)
+        if (stopped) return
+        if (!listening) {
+          setSrc('mpv:' + w.id)
+          load(true)
+          return
+        }
+        prepare('Preparando áudio…')
+        const playable = await call<string>('playback', { id: w.id, track: prefs.audio })
+        if (stopped) return
+        setSrc(url(playable))
+      } else if (f.content !== undefined) {
+        setLines(plainText(f.content))
+      } else if (comic && ['png', 'jpg', 'jpeg', 'webp'].includes(ext(w.path)!))
+        setPages([{ src, text: [] }])
+      else {
+        const response = await fetch(src)
+        if (!response.ok) throw Error('Não foi possível abrir o arquivo.')
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (ext(w.path) === 'pdf') {
+          const lib = await import('pdfjs-dist')
+          lib.GlobalWorkerOptions.workerSrc = (
+            await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+          ).default
+          documentPDF(await lib.getDocument({ data: bytes }).promise)
+        } else if (comic) {
+          const meta = await call<{ mokuro?: string }>('library', { op: 'load', work: w.id })
+          const list = (await import('./book')).manga(bytes, meta.mokuro)
+          setPages(list.map((p) => ({ src: make(p.image), text: p.text, bubbles: p.bubbles })))
+        } else {
+          const bk = (await import('./book')).epub(bytes)
+          setLines(bk.lines)
+          setLayout({
+            chapters: bk.chapters,
+            ruby: bk.ruby,
+            art: Object.fromEntries(Object.entries(bk.art).map(([n, imgs]) => [n, imgs.map(make)])),
+          })
+          if (bk.image) showCover(make(bk.image))
+        }
+      }
+      load(true)
+    }
+    init().catch((e) => error(notifyError(e)))
+    return () => {
+      stopped = true
+      blobs.forEach((s) => URL.revokeObjectURL(s))
+    }
+  }, [])
+  useEffect(() => {
+    if (!pdf || !canvas.current) return
+    let cancel = false
+    let task: import('pdfjs-dist').RenderTask | undefined
+    pdf
+      .getPage(i + 1)
+      .then((p) => {
+        if (cancel) return
+        const viewport = p.getViewport({ scale: Math.min(2, 1700 / p.getViewport({ scale: 1 }).width) })
+        const elem = canvas.current!
+        elem.width = viewport.width
+        elem.height = viewport.height
+        task = p.render({ canvas: elem, viewport })
+        return task.promise
+      })
+      .catch((e) => {
+        if (!cancel) error(notifyError(e))
+      })
+    return () => {
+      cancel = true
+      task?.cancel()
+    }
+  }, [pdf, i, ready])
+  useEffect(() => {
+    if (!timed && ready) {
+      progress.current = i
+      last.current = Date.now()
+    }
+  }, [i, ready, vertical, font])
+  useEffect(() => {
+    if (index >= 0) document.getElementById('cue-' + index)?.scrollIntoView({ block: 'nearest' })
+  }, [index, panel])
+  useEffect(() => {
+    if (!ready) return
+    const stop = listen<number>('nagi-position', ({ payload: position }) => {
+      pauseMedia(screen.current)
+      if (timed) {
+        if (screen.current) screen.current.currentTime = position
+      } else page(position)
+    })
+    return () => {
+      void stop.then((off) => off())
+    }
+  }, [ready, timed, lines.length, numPages])
+  function capture(
+    sentence: string,
+    offset16 = 0,
+    line = i,
+    c = cue,
+    hit?: Hit,
+    anchor?: HTMLElement,
+    mangaImage?: HTMLCanvasElement | HTMLImageElement,
+  ) {
+    clearTimeout(hovering.current)
+    if (document.querySelector('.minipop[aria-busy="true"]')) return
+    const s = screen.current
+    pauseMedia(s)
+    if (!sentence.trim()) {
+      api.msg('Selecione uma frase primeiro.')
+      return
+    }
+    if (!timed) page(line)
+    const selection = window.getSelection()
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+    const node = range?.startContainer.parentElement?.closest<HTMLElement>('[data-character]')
+    const end = range?.endContainer.parentElement?.closest('[data-character]')
+    const sel =
+      node &&
+      end &&
+      node.parentElement === anchor?.parentElement &&
+      node.parentElement === end.parentElement
+        ? selection?.toString().trim()
+        : ''
+    const from = sel && node ? sentence.indexOf(sel, Number(node.dataset.character)) : -1
+    const chosen = hit?.surface || (sel && from >= 0 ? sel : Array.from(sentence.slice(offset16))[0])
+    const at = hit?.at ?? (from >= 0 ? from : offset16)
+    if (sel && node) {
+      anchor = node
+      selection?.removeAllRanges()
+    }
+    let jpeg = ''
+    const im = image.current,
+      can = canvas.current
+    try {
+      if (mangaImage)
+        jpeg =
+          mangaImage instanceof HTMLImageElement
+            ? pic(mangaImage, mangaImage.naturalWidth, mangaImage.naturalHeight)
+            : pic(mangaImage, mangaImage.width, mangaImage.height)
+      else if (im?.naturalWidth) jpeg = pic(im, im.naturalWidth, im.naturalHeight)
+      if (!mangaImage && pdf && can) jpeg = pic(can, can.width, can.height)
+    } catch {
+      api.msg('O recorte não está disponível para esta imagem.')
+    }
+    edit({
+      anchor,
+      serial: ++popSerial.current,
+      cap: {
+        session: key.current,
+        sentence,
+        work: w,
+        target: chosen,
+        offset16: at,
+        pos: timed ? (c ? padded(c).s : Math.max(0, t - 2)) : line,
+        cue:
+          timed && c && c.body === sentence && delay === 0 && beforeMargin === 0 && afterMargin === 0
+            ? {
+                ...c,
+                before: cues[cues.indexOf(c) - 1]?.body || '',
+                after: cues[cues.indexOf(c) + 1]?.body || '',
+              }
+            : undefined,
+        end: timed ? (c ? padded(c).e : t + 2) : narration?.[line]?.e,
+        audioStart: !timed ? narration?.[line]?.s : undefined,
+        lookup: hit?.term,
+        grammar: hit?.kind === 'grammar',
+        image: !mangaImage && (comic || timed) && cropped && sentence === body ? cropped : jpeg,
+        audio,
+      },
+    })
+  }
+  function withReadings(nodes: React.ReactElement[], line: number) {
+    const ruby = furigana ? layout?.ruby[line] : undefined
+    if (!ruby) return nodes
+    const result: React.ReactElement[] = []
+    let n = 0
+    for (const note of ruby) {
+      while (
+        n < nodes.length &&
+        Number((nodes[n].props as Record<string, number>)['data-character']) < note.at
+      )
+        result.push(nodes[n++])
+      const from = n
+      while (
+        n < nodes.length &&
+        Number((nodes[n].props as Record<string, number>)['data-character']) < note.at + note.length
+      )
+        n++
+      if (n > from)
+        result.push(
+          <ruby key={'ruby' + from}>
+            {nodes.slice(from, n)}
+            <rt style={{ userSelect: 'none', pointerEvents: 'none' }}>{note.reading}</rt>
+          </ruby>,
+        )
+    }
+    return [...result, ...nodes.slice(n)]
+  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Shift' ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        document.querySelector('[role=dialog],.minipop')
+      )
+        return
+      const anchor = document.querySelector<HTMLElement>('.reader [data-character]:hover')
+      if (anchor) {
+        event.preventDefault()
+        pauseMedia(screen.current)
+        anchor.click()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  function clickable(sentence: string, line = i, c = cue) {
+    let offset = 0
+    return (
+      <span
+        className="jtext"
+        lang="ja"
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return
+          const selection = window.getSelection()
+          if (!selection?.rangeCount || selection.isCollapsed) return
+          const anchor = selection
+            .getRangeAt(0)
+            .startContainer.parentElement?.closest<HTMLElement>('[data-character]')
+          if (!anchor || anchor.parentElement !== event.currentTarget) return
+          event.stopPropagation()
+          if (timed && c && c !== cue) seek(c.s)
+          capture(sentence, Number(anchor.dataset.character), line, c, undefined, anchor)
+        }}
+      >
+        {withReadings(
+          Array.from(sentence).map((char, n) => {
+            const start = offset
+            offset += char.length
+            return (
+              <span
+                key={n}
+                data-character={start}
+                onPointerEnter={(e) => {
+                  clearTimeout(hovering.current)
+                  if (!e.shiftKey || e.buttons || !char.trim()) return
+                  pauseMedia(screen.current)
+                  const anchor = e.currentTarget
+                  hovering.current = setTimeout(() => {
+                    if (
+                      !anchor.isConnected ||
+                      !anchor.matches(':hover') ||
+                      document.querySelector('.minipop[aria-busy="true"]')
+                    )
+                      return
+                    if (timed && c && c !== cue) seek(c.s)
+                    capture(sentence, start, line, c, undefined, anchor)
+                  }, 120)
+                }}
+                onPointerLeave={() => clearTimeout(hovering.current)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (
+                    e.detail &&
+                    !e.shiftKey &&
+                    !window.getSelection()?.toString() &&
+                    window.matchMedia('(hover: hover)').matches
+                  ) {
+                    if (!timed && !comic) jumpBook(line)
+                    return
+                  }
+                  if (timed && c && c !== cue) seek(c.s)
+                  capture(sentence, start, line, c, undefined, e.currentTarget)
+                }}
+              >
+                {char}
+              </span>
+            )
+          }),
+          line,
+        )}
+      </span>
+    )
+  }
+  const seek = (s: number) => {
+    if (screen.current) {
+      screen.current.currentTime = Math.max(0, s + delay)
+      pauseMedia(screen.current)
+    }
+  }
+  const sibling = (dir: 1 | -1) => {
+    const el = screen.current
+    if (!el) return
+    const next =
+      dir > 0
+        ? cues.find((a) => a.s + delay > t + 0.1)
+        : [...cues].reverse().find((a) => a.s + delay < t - 0.1)
+    if (next) el.currentTime = Math.max(0, next.s + delay)
+  }
+  const rounds = [
+    { label: 'Ouvir sem texto', rate: 0.85, hidden: true },
+    { label: 'Conferir a legenda', rate: 1, hidden: false },
+    { label: 'Repetir em voz alta', rate: 0.9, hidden: false },
+    { label: 'Ouvir de novo', rate: 1, hidden: true },
+  ]
+  const [drill, train] = useState<{
+    step: number
+    from: number
+    until: number
+    original: number
+    replayed: boolean
+  } | null>(null)
+  function startRound(step: number, from: number) {
+    const el = screen.current
+    if (!el || !cues[from]) return
+    const until = Math.min(from + 2, cues.length - 1)
+    train({ step, from, until, original: drill?.original ?? el.playbackRate, replayed: false })
+    repeat(false)
+    boundary.current = 0
+    closeDrawer()
+    transcribe(false)
+    el.playbackRate = rounds[step].rate
+    el.currentTime = Math.max(0, cues[from].s + delay)
+    void playMedia(el).catch((e) => api.msg(notifyError(e)))
+  }
+  function endRound() {
+    if (screen.current && drill) {
+      pauseMedia(screen.current)
+      screen.current.playbackRate = drill.original
+    }
+    train(null)
+  }
+  useEffect(() => {
+    if (drill) endRound()
+  }, [cues])
+  const update = (el: Transport) => {
+    if (
+      drill &&
+      cues[drill.until] &&
+      el.currentTime >= Math.min(el.duration, cues[drill.until].e + delay)
+    ) {
+      if (drill.step === 2 && !drill.replayed) {
+        train({ ...drill, replayed: true })
+        el.playbackRate = 1
+        el.currentTime = Math.max(0, cues[drill.from].s + delay)
+        void playMedia(el).catch((e) => api.msg(notifyError(e)))
+      } else pauseMedia(el)
+    }
+    if (boundary.current && el.currentTime >= boundary.current) {
+      pauseMedia(el)
+      boundary.current = 0
+    }
+    if (
+      !drill &&
+      pauseOnEnd &&
+      !repeating &&
+      cue &&
+      el.currentTime >= cue.e + delay &&
+      el.currentTime < cue.e + delay + 0.55
+    )
+      pauseMedia(el)
+    if (repeating && loop.current && el.currentTime >= loop.current.e) el.currentTime = loop.current.s
+    progress.current = el.currentTime
+    seconds(el.currentTime)
+  }
+  async function saveBubble() {
+    if (!bubble) return
+    try {
+      const layout = await call<Layout>('correctBubble', {
+        work: w.id,
+        page: i,
+        index: editingBubble,
+        original: bubble.text,
+        value: body,
+      })
+      setDetected({ page: i, layout })
+      api.msg('Balão corrigido. A busca será atualizada.')
+    } catch (e) {
+      api.msg(notifyError(e))
+    }
+  }
+  const [filter, setFilter] = useState(() => localStorage.getItem('nagi.filter') || 'off')
+  const switchAudio = async (track: number, force = false) => {
+    if (switching || (!force && track === audio)) return
+    const el = screen.current
+    if (el instanceof Mpv && !force) {
+      try {
+        await el.track(track)
+        setAudio(track)
+        saveTracks(w.id, { audio: track })
+        api.msg(
+          'Áudio · ' + trackDetails(streams.filter((s) => s.codec_type === 'audio')[track], track).name,
+        )
+      } catch (e) {
+        api.msg(notifyError(e))
+      }
+      return
+    }
+    const playing = !!el && !el.paused
+    const pos = el?.currentTime ?? progress.current
+    if (el) pauseMedia(el)
+    progressTo(0)
+    switchTrack(true)
+    try {
+      const path = await call<string>('playback', { id: w.id, track, force })
+      resumeAt.current = pos
+      resume.current = playing
+      forced.current = force
+      setAudio(track)
+      saveTracks(w.id, { audio: track })
+      error('')
+      setSrc(url(path))
+      if (!force)
+        api.msg(
+          'Áudio · ' + trackDetails(streams.filter((s) => s.codec_type === 'audio')[track], track).name,
+        )
+    } catch (e) {
+      if (force) error(notifyError(e))
+      else {
+        api.msg(notifyError(e))
+        if (playing && el) void playMedia(el).catch(() => {})
+      }
+    } finally {
+      switchTrack(false)
+    }
+  }
+  const setVisibility = (off: boolean) => {
+    hideText(off)
+    saveTracks(w.id, { hidden: off })
+  }
+  const changeSub = async (sub: SubChoice | 'off' | 'browse') => {
+    if (changingSub) return
+    if (sub === 'off') {
+      setVisibility(true)
+      return
+    }
+    if (sub === selected) {
+      setVisibility(false)
+      return
+    }
+    loadingSub(true)
+    try {
+      let next: Cue[]
+      if (sub === 'browse') {
+        const path = await choose(subs)
+        if (!path) return
+        next = parseSubs(await call<string>('subtitle', { id: w.id, path }))
+        sub = 'external'
+        setExternal(path)
+      } else if (sub === 'external') {
+        const f = await call<Opened>('openWork', { id: w.id })
+        if (!f.external) throw Error('Arquivo de legenda indisponível.')
+        next = listeningCues(f)
+      } else if (sub === 'auto') next = automaticCues.current
+      else next = parseSubs(await call<string>('subs', { id: w.id, index: sub }))
+      if (!next.length) throw Error('Esta legenda não contém falas compatíveis.')
+      repeat(false)
+      boundary.current = 0
+      loop.current = null
+      setCues(next)
+      hideText(false)
+      selectSub(sub)
+      saveTracks(w.id, { sub, hidden: false })
+      if (listening && info.sync?.length)
+        api.msg('Prévia da legenda. Os ajustes salvos foram preservados.')
+      else
+        api.msg(
+          'Legenda · ' +
+            (typeof sub === 'number'
+              ? trackDetails(streams.filter((s) => s.codec_type === 'subtitle')[sub], sub).name
+              : 'Texto local'),
+        )
+    } catch (e) {
+      api.msg(notifyError(e))
+    } finally {
+      loadingSub(false)
+    }
+  }
+  const shift = (n: number) => {
+    repeat(false)
+    setDelay(n)
+    saveTracks(w.id, { delay: n })
+  }
+  const cycle = (sound: boolean) => {
+    const tracks = streams.filter((s) => s.codec_type === (sound ? 'audio' : 'subtitle'))
+    if (sound) {
+      if (tracks.length > 1) void switchAudio((audio + 1) % tracks.length)
+      else api.msg(tracks.length ? 'Este arquivo tem uma faixa de áudio.' : 'Arquivo sem áudio.')
+    } else {
+      const choices: SubChoice[] = tracks.map((_, i) => i)
+      if (external) choices.push('external')
+      if (automaticCues.current.length) choices.push('auto')
+      if (choices.length) void changeSub(choices[(choices.indexOf(selected) + 1) % choices.length])
+      else toggleDrawer('tracks')
+    }
+  }
+  const openMpv = async () => {
+    const player = screen.current
+    pauseMedia(player)
+    try {
+      await call('openMpv', {
+        id: w.id,
+        position: player?.currentTime ?? progress.current,
+        track: audio,
+        sub: hidden ? null : selected,
+        delay,
+      })
+      closeDrawer()
+    } catch (e) {
+      api.msg(notifyError(e))
+    }
+  }
+  const textButton = (
+    <button className="primary" disabled={!body.trim()} onClick={() => capture(body)}>
+      Consultar frase
+    </button>
+  )
+  return (
+    <div
+      className={
+        'reader ' +
+        (listening
+          ? 'audio-room'
+          : timed
+            ? 'video-room'
+            : comic
+              ? 'manga-room'
+              : 'reading-room' + (quiet && !drawer ? ' quiet' : '') + (vertical ? ' upright' : ''))
+      }
+      data-palette={!timed ? bookLook.theme : undefined}
+      style={!timed ? styleLook(bookLook) : undefined}
+      onPointerDown={() => (last.current = Date.now())}
+      onWheel={() => (last.current = Date.now())}
+    >
+      <div className="readtop" data-tauri-drag-region>
+        <button className="icon" onClick={quit} aria-label="Voltar à biblioteca">
+          <ArrowLeft />
+        </button>
+        {listening ? <Headphones /> : timed ? <Clapperboard /> : <BookOpen />}
+        <div className="grow" data-tauri-drag-region>
+          <b data-tauri-drag-region>{w.title}</b>
+          <small>
+            {timed || comic ? w.kind : 'Leitura'} ·{' '}
+            {timed ? time(t) : comic ? 'Página ' + (i + 1) : 'Trecho ' + (i + 1)}
+          </small>
+        </div>
+        {novel && layout && layout.chapters.length > 0 && (
+          <select
+            className="chapter-choice"
+            aria-label="Capítulo"
+            value={layout.chapters.findLast((x) => x.line <= i)?.line ?? 0}
+            onChange={(e) => jumpBook(+e.target.value)}
+          >
+            {layout.chapters.map((c, n) => (
+              <option key={n} value={c.line}>
+                {n + 1} ·{' '}
+                {layout.chapters.filter((x) => x.title === c.title).length > 1
+                  ? lines[c.line]?.slice(0, 30) || c.title
+                  : c.title}
+              </option>
+            ))}
+          </select>
+        )}
+        {!!info.chapters?.length && activeAudio && (
+          <select
+            aria-label="Capítulo do áudio"
+            style={{ maxWidth: '25vw' }}
+            value={
+              timed
+                ? Math.max(
+                    0,
+                    info.chapters.findLastIndex((r) => r.start <= t),
+                  )
+                : chapterIndex
+            }
+            onChange={(ev) => {
+              const index = Number(ev.target.value)
+              const mark = info.chapters![index]
+              const el = screen.current
+              if (!el) return
+              boundary.current = 0
+              el.currentTime = mark.start
+              setChapterIndex(index)
+              if (!timed) {
+                const n = narration?.findIndex((r) => r && r.e > mark.start && r.s < mark.end) ?? -1
+                if (n >= 0) page(n)
+              }
+            }}
+          >
+            {info.chapters.map((item, n) => (
+              <option key={item.path} value={n}>
+                {n + 1} · {item.title} · {time(item.start)}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          className="icon"
+          title="Marcadores"
+          aria-label="Marcadores"
+          onClick={() => selectTool('marks')}
+        >
+          <Bookmark />
+        </button>
+        <button
+          className="icon"
+          title="Japonês da obra"
+          aria-label="Japonês da obra"
+          onClick={() => selectTool('inspect')}
+        >
+          <ChartNoAxesCombined />
+        </button>
+        {(listening || (!timed && !comic)) && (
+          <button
+            className="icon"
+            title="Sincronizar narração"
+            aria-label="Sincronizar narração"
+            onClick={() => {
+              setDuration(screen.current?.duration || 0)
+              selectTool('sync')
+            }}
+          >
+            <AudioLines />
+          </button>
+        )}
+        {timed && drill && (
+          <>
+            <small>
+              {drill.step + 1}/4 · {rounds[drill.step].label}
+            </small>
+            <button className="secondary" onClick={() => startRound(drill.step, drill.from)}>
+              Reouvir
+            </button>
+            <button
+              className="primary"
+              onClick={() =>
+                drill.step < 3
+                  ? startRound(drill.step + 1, drill.from)
+                  : drill.until + 1 < cues.length
+                    ? startRound(0, drill.until + 1)
+                    : endRound()
+              }
+            >
+              {drill.step < 3
+                ? 'Próxima etapa'
+                : drill.until + 1 < cues.length
+                  ? 'Próximo bloco'
+                  : 'Concluir'}
+            </button>
+            <button className="textbtn" onClick={endRound}>
+              Sair do treino
+            </button>
+          </>
+        )}
+        {timed && ready && !drill && (
+          <>
+            <button
+              className={'secondary ' + (repeating ? 'on' : '')}
+              onClick={() => {
+                if (!repeating && !cue) return api.msg('Selecione uma fala para repetir.')
+                if (cue && !repeating && screen.current) {
+                  loop.current = padded(cue)
+                  screen.current.currentTime = loop.current.s
+                  void playMedia(screen.current).catch((e) => api.msg(notifyError(e)))
+                } else loop.current = null
+                repeat(!repeating)
+              }}
+            >
+              <Repeat />
+              Repetir
+            </button>
+            {listening && (
+              <button className="secondary" onClick={() => toggleDrawer('tracks')}>
+                <Captions />
+                Faixas
+              </button>
+            )}
+            <button
+              className={'icon ' + (drawer === 'options' ? 'on' : '')}
+              aria-label="Ajustes de reprodução"
+              title="Ajustes de reprodução"
+              onClick={() => toggleDrawer('options')}
+            >
+              <Settings2 />
+            </button>
+            <button
+              className={'icon ' + (panel ? 'on' : '')}
+              aria-label="Alternar transcrição"
+              title="Alternar transcrição"
+              onClick={() => {
+                closeDrawer()
+                transcribe(!panel)
+              }}
+            >
+              <PanelRight />
+            </button>
+          </>
+        )}
+        {!timed && !comic && (
+          <button
+            className="icon"
+            aria-label="Aparência do leitor"
+            title="Aparência do leitor"
+            onClick={() => toggleDrawer('appearance')}
+          >
+            <Type />
+          </button>
+        )}
+        {novel && (
+          <button
+            className="icon"
+            aria-label="Tela cheia"
+            onClick={() => window.dispatchEvent(new Event('nagi-fullscreen'))}
+          >
+            <Maximize />
+          </button>
+        )}
+      </div>
+      {drawer === 'appearance' && (
+        <div className="reader-look panel">
+          <div className="look-title">
+            <b>Aparência do leitor</b>
+            <button className="icon" aria-label="Fechar aparência" onClick={closeDrawer}>
+              <X />
+            </button>
+          </div>
+          <div className="switch">
+            <button
+              aria-pressed={!vertical}
+              className={!vertical ? 'active' : ''}
+              onClick={() => orient(false)}
+            >
+              Horizontal
+            </button>
+            <button
+              aria-pressed={vertical}
+              className={vertical ? 'active' : ''}
+              onClick={() => orient(true)}
+            >
+              Vertical
+            </button>
+          </div>
+          <div className="line spread wrap">
+            <label className="line">
+              <input
+                type="checkbox"
+                checked={furigana}
+                onChange={(e) => {
+                  toggleRuby(e.target.checked)
+                  localStorage.setItem('novel.ruby', e.target.checked ? 'yes' : 'no')
+                }}
+              />
+              Furigana
+            </label>
+            <label className="line">
+              <input
+                type="checkbox"
+                checked={dim}
+                onChange={(e) => {
+                  setDim(e.target.checked)
+                  localStorage.setItem('novel.focus', e.target.checked ? 'yes' : 'no')
+                }}
+              />
+              Foco na frase
+            </label>
+          </div>
+          <label className="line">
+            Margens · {margin}%{' '}
+            <input
+              type="range"
+              value={margin}
+              min={1}
+              max={22}
+              onChange={(e) => {
+                setMargin(+e.target.value)
+                localStorage.setItem('novel.margin', e.target.value)
+              }}
+            />
+          </label>
+          <LookPanel
+            preview={false}
+            target="book"
+            look={{ ...bookLook, size: font }}
+            patch={(p) => {
+              bookPatch(p)
+              if (p.size) size(p.size)
+            }}
+          />
+        </div>
+      )}
+      {(err || !ready || switching) && (
+        <div className="play-notice" role="status">
+          {!err && <LoaderCircle className="popspin" />}
+          {err || (switching ? 'Preparando faixa compatível…' : preparing)}
+          {!err && converted > 0 && <small>{time(converted)} de mídia preparados</small>}
+          {timed && !listening && (
+            <>
+              {err && src.startsWith('mpv:') && (
+                <button className="secondary" onClick={() => void switchAudio(audio, true)}>
+                  Usar conversão de compatibilidade
+                </button>
+              )}
+              <button className="secondary" onClick={openMpv}>
+                <MonitorPlay />
+                Abrir no mpv externo
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {ready && timed && (
+        <div className={'watch ' + (panel ? '' : 'solo')}>
+          <div className="videozone">
+            <Player
+              listening={listening}
+              track={audio}
+              nativeError={error}
+              title={w.title}
+              t={t}
+              src={src}
+              start={resumeAt.current}
+              screen={screen}
+              update={update}
+              error={api.msg}
+              showing={drawer === 'tracks'}
+              tracks={() => toggleDrawer('tracks')}
+              toggleSubs={() => (cues.length ? setVisibility(!hidden) : toggleDrawer('tracks'))}
+              subtitles={!!cues.length && !hidden}
+              hold={!!drawer || panel || !!dialog || !!tool || switching || !!drill}
+              cycle={cycle}
+              resume={resume}
+              failed={() => {
+                if (!forced.current && !listening) void switchAudio(audio, true)
+                else error('Não foi possível reproduzir este arquivo no Nagi.')
+              }}
+              previous={cues.length ? () => sibling(-1) : undefined}
+              next={cues.length ? () => sibling(1) : undefined}
+            >
+              <div
+                className={'subline' + (subLook.backdrop ? ' backed' : '')}
+                style={styleLook(subLook)}
+              >
+                {hidden ? null : drill && rounds[drill.step].hidden ? (
+                  <span className="faint">Escuta sem legenda</span>
+                ) : cue ? (
+                  clickable(cue.body)
+                ) : cues.length ? (
+                  listening ? (
+                    <span className="faint">Aguardando a próxima fala</span>
+                  ) : null
+                ) : (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      pauseMedia(screen.current)
+                      transcribe(true)
+                    }}
+                  >
+                    Digitar frase do trecho
+                  </button>
+                )}
+              </div>
+            </Player>
+            {drawer === 'tracks' && (
+              <TrackMenu
+                streams={streams}
+                audio={audio}
+                sub={selected}
+                hidden={hidden}
+                external={external}
+                chooseAudio={switchAudio}
+                chooseSub={changeSub}
+                browse={() => changeSub('browse')}
+                opening={switching || changingSub}
+                hasTranscript={!!automaticCues.current.length}
+                close={closeDrawer}
+                mpv={listening ? undefined : openMpv}
+                delay={delay}
+                shift={shift}
+              />
+            )}
+            {drawer === 'options' && (
+              <div className="options panel">
+                <div className="look-title">
+                  <b>Ajustes de reprodução</b>
+                  <button className="icon" onClick={closeDrawer} aria-label="Fechar ajustes">
+                    <X />
+                  </button>
+                </div>
+                {src.startsWith('mpv:') && (
+                  <label>
+                    Imagem · mpv
+                    <select
+                      aria-label="Filtro do vídeo"
+                      value={filter}
+                      onChange={async (e) => {
+                        const v = screen.current,
+                          name = e.target.value
+                        if (v instanceof Mpv)
+                          try {
+                            await v.filter(name)
+                            setFilter(name)
+                            localStorage.setItem('nagi.filter', name)
+                          } catch (err) {
+                            api.msg(notifyError(err))
+                          }
+                      }}
+                    >
+                      <option value="off">Original</option>
+                      <option value="anime">Anime4K · Restaurar e ampliar 2×</option>
+                      <option value="line">FSRCNNX · Traços 2×</option>
+                      <option value="sharp">Nitidez adaptativa</option>
+                    </select>
+                  </label>
+                )}
+                <button className="track-browse" onClick={() => toggleDrawer('tracks')}>
+                  <Captions />
+                  Áudio e legendas
+                </button>
+                <button
+                  className={'secondary ' + (pauseOnEnd ? 'on' : '')}
+                  onClick={() => changePause(!pauseOnEnd)}
+                >
+                  Pausar no fim da fala · {pauseOnEnd ? 'sim' : 'não'}
+                </button>
+                <div className="two">
+                  <label>
+                    Antes (s)
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      value={beforeMargin}
+                      onChange={(e) => setBefore(Math.max(0, Math.min(10, +e.target.value)))}
+                    />
+                  </label>
+                  <label>
+                    Depois (s)
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      value={afterMargin}
+                      onChange={(e) => setAfter(Math.max(0, Math.min(10, +e.target.value)))}
+                    />
+                  </label>
+                </div>
+                <button
+                  className="secondary"
+                  disabled={!cue}
+                  onClick={() => {
+                    const c = padded(cue)
+                    repeat(false)
+                    sample(c.s, c.e)
+                  }}
+                >
+                  Ouvir recorte
+                </button>
+                {!listening && (
+                  <button
+                    className="secondary"
+                    onClick={async () => {
+                      const v = screen.current
+                      if (v instanceof Mpv) {
+                        pauseMedia(v)
+                        try {
+                          scan(await v.frame())
+                          selectTool('scan')
+                        } catch (e) {
+                          api.msg(notifyError(e))
+                        }
+                        return
+                      }
+                      if (!(v instanceof HTMLVideoElement)) return
+                      if (!v || !v.videoWidth) return
+                      pauseMedia(v)
+                      try {
+                        scan(pic(v, v.videoWidth, v.videoHeight))
+                        selectTool('scan')
+                      } catch (e) {
+                        api.msg(notifyError(e))
+                      }
+                    }}
+                  >
+                    OCR do quadro pausado
+                  </button>
+                )}
+                <label>
+                  Atraso da legenda (s)
+                  <input
+                    type="number"
+                    step=".1"
+                    value={delay}
+                    onChange={(e) => shift(+e.target.value)}
+                  />
+                </label>
+                <div className="track-head">
+                  <Type />
+                  Texto da legenda
+                </div>
+                <LookPanel target="captions" look={subLook} patch={subPatch} preview={false} />
+              </div>
+            )}
+          </div>
+          {panel && (
+            <aside className="transcript stack">
+              <div className="look-title">
+                <h3>Transcrição</h3>
+                <button
+                  className="icon"
+                  aria-label="Fechar transcrição"
+                  onClick={() => transcribe(false)}
+                >
+                  <X />
+                </button>
+              </div>
+              {cues.length > 0 && (
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    startRound(
+                      0,
+                      index >= 0
+                        ? index
+                        : cues.findIndex((c) => c.s + delay >= t) >= 0
+                          ? cues.findIndex((c) => c.s + delay >= t)
+                          : 0,
+                    )
+                  }
+                >
+                  Treinar escuta · 4 etapas
+                </button>
+              )}
+              {(cues.length === 0 || cropped) && (
+                <>
+                  <label>
+                    Frase do trecho
+                    <textarea value={body} onChange={(e) => write(e.target.value)} />
+                  </label>
+                  {textButton}
+                </>
+              )}
+              <div className="scroll">
+                {cues.map((a, n) => (
+                  <div className={'cue ' + (n === index ? 'current' : '')} id={'cue-' + n} key={n}>
+                    <button className="seek" onClick={() => seek(a.s)}>
+                      {time(a.s)}
+                    </button>
+                    <button
+                      className="cuebody"
+                      lang="ja"
+                      onClick={() => {
+                        seek(a.s)
+                      }}
+                    >
+                      {clickable(a.body, n, a)}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
+      {ready && comic && (
+        <MangaReader
+          id={w.id}
+          pages={pages}
+          index={i}
+          total={numPages}
+          isPdf={!!pdf}
+          image={image}
+          canvas={canvas}
+          boxes={boxes}
+          move={page}
+          msg={api.msg}
+          lookup={(text, offset, n, source, idx) => {
+            write(text)
+            setEditingBubble(boxes && n === i ? idx : null)
+            cut('')
+            capture(text, offset, n, undefined, undefined, undefined, source)
+          }}
+        >
+          <aside className="transcript stack">
+            <button
+              className="primary"
+              onClick={() => {
+                try {
+                  const a = image.current,
+                    b = canvas.current
+                  const jpg = a
+                    ? pic(a, a.naturalWidth, a.naturalHeight)
+                    : b
+                      ? pic(b, b.width, b.height)
+                      : ''
+                  if (jpg) {
+                    scan(jpg)
+                    selectTool('scan')
+                  } else api.msg('Aguarde o carregamento desta página.')
+                } catch (e) {
+                  api.msg(notifyError(e))
+                }
+              }}
+            >
+              <ScanText />
+              OCR do balão
+            </button>
+            <h3>Texto da página</h3>
+            {boxes?.bubbles.length ? (
+              <small>Use Shift sobre a página ou sobre o texto reconhecido.</small>
+            ) : null}
+            {boxes?.bubbles.map((b, k) => (
+              <section key={k}>
+                <button
+                  className="textbtn"
+                  onClick={() => {
+                    setEditingBubble(k)
+                    write(b.text)
+                    cut('')
+                  }}
+                >
+                  Balão {k + 1} ·{' '}
+                  {b.corrected
+                    ? 'Corrigido'
+                    : b.confidence !== null && b.confidence < 0.82
+                      ? 'Conferir'
+                      : 'Editar'}
+                </button>
+                <div className="jtext">{clickable(b.text)}</div>
+              </section>
+            ))}
+            {body && !bubble && <div className="jtext">{clickable(body)}</div>}
+            {pages[i]?.text.map((s, k) => (
+              <div className="jtext" key={k}>
+                {clickable(s)}
+              </div>
+            ))}
+            <label>
+              {bubble ? 'Editar balão ' + (editingBubble! + 1) : 'Frase do balão'}
+              <textarea
+                value={body}
+                onChange={(e) => write(e.target.value)}
+                placeholder="Cole ou digite o trecho em japonês"
+              />
+            </label>
+            {bubble && (
+              <button
+                className="secondary"
+                disabled={!body.trim() || body.trim() === bubble.text}
+                onClick={saveBubble}
+              >
+                Salvar correção
+              </button>
+            )}
+            {textButton}
+          </aside>
+        </MangaReader>
+      )}
+      {ready && novel && lines.length > 0 && (
+        <div className="book-trace">
+          <span style={{ width: ((i + 1) * 100) / lines.length + '%' }} />
+          <small>{(((i + 1) * 100) / lines.length).toFixed(1)}%</small>
+        </div>
+      )}
+      {ready && !timed && !comic && (
+        <NovelReader
+          {...{
+            lines,
+            i,
+            font,
+            vertical,
+            cover,
+            image,
+            layout,
+            furigana,
+            padding: margin,
+            focusLine: dim,
+            clickable,
+            narration,
+            activeAudio,
+            sample,
+          }}
+          msg={api.msg}
+          page={jumpBook}
+        />
+      )}
+      {!timed && !comic && activeAudio && (
+        <BookBar
+          audio={activeAudio}
+          msg={api.msg}
+          follow={follow}
+          toggle={() => {
+            following(!follow)
+            if (!follow && screen.current) {
+              const at = screen.current.currentTime
+              const next = narration?.findIndex((r) => r && r.e > at) ?? -1
+              if (next >= 0) page(next)
+            }
+          }}
+          pending={info.syncMeta?.check.length || 0}
+          review={() => selectTool('sync')}
+          go={(step) => {
+            const el = screen.current
+            if (!el) return
+            if (!narration?.length) {
+              el.currentTime = Math.max(0, el.currentTime + step * 5)
+              return
+            }
+            for (let n = i + step; n >= 0 && n < narration.length; n += step) {
+              const r = narration[n]
+              if (r) {
+                el.currentTime = r.s
+                page(n)
+                break
+              }
+            }
+          }}
+        >
+          <audio
+            key={activeAudio}
+            aria-label="Audiobook"
+            src={activeAudio}
+            ref={(el) => {
+              screen.current = el
+            }}
+            onLoadedMetadata={(e) => {
+              setDuration(e.currentTarget.duration)
+              const r = narration?.[i] ?? narration?.slice(i).find(Boolean)
+              if (r) e.currentTarget.currentTime = r.s
+            }}
+            onTimeUpdate={(e) => {
+              const el = e.currentTarget
+              if (info.chapters?.length)
+                setChapterIndex(
+                  Math.max(
+                    0,
+                    info.chapters.findLastIndex((c) => c.start <= el.currentTime),
+                  ),
+                )
+              if (boundary.current && el.currentTime >= boundary.current) {
+                pauseMedia(el)
+                boundary.current = 0
+              }
+              if (follow && tool !== 'sync' && narration?.length) {
+                const n = narration.findIndex((r) => r && r.s <= el.currentTime && el.currentTime < r.e)
+                if (n !== -1 && n !== i) page(n)
+              }
+            }}
+          />
+        </BookBar>
+      )}
+      {tool === 'sync' && (
+        <SyncEditor
+          chapters={info.chapters}
+          meta={info.syncMeta}
+          w={w}
+          rows={listening ? cues : info.sync || []}
+          lines={listening ? cues.map((c) => c.body) : lines}
+          duration={duration}
+          audio={activeAudio}
+          at={timed ? index : i}
+          close={close}
+          listen={sample}
+          bind={(s) => {
+            if (s === info.audio) return
+            setDuration(0)
+            assign((prev) => ({
+              ...prev,
+              audio: s,
+              chapters: [],
+              ...(prev.syncMeta && !prev.syncMeta.manual
+                ? { sync: undefined, syncMeta: undefined }
+                : {}),
+            }))
+            if ((!info.syncMeta || info.syncMeta.manual) && info.sync?.length)
+              api.msg('Confira os tempos preservados antes de usar a nova narração.')
+          }}
+          apply={async (rows, inferred) => {
+            await storeNote(w, 'sync', rows, inferred)
+            assign((old) => ({
+              ...old,
+              sync: rows,
+              syncMeta: inferred?.length
+                ? { engine: 'Manual', check: [], manual: true, inferred }
+                : undefined,
+            }))
+            if (listening) setCues(rows)
+            close()
+            api.msg('Sincronização salva.')
+          }}
+        />
+      )}
+      {tool === 'marks' && (
+        <MarkList
+          items={info.marks || []}
+          pos={timed ? +t.toFixed(2) : i}
+          label={
+            timed
+              ? time(t) + ' · ' + (cue?.body || w.title)
+              : comic
+                ? 'Página ' + (i + 1)
+                : lines[i]?.slice(0, 45) || w.title
+          }
+          close={close}
+          save={async (items) => {
+            try {
+              await note('marks', items)
+              api.msg('Marcadores atualizados.')
+            } catch (e) {
+              api.msg(notifyError(e))
+            }
+          }}
+          move={(pos) => {
+            if (timed && screen.current) screen.current.currentTime = pos
+            else page(pos)
+          }}
+        />
+      )}
+      {tool === 'scan' && (
+        <Scan
+          image={scanSrc}
+          close={close}
+          apply={(s, jpeg) => {
+            setEditingBubble(null)
+            write(s)
+            cut(jpeg)
+            close()
+            if (timed) {
+              transcribe(true)
+              closeDrawer()
+            } else note('ocr', { ...info.ocr, [i]: s }).catch((e) => api.msg(notifyError(e)))
+          }}
+        />
+      )}
+      {tool === 'inspect' && (
+        <Inspector
+          api={api}
+          close={close}
+          sentences={timed ? cues.map((a) => a.body) : comic ? [...(pages[i]?.text || []), body] : lines}
+          open={(h) => {
+            close()
+            if (timed) seek(cues[h.line].s)
+            capture(h.sentence, h.at, comic ? i : h.line, timed ? cues[h.line] : undefined, h)
+          }}
+        />
+      )}
+      {dialog && (
+        <CaptureDialog
+          key={dialog.serial}
+          api={api}
+          cap={dialog.cap}
+          anchor={dialog.anchor}
+          close={() => edit((prev) => (prev?.serial === dialog.serial ? null : prev))}
+        />
+      )}
+    </div>
+  )
+}

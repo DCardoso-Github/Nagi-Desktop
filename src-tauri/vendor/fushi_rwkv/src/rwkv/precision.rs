@@ -1,0 +1,276 @@
+// Copyright: Ankitects Pty Ltd and contributors
+// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+// Adapted for Fushi from https://github.com/Pedrubik2000/kuma3-anki-core@c639bcec696f2317f9bb9a736d433b9d6c0d9c56 rslib/src/rwkv/precision.rs (Fushi: test module removed, least-squares row scale, int4 removed — BUG-5594).
+
+//! Compact card/note state. Computation and the shared scopes remain f32.
+
+use std::borrow::Cow;
+use std::io;
+
+use half::f16;
+
+use super::Cursor;
+use super::D_MODEL;
+use super::HEAD_SIZE;
+use super::HEADS;
+use super::LayerState;
+use super::ModuleState;
+use super::TimeState;
+
+pub(super) const MAGIC: &[u8] = b"ARWKVMODSTATE2";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StatePrecision {
+    #[default]
+    F32,
+    Int8,
+    // Fushi: upstream's `Int4` is gone. Its 4-bit rows let card and note
+    // states of long histories grow without bound on every small model and
+    // the big one (BUG-5594, tests/long_history.rs); int8 rows do not.
+}
+
+impl StatePrecision {
+    pub fn parse(value: &str) -> io::Result<Self> {
+        match value {
+            "f32" => Ok(Self::F32),
+            "int8" => Ok(Self::Int8),
+            _ => Err(invalid_state()),
+        }
+    }
+
+    fn limit(self) -> f32 {
+        match self {
+            Self::Int8 => 127.0,
+            Self::F32 => unreachable!(),
+        }
+    }
+
+    fn row_bytes(self) -> usize {
+        4 + match self {
+            Self::Int8 => HEAD_SIZE,
+            Self::F32 => unreachable!(),
+        }
+    }
+
+    pub(super) fn round_matrix(self, values: &mut [f32], packed: &mut Option<PackedMatrix>) {
+        if self == Self::F32 {
+            return;
+        }
+        let packed = packed.get_or_insert_with(|| PackedMatrix {
+            precision: self,
+            bytes: Vec::new(),
+        });
+        packed.precision = self;
+        packed.bytes.clear();
+        encode_matrix(self, values, &mut packed.bytes);
+        decode_matrix(self, &packed.bytes, values);
+    }
+
+    pub(super) fn round_shift(self, values: &mut [f32]) {
+        if self != Self::F32 {
+            for value in values {
+                *value = f16::from_f32(*value).to_f32();
+            }
+        }
+    }
+}
+
+impl ModuleState {
+    pub(super) fn decoded(&self) -> Cow<'_, Self> {
+        match &self.packed {
+            Some(bytes) => Cow::Owned(decode(bytes).expect("packed state was validated on load")),
+            None => Cow::Borrowed(self),
+        }
+    }
+
+    pub(super) fn into_decoded(self) -> Self {
+        match &self.packed {
+            Some(bytes) => decode(bytes).expect("packed state was validated on load"),
+            None => self,
+        }
+    }
+
+    pub(super) fn compact(self, precision: StatePrecision) -> Self {
+        if precision == StatePrecision::F32 {
+            return self;
+        }
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(MAGIC);
+        bytes.push(8);
+        super::write_u32(&mut bytes, self.layers.len() as u32);
+        for layer in self.layers {
+            if let Some(time) = layer.time {
+                write_shift(&mut bytes, &time.x_shift);
+                super::write_u32(&mut bytes, time.matrix.len() as u32);
+                if let Some(packed) = time
+                    .packed_matrix
+                    .filter(|packed| packed.precision == precision)
+                {
+                    bytes.extend(packed.bytes);
+                } else {
+                    encode_matrix(precision, &time.matrix, &mut bytes);
+                }
+            } else {
+                super::write_u32(&mut bytes, 0);
+                super::write_u32(&mut bytes, 0);
+            }
+            write_shift(&mut bytes, layer.channel_shift.as_deref().unwrap_or(&[]));
+        }
+        Self {
+            layers: Vec::new(),
+            packed: Some(bytes),
+        }
+    }
+}
+
+fn write_shift(out: &mut Vec<u8>, values: &[f32]) {
+    super::write_u32(out, values.len() as u32);
+    for value in values {
+        out.extend_from_slice(&f16::from_f32(*value).to_bits().to_le_bytes());
+    }
+}
+
+fn read_shift(cursor: &mut Cursor<'_>) -> io::Result<Vec<f32>> {
+    let count = cursor.u32()? as usize;
+    if count != 0 && count != D_MODEL {
+        return Err(invalid_state());
+    }
+    cursor
+        .bytes(count * 2)?
+        .chunks_exact(2)
+        .map(|bytes| {
+            let value = f16::from_bits(u16::from_le_bytes(bytes.try_into().unwrap())).to_f32();
+            if value.is_finite() {
+                Ok(value)
+            } else {
+                Err(invalid_state())
+            }
+        })
+        .collect()
+}
+
+pub(super) fn decode(bytes: &[u8]) -> io::Result<ModuleState> {
+    let mut cursor = Cursor::new(bytes);
+    cursor.expect_magic(MAGIC)?;
+    let precision = match cursor.u8()? {
+        // 4 was upstream's int4 layout (BUG-5594): rejected, the state is rebuilt.
+        8 => StatePrecision::Int8,
+        _ => return Err(invalid_state()),
+    };
+    let count = cursor.u32()? as usize;
+    if count != 2 && count != 3 {
+        return Err(invalid_state());
+    }
+    let mut layers = Vec::with_capacity(count);
+    for _ in 0..count {
+        let x_shift = read_shift(&mut cursor)?;
+        let matrix_count = cursor.u32()? as usize;
+        if matrix_count != 0 && matrix_count != HEADS * HEAD_SIZE * HEAD_SIZE {
+            return Err(invalid_state());
+        }
+        let packed = cursor.bytes(matrix_count / HEAD_SIZE * precision.row_bytes())?;
+        for row in packed.chunks_exact(precision.row_bytes()) {
+            let scale = f32::from_le_bytes(row[..4].try_into().unwrap());
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(invalid_state());
+            }
+            if row[4..].contains(&128) {
+                return Err(invalid_state());
+            }
+        }
+        let channel_shift = read_shift(&mut cursor)?;
+        if x_shift.is_empty() != (matrix_count == 0) {
+            return Err(invalid_state());
+        }
+        let time = if matrix_count == 0 {
+            None
+        } else {
+            let mut matrix = vec![0.0; matrix_count];
+            decode_matrix(precision, packed, &mut matrix);
+            if matrix.iter().any(|value| !value.is_finite()) {
+                return Err(invalid_state());
+            }
+            Some(TimeState {
+                x_shift,
+                matrix,
+                packed_matrix: Some(PackedMatrix {
+                    precision,
+                    bytes: packed.to_vec(),
+                }),
+            })
+        };
+        layers.push(LayerState {
+            time,
+            channel_shift: (!channel_shift.is_empty()).then_some(channel_shift),
+        });
+    }
+    cursor.expect_end()?;
+    Ok(ModuleState {
+        layers,
+        packed: None,
+    })
+}
+
+/// Kept only while bulk replay holds a decoded layer, so its final packed
+/// representation preserves the exact scales from the last answer.
+#[derive(Clone)]
+pub(super) struct PackedMatrix {
+    precision: StatePrecision,
+    bytes: Vec<u8>,
+}
+
+fn encode_matrix(precision: StatePrecision, values: &[f32], out: &mut Vec<u8>) {
+    out.reserve(values.len() / HEAD_SIZE * precision.row_bytes());
+    for row in values.chunks_exact(HEAD_SIZE) {
+        let maximum = row.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+        let step = if maximum == 0.0 {
+            1.0
+        } else {
+            (maximum / precision.limit()).max(f32::from_bits(1))
+        };
+        let codes: [i8; HEAD_SIZE] = std::array::from_fn(|i| {
+            (row[i] / step)
+                .round_ties_even()
+                .clamp(-precision.limit(), precision.limit()) as i8
+        });
+        // Fushi: the scale is refitted to the codes by least squares, so the
+        // stored row is the orthogonal projection of the row onto its codes and
+        // never longer than it. Upstream stored `step`: rounding then lifts
+        // components between half a step and a step to a full step at every
+        // answer, which pumps energy into card and note states (under the
+        // removed int4 it grew them without bound: upstream's own 3.5M-review
+        // note overflow; Fushi measured the same on cards).
+        let (dot, norm) = codes
+            .iter()
+            .zip(row)
+            .fold((0.0f32, 0.0f32), |(dot, norm), (&c, &v)| {
+                (dot + c as f32 * v, norm + (c as f32) * (c as f32))
+            });
+        let scale = if norm == 0.0 {
+            1.0
+        } else {
+            (dot / norm).max(f32::from_bits(1))
+        };
+        out.extend_from_slice(&scale.to_le_bytes());
+        out.extend_from_slice(&codes.map(|code| code as u8));
+    }
+}
+
+fn decode_matrix(precision: StatePrecision, bytes: &[u8], out: &mut [f32]) {
+    for (row, encoded) in out
+        .chunks_exact_mut(HEAD_SIZE)
+        .zip(bytes.chunks_exact(precision.row_bytes()))
+    {
+        let scale = f32::from_le_bytes(encoded[..4].try_into().unwrap());
+        for (value, &code) in row.iter_mut().zip(&encoded[4..]) {
+            *value = code as i8 as f32 * scale;
+        }
+    }
+}
+
+fn invalid_state() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "invalid RWKV state precision or compact state",
+    )
+}

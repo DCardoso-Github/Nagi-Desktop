@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest'
+import { browserSearch, deckPaths } from './browserSearch'
+import { initial, type Card } from './core'
+import { scheduled } from './deckOptions'
+const now = new Date(2026, 11, 18, 14, 0).getTime()
+const card = (id: string, reps = 0, deck = 'Meus cartões::N4') =>
+  ({
+    id,
+    deck,
+    term: '猫',
+    reading: 'ねこ',
+    kind: 'term',
+    labels: 'gato, animal',
+    created: now - 1000,
+    due: 0,
+    reps,
+    last_review: reps ? now - 500 : 0,
+    stability: 2,
+  }) as Card
+const cards = [
+  card('um'),
+  card('dois'),
+  card('tres', 2),
+  card('quatro', 4),
+  card('cinco', 0, 'Imersão'),
+  { ...card('seis'), suspended: 1 },
+]
+const db = { ...initial, cards }
+const ids = (input: Card[]) => input.map((c) => c.id)
+describe('Navegador e opções', () => {
+  it('inclui os baralhos pais virtuais no navegador uma única vez', () => {
+    expect(deckPaths(['A::B::1', 'A::B::2', 'A::B', 'A::C', 'AB'])).toEqual([
+      'A',
+      'A::B',
+      'A::B::1',
+      'A::B::2',
+      'A::C',
+      'AB',
+    ])
+    expect(browserSearch(db, 'deck:"Meus cartões"', now)).toEqual(
+      cards.filter((c) => c.deck.startsWith('Meus cartões::')),
+    )
+  })
+  it('combina baralho, etiquetas e suspensões sem juntar termos de baralhos diferentes', () => {
+    expect(ids(browserSearch(db, 'deck:"Meus cartões" tag:gato is:new -is:suspended', now))).toEqual([
+      'um',
+      'dois',
+    ])
+    expect(ids(browserSearch(db, 'is:suspended', now))).toEqual(['seis'])
+    expect(ids(browserSearch(db, 'rated:1 level:N4', now))).toEqual(['tres', 'quatro'])
+  })
+  it('respeita os limites por baralho, com revisões intercaladas e cartões suspensos fora da fila', () => {
+    expect(
+      ids(scheduled(db, cards, now, { limit: 0, order: 'mix' }, () => ({ limit: 0, newDaily: 1 }))),
+    ).toEqual(['quatro', 'cinco', 'tres', 'dois'])
+  })
+  it('desconta os cartões já estudados e permite repetir um erro no mesmo dia', () => {
+    const reviewed = { ...cards[0], reps: 1 }
+    const today = {
+      ...db,
+      cards: [reviewed, ...cards.slice(1)],
+      reviews: [{ card: 'um', stamp: now - 1000, grade: 1 }],
+    }
+    expect(
+      ids(
+        scheduled(today, today.cards, now, { limit: 0 }, () => ({
+          limit: 0,
+          newDaily: 1,
+          reviewDaily: 1,
+        })),
+      ),
+    ).toEqual(['quatro', 'um', 'cinco'])
+  })
+})

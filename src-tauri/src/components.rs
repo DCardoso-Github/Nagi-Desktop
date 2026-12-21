@@ -1,0 +1,415 @@
+//! Install verified resources without distributing study data with the executable.
+use super::*;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io,
+    sync::Mutex,
+    time::Duration,
+};
+use uuid::Uuid;
+
+const INDEX_SHA: &str = "683a31df7c258a27a1dba132bfd10e61e98bbd7690daaf79825ade706d8aeedd";
+const MODULES: &str = include_str!("components.json");
+static INSTALL: Mutex<()> = Mutex::new(());
+pub static DICTIONARIES: Mutex<()> = Mutex::new(());
+pub fn directory(root: &Path) -> PathBuf {
+    root.join("componentes-022")
+}
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(root: &Path) -> Result<Self> {
+        let path = root.join(format!("temp-{}", Uuid::new_v4()));
+        fs::create_dir_all(&path)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn hash(file: &mut fs::File) -> Result<String> {
+    use std::io::Seek;
+    let mut digest = Sha256::new();
+    io::copy(file, &mut digest)?;
+    file.rewind()?;
+    Ok(format!("{:x}", digest.finalize()))
+}
+fn checked(path: &Path, sha: &str) -> Result<fs::File> {
+    let label = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut input = fs::File::open(path)
+        .with_context(|| format!("Arquivo ausente ou inacessível · {label}"))?;
+    ensure!(
+        hash(&mut input)? == sha,
+        "A verificação de {label} falhou. Baixe o arquivo novamente."
+    );
+    Ok(input)
+}
+fn installed(root: &Path, key: &str) -> bool {
+    let dir = directory(root).join(key);
+    match key {
+        "runtime" => dir.join("Scripts/python.exe").is_file(),
+        "ocr" => dir.join("model.onnx").is_file() && installed(root, "runtime"),
+        "speech" => dir.join("whisper-cli.exe").is_file(),
+        "fushi-subs" => dir.join("fushi-subs/fushi-subs.exe").is_file(),
+        "alignment" => dir.join("forced_aligner.onnx.data").is_file() && installed(root, "runtime"),
+        "voice" => dir.join("android.db").is_file(),
+        _ => false,
+    }
+}
+fn fetch(url: &str, to: &Path) -> Result<()> {
+    let curl = PathBuf::from(std::env::var_os("SystemRoot").context("Windows indisponível")?)
+        .join("System32/curl.exe");
+    let ok = media::cmd(curl.to_str().context("Caminho do Windows inválido")?)
+        .args([
+            "-q",
+            "--fail",
+            "--silent",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--retry",
+            "2",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "1800",
+            "--output",
+        ])
+        .arg(to)
+        .arg(url)
+        .status()
+        .context("Abra o Windows Update para atualizar o curl do Windows.")?;
+    ensure!(
+        ok.success(),
+        "Falha no download. Confira a conexão e o espaço livre e tente novamente."
+    );
+    Ok(())
+}
+fn download(root: &Path, key: &str, source: &impl Fn(&str, &Path) -> Result<()>) -> Result<()> {
+    let modules: Value = serde_json::from_str(MODULES)?;
+    let files = modules[key].as_array().context("Componente desconhecido")?;
+    if matches!(key, "ocr" | "alignment") {
+        download(root, "runtime", source)?;
+    }
+    if installed(root, key) {
+        return Ok(());
+    }
+    let base = directory(root);
+    let temp = Scratch::new(&base)?;
+    let output = temp.0.join("files");
+    fs::create_dir(&output)?;
+    for asset in files {
+        let name = required(asset, "file")?;
+        let file = temp.0.join(name);
+        source(required(asset, "url")?, &file)?;
+        let data = checked(&file, required(asset, "sha")?)?;
+        if name.ends_with(".zip") {
+            // Only archives named and pinned by the compiled manifest can contain programs.
+            let mut z = zip::ZipArchive::new(data)?;
+            z.extract(&output)?;
+        } else {
+            drop(data);
+            fs::rename(&file, output.join(name))?;
+        }
+    }
+    fs::rename(&output, base.join(key))
+        .context("Não foi possível concluir a instalação do componente.")?;
+    ensure!(
+        installed(root, key),
+        "O pacote não contém o motor esperado."
+    );
+    Ok(())
+}
+fn data_index(path: &Path) -> Result<Value> {
+    let input = checked(&path.join("Nagi-Dados.json"), INDEX_SHA)?;
+    let index: Value = serde_json::from_reader(input)?;
+    ensure!(
+        index["format"] == "nagi-dados/1",
+        "Versão do acervo incompatível."
+    );
+    Ok(index)
+}
+fn extract_parts(index: &Value, folder: &Path, key: &str, stage: &Path) -> Result<()> {
+    let mut count = 0;
+    for a in index["assets"]
+        .as_array()
+        .context("Índice de arquivos ausente")?
+    {
+        let name = required(a, "name")?;
+        let prefix = if key == "voice" {
+            "Pronuncia"
+        } else {
+            "Dicionarios"
+        };
+        if !name.starts_with(prefix) {
+            continue;
+        }
+        count += 1;
+        ensure!(
+            name == format!("{prefix}-{count:03}.zip"),
+            "Partes fora de ordem."
+        );
+        let file = checked(&folder.join(name), required(a, "sha256")?)?;
+        let mut z = zip::ZipArchive::new(file)?;
+        for i in 0..z.len() {
+            let mut entry = z.by_index(i)?;
+            let n = entry.name();
+            let article = n
+                .strip_prefix("articles/")
+                .and_then(|s| s.strip_suffix(".sqlite"))
+                .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+            ensure!(
+                if key == "voice" {
+                    n == "android.db"
+                } else {
+                    n == "lexicon.sqlite" || article
+                },
+                "Arquivo inesperado no acervo."
+            );
+            let path = stage.join(n);
+            if article {
+                fs::create_dir_all(stage.join("articles"))?;
+            }
+            let mut out = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)?;
+            io::copy(&mut entry, &mut out)?;
+        }
+    }
+    ensure!(count > 0, "Conjunto incompleto.");
+    Ok(())
+}
+fn empty(c: &Connection) -> Result<bool> {
+    Ok(!c.prepare("SELECT 1 FROM packages UNION ALL SELECT 1 FROM terms UNION ALL SELECT 1 FROM meta LIMIT 1")?.exists([])?)
+}
+fn restore_dict(root: &Path, stage: &Path) -> Result<()> {
+    let _guard = DICTIONARIES
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Dicionários ocupados"))?;
+    let mut current = dict::db(root)?;
+    ensure!(
+        empty(&current)?,
+        "Este perfil já tem dicionários. A coleção existente foi preservada."
+    );
+    let source = Connection::open_with_flags(
+        stage.join("lexicon.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    source.execute_batch("PRAGMA trusted_schema=OFF")?;
+    ensure!(!empty(&source)?, "O acervo está vazio.");
+    fs::create_dir_all(root.join("articles"))?;
+    for e in fs::read_dir(stage.join("articles"))? {
+        let e = e?;
+        let target = root.join("articles").join(e.file_name());
+        if target.exists() {
+            ensure!(
+                hash(&mut fs::File::open(&target)?)? == hash(&mut fs::File::open(e.path())?)?,
+                "Um artigo existente é diferente. A coleção foi preservada."
+            );
+        } else {
+            fs::rename(e.path(), target)?;
+        }
+    }
+    // Keep SQLite in charge of committing the complete snapshot, including in WAL mode.
+    let backup = rusqlite::backup::Backup::new(&source, &mut current)?;
+    backup.run_to_completion(4096, Duration::from_millis(2), None)?;
+    Ok(())
+}
+fn restore(root: &Path, key: &str, folder: &Path) -> Result<()> {
+    ensure!(
+        matches!(key, "dictionary" | "voice"),
+        "Recurso desconhecido"
+    );
+    let base = directory(root);
+    if key == "dictionary" {
+        ensure!(
+            empty(&dict::db(root)?)?,
+            "Este perfil já possui dicionários. A coleção foi preservada."
+        );
+    }
+    if !installed(root, key) {
+        let index = data_index(folder)?;
+        let tmp = Scratch::new(&base)?;
+        let stage = tmp.0.join("data");
+        fs::create_dir(&stage)?;
+        extract_parts(&index, folder, key, &stage)?;
+        if key == "dictionary" {
+            return restore_dict(root, &stage);
+        }
+        fs::rename(&stage, base.join(key))?;
+    }
+    if key == "voice" {
+        pronunciation::setup(
+            &data::open(root)?,
+            &base.join(key).join("android.db").to_string_lossy(),
+        )?;
+    }
+    Ok(())
+}
+fn deck_info(key: &str) -> Result<(&'static str, &'static str)> {
+    match key {
+        "vocabulary" => Ok((
+            "Vocabulario.apkg",
+            "16468b63a7b1ce78be02c43fbed2260f3ad7e0477b4a6f815c557aca15b097c6",
+        )),
+        "grammar" => Ok((
+            "Gramatica.apkg",
+            "33ac34a394d4bae25651eb6c5df25338d2217e3e2b3593eda715880560d0ccdd",
+        )),
+        _ => bail!("Baralho desconhecido"),
+    }
+}
+fn private_page(key: &str) -> Result<Value> {
+    let link = if key == "resources" {
+        "https://github.com/DCardoso-Github/Nagi-Dados/releases/tag/v0.22.0".to_owned()
+    } else {
+        format!(
+            "https://github.com/DCardoso-Github/Nagi-Dados/releases/download/v0.22.0/{}",
+            deck_info(key)?.0
+        )
+    };
+    let explorer = PathBuf::from(std::env::var_os("SystemRoot").context("Windows indisponível")?)
+        .join("explorer.exe");
+    media::cmd(explorer.to_str().context("Caminho do Windows inválido")?)
+        .arg(link)
+        .spawn()?;
+    Ok(Value::Null)
+}
+pub fn run(root: &Path, p: &Value) -> Result<Value> {
+    let op = required(p, "op")?;
+    if op == "page" {
+        return private_page(required(p, "key")?);
+    }
+    if op != "status" {
+        let _lock = INSTALL
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Há outra instalação em andamento."))?;
+        let key = required(p, "key")?;
+        match op {
+            "deck" => {
+                let (_, sha) = deck_info(key)?;
+                let path = media::verify_file(required(p, "path")?, &["apkg"])?;
+                let mut src = checked(&path, sha)?;
+                let scratch = Scratch::new(&directory(root))?;
+                let copy = scratch.0.join(if key == "grammar" { "Nihongo Kyoushi.apkg" } else { "Ankidrone Essentials V9.apkg" });
+                io::copy(&mut src, &mut fs::File::create(&copy)?)?;
+                return anki::import_deck(root, &copy);
+            }
+            "download" => download(root, key, &fetch)?,
+            "restore" => restore(root, key, Path::new(required(p, "folder")?))?,
+            _ => bail!("Ação desconhecida."),
+        }
+    }
+    let mut state = json!({"dictionary": !empty(&dict::db(root)?)?});
+    for key in [
+        "voice",
+        "runtime",
+        "ocr",
+        "alignment",
+        "speech",
+        "fushi-subs",
+    ] {
+        state[key] = json!(installed(root, key));
+    }
+    Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_untrusted_inputs_and_preserves_profiles() -> Result<()> {
+        let dir = Scratch::new(&std::env::temp_dir())?;
+        let root = &dir.0;
+        let file = root.join("Nagi-Dados.json");
+        fs::write(file, b"{}")?;
+        assert!(data_index(root).is_err());
+        assert!(deck_info("..").is_err());
+        assert!(download(root, "../ocr", &|_, _| panic!()).is_err());
+        assert!(
+            download(root, "speech", &|_, to| {
+                fs::write(to, b"bad")?;
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(!installed(root, "speech"));
+        dict::db(root)?.execute("INSERT INTO packages(title)VALUES('meu')", [])?;
+        assert!(restore(root, "dictionary", root).is_err());
+        assert_eq!(
+            dict::db(root)?
+                .query_row("SELECT title FROM packages", [], |r| r.get::<_, String>(0))?,
+            "meu"
+        );
+        Ok(())
+    }
+    #[test]
+    #[ignore = "Needs a private copy of release resources and 14 GB free"]
+    fn release_roundtrip() -> Result<()> {
+        let folder = PathBuf::from(std::env::var_os("NAGI_PACKS").context("NAGI_PACKS")?);
+        let tmp = Scratch::new(&std::env::temp_dir())?;
+        let root = &tmp.0;
+        let cards = || -> Result<i64> {
+            Ok(data::open(root)?.query_row("SELECT count(*) FROM cards", [], |r| r.get(0))?)
+        };
+        assert_eq!(cards()?, 0);
+        restore(root, "dictionary", &folder)?;
+        assert_eq!(
+            dict::db(root)?
+                .query_row("SELECT count(*) FROM packages", [], |r| r.get::<_, i64>(0))?,
+            50
+        );
+        ensure!(
+            dict::db(root)?
+                .prepare("SELECT 1 FROM terms WHERE term='成績'")?
+                .exists([])?
+        );
+        println!("dictionary OK");
+        restore(root, "voice", &folder)?;
+        let db = Connection::open(directory(root).join("voice/android.db"))?;
+        ensure!(db.prepare("SELECT 1 FROM entries e JOIN android a ON a.source=e.source AND a.file=e.file WHERE expression='彼女' AND length(a.data)>80")?.exists([])?);
+        assert_eq!(cards()?, 0);
+        println!("voice OK, no automatic cards");
+        for (key, count) in [("grammar", 434), ("vocabulary", 7551)] {
+            let file = folder.join(deck_info(key)?.0);
+            let result = run(root, &json!({"op":"deck","key":key,"path":file}))?;
+            assert_eq!(result["created"], count);
+            assert_eq!(result["missing"], 0);
+            println!("{key} OK {count}");
+        }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "Local mirror of the downloadable processing components"]
+    fn optional_modules() -> Result<()> {
+        let folder = PathBuf::from(std::env::var_os("NAGI_MODULES").context("NAGI_MODULES")?);
+        let tmp = Scratch::new(&std::env::temp_dir())?;
+        for key in ["speech", "fushi-subs", "ocr", "alignment"] {
+            download(&tmp.0, key, &|url, path| {
+                let dest = if url.contains("ForcedAligner") {
+                    folder.join("Alinhamento")
+                } else if url.contains("huggingface") {
+                    folder.join("Manga")
+                } else {
+                    folder.join("downloads")
+                };
+                fs::copy(dest.join(path.file_name().unwrap()), path)?;
+                Ok(())
+            })?;
+            assert!(installed(&tmp.0, key));
+            println!("{key} OK");
+        }
+        let exe = directory(&tmp.0).join("runtime/Scripts/python.exe");
+        let status = media::cmd(exe.to_str().unwrap())
+            .args(["-I", "-B", "-c", "import onnxruntime, numpy, PIL"])
+            .status()?;
+        assert!(status.success());
+        Ok(())
+    }
+}

@@ -1,0 +1,101 @@
+N5|朝|あさ|manhã|朝の光がまぶしい。|v.朝.あさ
+N5|雨|あめ|chuva|外はまだ雨です。|v.雨.あめ
+N5|海|うみ|mar|遠くに海が見える。|v.海.うみ
+N5|駅|えき|estação|駅で友達を待っています。|v.駅.えき
+N5|電車|でんしゃ|trem|次の電車に乗ります。|v.電車.でんしゃ
+N5|空|そら|céu|空が青いですね。|v.空.そら
+N5|手紙|てがみ|carta|母に手紙を書きました。|v.手紙.てがみ
+N5|本|ほん|livro|この本が好きです。|v.本.ほん
+N5|水|みず|água|冷たい水をください。|v.水.みず
+N5|山|やま|montanha|あの山は高い。|v.山.やま
+N5|音楽|おんがく|música|毎日音楽を聞きます。|v.音楽.おんがく
+N5|時間|じかん|tempo ou horas|もう時間がありません。|v.時間.じかん
+N5|友達|ともだち|amigo|駅で友達に会った。|v.友達.ともだち
+N5|話す|はなす|falar|日本語で話すのが好きです。|v.話す.はなす
+N5|歩く|あるく|caminhar|海のそばを歩く。|v.歩く.あるく
+N5|食べる|たべる|comer|朝ご飯を食べる。|v.食べる.たべる
+N5|帰る|かえる|voltar para casa|そろそろ帰る時間です。|v.帰る.かえる
+N5|写真|しゃしん|fotografia|猫の写真を撮った。|v.写真.しゃしん
+N5|花|はな|flor|庭に花が咲いています。|v.花.はな
+N5|車|くるま|carro|車で京都に行きました。|v.車.くるま
+N5|が好き|*|gostar de algo|私は猫が好きです。|g.が好き
+N5|たい|*|desejo de fazer algo|海へ行きたいです。|g.たい
+N5|ませんか|*|fazer um convite|一緒に帰りませんか。|g.ませんか
+N5|ている|*|ação em andamento ou estado resultante|窓の外を見ている。|g.teiru.action
+N5|ましょう|*|propor uma ação conjunta|ここで休みましょう。|g.ましょう
+N4|景色|けしき|paisagem|この景色は忘れません。|v.景色.けしき
+N4|運転|うんてん|condução de um veículo|父は運転が上手だ。|v.運転.うんてん
+N4|港|みなと|porto|港に船が着いた。|v.港.みなと
+N4|雲|くも|nuvem|白い雲が流れていく。|v.雲.くも
+N4|約束|やくそく|promessa ou compromisso|あの日の約束を覚えていますか。|v.約束.やくそく
+N4|屋上|おくじょう|terraço de um prédio|屋上から花火が見える。|v.屋上.おくじょう
+N4|小説|しょうせつ|romance literário|旅の途中で小説を読んだ。|v.小説.しょうせつ
+N4|季節|きせつ|estação do ano|桜の季節になった。|v.季節.きせつ
+N4|旅館|りょかん|pousada tradicional|町の旅館に泊まった。|v.旅館.りょかん
+N4|準備|じゅんび|preparação|旅の準備ができた。|v.準備.じゅんび
+N4|理由|りゆう|motivo|理由を教えてください。|v.理由.りゆう
+N4|気持ち|きもち|sentimento|彼の気持ちが分かった。|v.気持ち.きもち
+N4|泳ぐ|およぐ|nadar|川で泳ぐのは危ない。|v.泳ぐ.およぐ
+N4|急ぐ|いそぐ|apressar-se|そんなに急ぐ必要はない。|v.急ぐ.いそぐ
+N4|寂しい|さびしい|solitário|一人では少し寂しい。|v.寂しい.さびしい
+N4|途中|とちゅう|meio do caminho|帰る途中で雨が降った。|v.途中.とちゅう
+N4|ながら|*|duas ações simultâneas|歌いながら歩いた。|g.ながら
+N4|かもしれない|*|possibilidade incerta|明日は雪かもしれない。|g.かもしれない
+N4|ことがある|*|ter uma experiência anterior|京都へ行ったことがある。|g.ことがある
+N4|てみる|*|experimentar fazer algo|自分で作ってみる。|g.てみる
+N4|ようになる|*|chegar a fazer algo|漢字が読めるようになる。|g.ようになる
+N3|記憶|きおく|memória ou lembrança|子供の頃の記憶がよみがえる。|v.記憶.きおく
+N3|未来|みらい|futuro|未来はまだ決まっていない。|v.未来.みらい
+N3|希望|きぼう|esperança|最後まで希望を捨てない。|v.希望.きぼう
+N3|風景|ふうけい|cenário ou vista|窓の外の風景が変わった。|v.風景.ふうけい
+N3|秘密|ひみつ|segredo|二人だけの秘密だ。|v.秘密.ひみつ
+N3|表情|ひょうじょう|expressão facial|彼の表情が急に変わった。|v.表情.ひょうじょう
+N3|想像|そうぞう|imaginação|十年後の町を想像した。|v.想像.そうぞう
+N3|習慣|しゅうかん|hábito|毎朝走る習慣がある。|v.習慣.しゅうかん
+N3|物語|ものがたり|história ou narrativa|ここから物語が始まる。|v.物語.ものがたり
+N3|影|かげ|sombra|夕方になると影が長くなる。|v.影.かげ
+N3|瞬間|しゅんかん|instante|その瞬間、風が止んだ。|v.瞬間.しゅんかん
+N3|感情|かんじょう|emoção|感情を言葉にするのは難しい。|v.感情.かんじょう
+N3|努力|どりょく|esforço|努力は無駄じゃない。|v.努力.どりょく
+N3|波|なみ|onda|波の音が聞こえる。|v.波.なみ
+N3|奇跡|きせき|milagre|それはまるで奇跡だった。|v.奇跡.きせき
+N3|目的|もくてき|objetivo|旅の目的を話した。|v.目的.もくてき
+N3|わけではない|*|negar uma conclusão geral|嫌いなわけではない。|g.わけではない
+N3|たびに|*|cada vez que|海を見るたびに君を思い出す。|g.たびに
+N3|うちに|*|enquanto ainda há oportunidade|明るいうちに帰ろう。|g.うちに
+N3|おかげで|*|graças a|先生のおかげで合格した。|g.おかげで
+N3|に違いない|*|convicção forte|あの人が先生に違いない。|g.に違いない
+N2|夕立|ゆうだち|pancada de chuva à tarde|突然の夕立で服がぬれた。|v.夕立.ゆうだち
+N2|足跡|あしあと|pegadas|雪の上に足跡が残っている。|v.足跡.あしあと
+N2|灯台|とうだい|farol marítimo|丘の上に古い灯台がある。|v.灯台.とうだい
+N2|偶然|ぐうぜん|coincidência|二人は駅で偶然出会った。|v.偶然.ぐうぜん
+N2|海岸|かいがん|litoral|海岸に沿って走った。|v.海岸.かいがん
+N2|沈黙|ちんもく|silêncio|長い沈黙が続いた。|v.沈黙.ちんもく
+N2|印象|いんしょう|impressão|父の言葉が印象に残った。|v.印象.いんしょう
+N2|優勝|ゆうしょう|vitória no campeonato|優勝を目指して練習する。|v.優勝.ゆうしょう
+N2|紅葉|こうよう|folhagem de outono|京都の紅葉を見に行く。|v.紅葉.こうよう
+N2|故郷|ふるさと|terra natal|久しぶりに故郷に帰った。|v.故郷.ふるさと
+N2|勇気|ゆうき|coragem|勇気を出して声をかけた。|v.勇気.ゆうき
+N2|深夜|しんや|alta madrugada|深夜の駅は静かだ。|v.深夜.しんや
+N2|にもかかわらず|*|apesar de|雨にもかかわらず試合は続いた。|g.にもかかわらず
+N2|に限らず|*|sem se limitar a|夏に限らず海に行く。|g.に限らず
+N2|ものの|*|embora|駅に着いたものの、電車はもうなかった。|g.ものの
+N2|に応じて|*|em função de|季節に応じて色が変わる。|g.に応じて
+N2|にすぎない|*|ser somente|それは一つの例にすぎない。|g.にすぎない
+N1|余韻|よいん|ressonância ou impressão que perdura|音楽の余韻に浸った。|v.余韻.よいん
+N1|兆し|きざし|sinal precursor|春の兆しが見えてきた。|v.兆し.きざし
+N1|眼差し|まなざし|olhar|優しい眼差しが忘れられない。|v.眼差し.まなざし
+N1|面影|おもかげ|imagem que permanece na memória|この町には昔の面影が残る。|v.面影.おもかげ
+N1|憧れ|あこがれ|admiração ou anseio|彼女は私の憧れだ。|v.憧れ.あこがれ
+N1|軌跡|きせき|trajetória|星の軌跡を写真に収めた。|v.軌跡.きせき
+N1|刹那|せつな|brevíssimo instante|その刹那、光が消えた。|v.刹那.せつな
+N1|静寂|せいじゃく|quietude profunda|森は静寂に包まれた。|v.静寂.せいじゃく
+N1|妥協|だきょう|concessão ou compromisso mútuo|ここでは妥協できない。|v.妥協.だきょう
+N1|脅威|きょうい|ameaça|台風が島の脅威となる。|v.脅威.きょうい
+N1|衝動|しょうどう|impulso|急に走り出したい衝動に駆られた。|v.衝動.しょうどう
+N1|絶景|ぜっけい|vista espetacular|山頂から絶景を楽しんだ。|v.絶景.ぜっけい
+N1|あっての|*|só ser possível graças a|健康あっての幸せだ。|g.あっての
+N1|を余儀なくされた|*|ser obrigado pelas circunstâncias|計画の変更を余儀なくされた。|g.を余儀なくされた
+N1|に至るまで|*|até mesmo|細部に至るまで丁寧だ。|g.に至るまで
+N1|ならでは|*|característico ou exclusivo de|京都ならではの風景だ。|g.ならでは
+N1|をよそに|*|alheio a|周囲の心配をよそに、彼は旅に出た。|g.をよそに

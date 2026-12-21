@@ -1,0 +1,47 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Nagi",
+  "version": "0.22.0",
+  "identifier": "local.nagi.immersao",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Nagi · Japonês por imersão",
+        "width": 1320,
+        "height": 848,
+        "minWidth": 860,
+        "minHeight": 630,
+        "center": true,
+        "backgroundColor": "#101016",
+        "decorations": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "script-src 'self' 'wasm-unsafe-eval'; default-src 'self' ipc: http://ipc.localhost; connect-src 'self' ipc: http://ipc.localhost http://asset.localhost asset: blob:; img-src 'self' https://trynihongo.com/upload/mooddata/ https://s4.anilist.co https://s.anilist.co https://cdn.jiten.moe asset: http://asset.localhost blob: data:; media-src 'self' https://trynihongo.com/upload/mooddata/ asset: http://asset.localhost blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; object-src 'none'",
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPLOCALDATA/media/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ]
+  }
+}

@@ -1,0 +1,454 @@
+import { WorkInfo, PartCards } from './WorkInfo'
+import { CardExplorer, type Location as CardLocation } from './CardExplorer'
+import { groupSummary, collections, partOf, type Series } from './series'
+import { useState, useRef } from 'react'
+import { deckGroups } from './deckGroups'
+import { Ellipsis } from 'lucide-react'
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Settings2,
+  Flame,
+  Layers3,
+  Target,
+  Clock3,
+  ChevronDown,
+  Check,
+  ArrowLeft,
+  NotebookPen,
+  BookOpenText,
+  History,
+  Info,
+  BookMarked,
+  CalendarDays,
+  Headphones,
+  Clapperboard,
+  LibraryBig,
+  Search,
+  GraduationCap,
+  Star,
+  PenLine,
+  Volume2,
+} from 'lucide-react'
+import {
+  time,
+  seen,
+  dateLabel,
+  num,
+  mastery,
+  type Work,
+  type Session,
+  type Data,
+  type Card,
+} from './core'
+import { Flash, Modal, iconOf, High, type Services } from './ui'
+import { meta, sourceInfo } from './Catalog'
+import { Goals } from './StudyPath'
+import { activity, coverage, setting, type Topic } from './jlpt'
+import { Artwork, coverOf } from './Artwork'
+import { IdentityButton, identityLabel } from './Identification'
+import { workSection } from './identity'
+import { eligible } from './reviewQueue'
+export type Go = (
+  n: 'Início' | 'Biblioteca' | 'Dicionários' | 'Revisão' | 'Cartões' | 'Progresso' | 'Configurações',
+  seed?: string,
+) => void
+export const titleOf = (w: Work) =>
+  (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
+  meta(w).title ||
+  w.title
+const mediaLabel = (w: Work) =>
+  w.kind === 'Novel' ? 'Leitura' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
+function unitOf(w: Work) {
+  if (w.progress) return w.progress
+  if (w.chapterCount) return w.chapterCount + ' capítulos'
+  const total = w.total || meta(w).total
+  if (total) return (w.units || 0) + ' / ' + total + ' ' + (w.unit || '')
+  return w.status
+}
+function progress(w: Work) {
+  const total = w.total || meta(w).total || 0
+  return w.status === 'Concluída'
+    ? 100
+    : total
+      ? Math.min(100, Math.round(((w.units || 0) / total) * 100))
+      : 0
+}
+export function Tile({
+  series,
+  w,
+  open,
+  quick,
+  menu,
+}: {
+  w: Work
+  open: (w: Work) => void
+  series?: Series
+  quick?: (w: Work) => void
+  menu?: (w: Work) => void
+}) {
+  const Icon = iconOf(w.kind)
+  const grouped = series && series.items.length > 1
+  const pct = progress(w)
+  return (
+    <div className="tile" data-work-id={w.id}>
+      {menu && (
+        <button className="tile-options" aria-label={'Opções de ' + titleOf(w)} onClick={() => menu(w)}>
+          <Ellipsis />
+        </button>
+      )}
+      <button className="tile-main" data-origin={w.id} onClick={() => open(w)} title={w.title}>
+        <span className="tile-poster">
+          <Artwork work={grouped ? series.items.find((x) => x.cover || x.autoCover) || w : w} />
+          <span className="tile-tag">
+            <Icon />
+            {grouped ? groupSummary(series.items) : mediaLabel(w)}
+          </span>
+          {pct > 0 && (
+            <span className="tile-meter">
+              <i style={{ width: pct + '%' }} />
+            </span>
+          )}
+        </span>
+        <b>{grouped ? series.title : titleOf(w)}</b>
+        <small>
+          {grouped
+            ? [partOf(w).label, w.progress].filter(Boolean).join(' · ')
+            : w.status === 'Concluída'
+              ? 'Concluída'
+              : unitOf(w)}
+        </small>
+      </button>
+      {quick && w.path && (
+        <button className="quick-start" title={'Abrir ' + w.title} onClick={() => quick(w)}>
+          <Play fill="currentColor" />
+        </button>
+      )}
+    </div>
+  )
+}
+export function WorkPage({
+  api,
+  w,
+  log,
+  stage,
+  go,
+  back,
+  menu,
+}: {
+  api: Services
+  w: Work
+  log: (s?: Session) => void
+  stage: (w: Work) => void
+  go: Go
+  menu: () => void
+  back: () => void
+}) {
+  const { db } = api
+  const group = collections(db.works, db.settings).find((g) => g.items.some((x) => x.id === w.id))
+  const grouped = group && group.items.length > 1
+  const info = meta(w)
+  const [part, scope] = useState('')
+  const ids = new Map((group?.items ?? [w]).filter((x) => !part || x.id === part).map((x) => [x.id, x]))
+  const sessions = db.sessions.filter((s) => ids.has(s.work))
+  const examples = db.examples.filter((e) => ids.has(e.work))
+  const byCard = new Map(db.cards.map((c) => [c.id, c]))
+  const cards = Array.from(new Set(examples.map((e) => e.card)))
+  const parts = group?.items.some((x) => x.linkedAudio && x.linkedAudio !== x.id)
+    ? 'Livro e áudio'
+    : ['Vídeo', 'Anime', 'Série'].includes(w.kind)
+      ? 'Episódios'
+      : w.kind === 'Escuta'
+        ? 'Capítulos'
+        : w.kind === 'Filme'
+          ? 'Filme'
+          : 'Volumes'
+  const [page, set] = useState(parts)
+  const [web, browse] = useState<CardLocation>()
+  const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
+  const available = !!w.path
+  const Icon = iconOf(w.kind)
+  const pct = progress(w)
+  return (
+    <>
+      <div className="section">
+        <button className="textbtn" onClick={back}>
+          <ArrowLeft />
+          Voltar
+        </button>
+        <div className="line">
+          <IdentityButton w={w} api={api} />
+          <button className="secondary" onClick={() => log()}>
+            <NotebookPen />
+            Registrar progresso
+          </button>
+          <button className="icon" title="Opções da obra" onClick={menu}>
+            <Ellipsis />
+          </button>
+        </div>
+      </div>
+      <section data-work-id={w.id} className="work-banner panel">
+        <div className="detail-poster">
+          <Artwork work={w} />
+        </div>
+        <div className="grow">
+          <span className="over">
+            <Icon />
+            {mediaLabel(w)} · {w.status}
+          </span>
+          <h1>{grouped ? group.title : info.title || titleOf(w)}</h1>
+          {(info.alt || info.english) && (
+            <p className="part-caption">
+              {[...new Set([info.alt, info.english].filter((x) => x && x !== info.title))].join(' · ')}
+            </p>
+          )}
+          <WorkInfo
+            work={w}
+            count={group?.items.length || 1}
+            seconds={seen(
+              db.sessions.filter((s) => group?.items.some((x) => x.id === s.work) || s.work === w.id),
+            )}
+          />
+          <div className="line wrap">
+            {available && (
+              <button className="primary" onClick={() => stage(w)}>
+                <Play fill="currentColor" />
+                {w.position ? 'Continuar' : 'Abrir obra'}
+              </button>
+            )}
+            {db.examples.some((e) => e.work === w.id) && (
+              <button
+                className={available ? 'secondary' : 'primary'}
+                onClick={() => go('Revisão', 'work:' + w.id)}
+              >
+                <Layers3 />
+                Revisar cartões
+              </button>
+            )}
+            {!available && !db.examples.some((e) => e.work === w.id) && (
+              <button className="primary" onClick={() => log()}>
+                <PenLine />
+                Atualizar ficha
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+      <div className="subtabs">
+        {[parts, 'Visão geral', 'Cartões', 'Histórico'].map((name) => (
+          <button
+            key={name}
+            aria-pressed={name === page}
+            onClick={() => {
+              set(name)
+              scope('')
+            }}
+          >
+            {name}
+            {name === 'Cartões' && <em>{cards.length}</em>}
+            {name === 'Histórico' && <em>{sessions.length}</em>}
+          </button>
+        ))}
+        {grouped && ['Cartões', 'Histórico'].includes(page) && (
+          <select aria-label="Parte da obra" value={part} onChange={(e) => scope(e.target.value)}>
+            <option value="">Obra completa</option>
+            {group.items.map((x) => (
+              <option key={x.id} value={x.id}>
+                {partOf(x).label} · {x.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {page === parts && (
+        <PartCards
+          key={w.id}
+          items={group?.items || [w]}
+          work={w}
+          stage={stage}
+          choose={(item) => go('Biblioteca', 'id:' + item.id)}
+        />
+      )}
+      {page === 'Visão geral' && (
+        <>
+          <div className="study-links">
+            <button className="panel" onClick={() => log()}>
+              <Target />
+              <div className="grow">
+                <b>
+                  {pct ? pct + '% · ' : ''}
+                  {unitOf(w)}
+                </b>
+                <small>{w.rating ? 'Nota ' + w.rating + '/10' : 'Atualizar progresso'}</small>
+              </div>
+            </button>
+            <button className="panel" onClick={() => set('Histórico')}>
+              <Clock3 />
+              <div>
+                <b>{time(seen(sessions))}</b>
+                <small>Tempo de imersão</small>
+              </div>
+            </button>
+            <button className="panel" onClick={() => set('Cartões')}>
+              <Layers3 />
+              <div>
+                <b>{cards.length} cartões</b>
+                <small>
+                  {
+                    cards.filter((id) => byCard.has(id) && mastery(byCard.get(id)!) === 'Dominado')
+                      .length
+                  }{' '}
+                  dominados
+                </small>
+              </div>
+            </button>
+          </div>
+          {w.chapterWarning && <p className="error">{w.chapterWarning}</p>}
+          {w.notes && (
+            <>
+              <div className="section">
+                <h2>Minha resenha</h2>
+              </div>
+              <p>{w.notes}</p>
+            </>
+          )}
+          {w.id.startsWith('sample-') && (
+            <p className="hint">
+              Obra fictícia para praticar com as frases abaixo. Para experimentar os players, abra os
+              dois exemplos de Manhã à beira-mar na biblioteca.
+            </p>
+          )}
+          {w.chapterCount ? (
+            <p className="hint">
+              {w.chapterCount} capítulos de áudio · Abra a obra para navegar pelos capítulos.
+            </p>
+          ) : null}
+        </>
+      )}
+      {page === 'Cartões' && (
+        <div className="panel list">
+          {!examples.length && <p>Ao criar um cartão nesta obra, a frase aparecerá aqui.</p>}
+          {examples.map((e) => {
+            const card = byCard.get(e.card)
+            return (
+              card && (
+                <button
+                  key={e.id}
+                  className="widebtn row"
+                  onClick={() =>
+                    browse({
+                      card,
+                      example: deckGroups(db)
+                        .examples(card, '', '')
+                        .findIndex((x) => x.id === e.id),
+                    })
+                  }
+                >
+                  <b lang="ja">{card.term}</b>
+                  <span className="grow quote" lang="ja">
+                    <High ex={e} />
+                  </span>
+                  {grouped && <small>{label(e.work)}</small>}
+                  <ChevronRight />
+                </button>
+              )
+            )
+          })}
+        </div>
+      )}
+      {page === 'Histórico' && (
+        <div className="panel">
+          {!sessions.length && <p>Sem sessões registradas.</p>}
+          {sessions.map((s) => (
+            <button className="row widebtn" key={s.id} onClick={() => log(s)}>
+              <History />
+              {grouped && <small>{label(s.work)}</small>}
+              <b>{dateLabel(s.stamp)}</b>
+              <span className="grow">{s.note}</span>
+              {s.seconds ? time(s.seconds) : 'Sem duração'}
+              <PenLine />
+            </button>
+          ))}
+        </div>
+      )}
+      {web && (
+        <CardExplorer
+          entry={web}
+          grouped={false}
+          api={api}
+          close={() => browse(undefined)}
+          source={stage}
+        />
+      )}
+    </>
+  )
+}
+export function StudyCalendar({ db }: { db: Data }) {
+  const { calendar, streak } = activity(db)
+  const [selected, choose] = useState(90)
+  const day = calendar[selected]
+  return (
+    <section className="panel calendar">
+      <div className="line spread">
+        <h3>Últimos 91 dias</h3>
+        <span className="streak">
+          <Flame />
+          {streak} dias seguidos
+        </span>
+      </div>
+      <div className="calendar-grid">
+        {calendar.map((d, i) => (
+          <button
+            key={i}
+            title={dateLabel(+d.date) + ' · ' + d.minutes + ' min · ' + d.answers + ' revisões'}
+            aria-pressed={selected === i}
+            onClick={() => choose(i)}
+            data-tone={
+              !d.active ? 0 : d.minutes >= 60 ? 4 : d.minutes >= 30 ? 3 : d.minutes >= 15 ? 2 : 1
+            }
+          />
+        ))}
+      </div>
+      <small>
+        {dateLabel(+day.date)} · {day.minutes} min de imersão · {day.answers} revisões
+      </small>
+    </section>
+  )
+}
+export function Decks({
+  db,
+  choose,
+  selected,
+}: {
+  db: Data
+  choose: (deck: string) => void
+  selected: string
+}) {
+  const { names: decks, groups } = deckGroups(db)
+  if (!decks.length) return null
+  return (
+    <div className="deck-grid">
+      {decks.map((deck) => {
+        const cards = [...groups.get(deck)!]
+        const due = cards.filter((c) => c.reps > 0 && eligible(c, db.instant, Date.now())).length
+        return (
+          <button
+            key={deck}
+            className="panel"
+            aria-pressed={deck === selected}
+            onClick={() => choose(deck === selected ? '' : deck)}
+          >
+            <Layers3 />
+            <b>{deck}</b>
+            <small>
+              {cards.length} cartões · {due} para revisar
+            </small>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

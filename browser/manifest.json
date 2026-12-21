@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Nagi · Imersão",
+  "version": "0.22.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp/OTpLOKE2G88B++5OjCK9dJKrEwflJbiU0ZyjM0o7DHDM3NYfByorRmLSSPSdGRxEqEVFM926UwNTaqUMsNfuVSfGtly7pzE/A4GCZzw9F6/QevNK/1iT4MOP3MW3NMxE/hdfKE2qhh2s85pfGB9Gio9wYOBEG4uWX1aGaGCMFn3PssUW8myYUsUQibUAYMTishU5Qt9Wial20KpORcgYgMgParyIPQxbk1S3TBE/Lq2r4CNXhadfZ4TFtuilYgR2Mz6MiqMDkaazhU6Maa7UxQzkEwJ+EWWLrJnNjJxr/9/QStjYUKQHpGeSfI6RhZb/fordNXzxA65Y8NC54JtwIDAQAB",
+  "description": "Consulte o dicionário local e salve cartões com frases, imagens e áudio no Nagi.",
+  "permissions": ["sidePanel", "storage", "activeTab", "nativeMessaging", "scripting"],
+  "icons": { "128": "nagi.png" },
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Abrir Nagi" },
+  "side_panel": { "default_path": "panel.html" }
+}

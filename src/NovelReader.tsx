@@ -1,0 +1,336 @@
+import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { useEffect, useState, useRef, type RefObject, type ReactNode } from 'react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Pause,
+  AudioLines,
+  LocateFixed,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { Listen } from './ui'
+import { time, type Cue } from './core'
+type Props = {
+  lines: string[]
+  i: number
+  page: (n: number) => void
+  font: number
+  vertical: boolean
+  cover: string
+  image: RefObject<HTMLImageElement | null>
+  layout?: { chapters: { title: string; line: number }[]; art: Record<number, string[]> }
+  furigana: boolean
+  padding: number
+  focusLine: boolean
+  clickable: (text: string, line: number) => ReactNode
+  narration?: (Cue | undefined)[]
+  activeAudio: string
+  sample: (start: number, end: number) => void
+  msg: (message: string) => void
+}
+export function NovelReader({
+  lines,
+  i,
+  page,
+  font,
+  vertical,
+  cover,
+  image,
+  layout,
+  furigana,
+  padding,
+  focusLine,
+  clickable,
+  narration,
+  activeAudio,
+  sample,
+  msg,
+}: Props) {
+  const chunk = 64,
+    first = Math.floor(i / chunk) * chunk
+  const scroller = useRef<HTMLDivElement>(null)
+  const paged = useRef<number | undefined>(undefined)
+  function turn(direction: number) {
+    const el = scroller.current
+    if (!el) return
+    const extent = vertical ? el.clientWidth : el.clientHeight
+    const pos = vertical ? -el.scrollLeft : el.scrollTop
+    const last = (vertical ? el.scrollWidth : el.scrollHeight) - extent
+    if (direction > 0 ? pos < last - 2 : pos > 2) {
+      const target = Math.max(0, Math.min(last, pos + direction * extent * 0.92))
+      if (vertical) el.scrollLeft = -target
+      else el.scrollTop = target
+      const box = el.getBoundingClientRect()
+      const nearest = [...el.children].find((child) => {
+        const rect = child.getBoundingClientRect()
+        return vertical
+          ? rect.left < box.right - 20 && rect.right <= box.right + 2
+          : rect.top >= box.top - 2
+      })
+      if (nearest) {
+        const n = Number(nearest.id.slice(4))
+        if (Number.isInteger(n) && n !== i) {
+          paged.current = n
+          page(n)
+        }
+      }
+    } else if (direction > 0 && first + chunk < lines.length) page(first + chunk)
+    else if (direction < 0 && first) page(first - 1)
+  }
+  useEffect(() => {
+    const keep = paged.current === i
+    paged.current = undefined
+    if (keep) return
+    const active = document.getElementById('seg-' + i)
+    active?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+  }, [i, vertical, font, lines, furigana, padding])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        document.querySelector('[role=dialog],.minipop,.reader-look') ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLSelectElement ||
+        e.target instanceof HTMLTextAreaElement
+      )
+        return
+      const step =
+        e.key === 'PageDown'
+          ? chunk
+          : e.key === 'PageUp'
+            ? -chunk
+            : e.key === (vertical ? 'ArrowLeft' : 'ArrowDown')
+              ? 1
+              : e.key === (vertical ? 'ArrowRight' : 'ArrowUp')
+                ? -1
+                : 0
+      if (step) {
+        e.preventDefault()
+        if (Math.abs(step) === chunk) turn(Math.sign(step))
+        else page(Math.max(0, Math.min(lines.length - 1, i + step)))
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [page, i, lines.length, vertical])
+  return (
+    <section className="pages novel-view">
+      {cover && <img ref={image} hidden src={cover} alt="Capa" />}
+      <div
+        ref={scroller}
+        className={'readingtext ' + (vertical ? 'vertical ' : '') + (focusLine ? 'spotline' : '')}
+        style={{
+          fontSize: font,
+          width: vertical ? 100 - padding * 2 + '%' : undefined,
+          maxWidth: !vertical ? 100 - padding * 2 + '%' : undefined,
+        }}
+        onWheel={(e) => {
+          const el = scroller.current
+          if (vertical && el && Math.abs(e.deltaX) < Math.abs(e.deltaY) && !e.ctrlKey) {
+            el.scrollLeft -= e.deltaY
+          }
+        }}
+      >
+        {lines.slice(first, first + chunk).map((line, rel) => {
+          const n = first + rel
+          return (
+            <div
+              key={n}
+              id={'seg-' + n}
+              aria-current={n === i ? 'true' : undefined}
+              className={n === i ? 'current' : ''}
+              onClick={() => page(n)}
+            >
+              {layout?.art[n]?.map((src) => (
+                <img
+                  key={src}
+                  src={src}
+                  loading="lazy"
+                  alt="Ilustração do capítulo"
+                  style={{
+                    display: 'block',
+                    maxWidth: '90%',
+                    maxHeight: '44vh',
+                    objectFit: 'contain',
+                  }}
+                />
+              ))}
+              {clickable(line, n)}
+              {narration?.[n] && activeAudio && (
+                <button
+                  className="icon"
+                  title="Ouvir trecho"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    sample(narration[n]!.s, narration[n]!.e)
+                  }}
+                >
+                  <Play />
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {lines.length > 1 && (
+        <div className="book-edge">
+          <button
+            className="icon"
+            aria-label="Página anterior"
+            title="Página anterior · Page Up"
+            onClick={() => turn(-1)}
+          >
+            {vertical ? <ChevronRight /> : <ChevronLeft />}
+          </button>
+          <button
+            className="icon"
+            aria-label="Próxima página"
+            title="Próxima página · Page Down"
+            onClick={() => turn(1)}
+          >
+            {vertical ? <ChevronLeft /> : <ChevronRight />}
+          </button>
+        </div>
+      )}
+      {lines[i] && !activeAudio && (
+        <div className="line center speech-only">
+          {!activeAudio && <Listen file="" phrase={lines[i]} msg={msg} label="Frase" generated={1} />}
+        </div>
+      )}
+    </section>
+  )
+}
+export function BookBar({
+  audio,
+  children,
+  follow,
+  toggle,
+  pending,
+  review,
+  go,
+  msg,
+}: {
+  audio: string
+  children: ReactNode
+  follow: boolean
+  toggle: () => void
+  pending: number
+  review: () => void
+  go: (n: number) => void
+  msg: (s: string) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [on, play] = useState(false),
+    [at, seek] = useState(0),
+    [end, length] = useState(0),
+    [rate, speed] = useState(1),
+    [vol, volume] = useState(1)
+  function togglePlay() {
+    const el = ref.current?.querySelector('audio')
+    if (!el) return
+    if (el.paused) playMedia(el).catch(() => msg('Não foi possível tocar a narração.'))
+    else pauseMedia(el)
+  }
+  useEffect(() => {
+    const el = ref.current?.querySelector('audio')
+    if (!el) return
+    const update = () => {
+      play(!el.paused)
+      seek(el.currentTime)
+      length(Number.isFinite(el.duration) ? el.duration : 0)
+    }
+    const keys = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        document.querySelector('[role=dialog],.minipop,.reader-look') ||
+        (e.target instanceof HTMLElement && e.target.matches('input,select,textarea,button')) ||
+        e.ctrlKey ||
+        e.altKey
+      )
+        return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        if (!e.repeat) togglePlay()
+      }
+    }
+    const events = ['timeupdate', 'play', 'pause', 'loadedmetadata', 'seeked', 'ended']
+    events.forEach((name) => el.addEventListener(name, update))
+    update()
+    window.addEventListener('keydown', keys)
+    return () => {
+      events.forEach((name) => el.removeEventListener(name, update))
+      window.removeEventListener('keydown', keys)
+    }
+  }, [audio])
+  return (
+    <div ref={ref} className="book-player">
+      {children}
+      <button className="icon" title="Frase anterior" onClick={() => go(-1)}>
+        <ChevronLeft />
+      </button>
+      <button className="book-play" aria-label={on ? 'Pausar' : 'Ouvir narração'} onClick={togglePlay}>
+        {on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+      </button>
+      <button className="icon" title="Próxima frase" onClick={() => go(1)}>
+        <ChevronRight />
+      </button>
+      <small>{time(at)}</small>
+      <input
+        aria-label="Posição da narração"
+        type="range"
+        min={0}
+        max={end}
+        step={0.1}
+        value={at}
+        onChange={(e) => {
+          ref.current!.querySelector('audio')!.currentTime = +e.target.value
+          seek(+e.target.value)
+        }}
+      />
+      <small>{time(end)}</small>
+      <button
+        className="icon"
+        title="Silenciar ou restaurar som"
+        onClick={() => {
+          const el = ref.current!.querySelector('audio')!
+          el.volume = vol ? 0 : 1
+          volume(el.volume)
+        }}
+      >
+        {vol ? <Volume2 /> : <VolumeX />}
+      </button>
+      <select
+        aria-label="Velocidade da narração"
+        value={rate}
+        onChange={(e) => {
+          ref.current!.querySelector('audio')!.playbackRate = +e.target.value
+          speed(+e.target.value)
+        }}
+      >
+        {[0.6, 0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((n) => (
+          <option key={n} value={n}>
+            {n}×
+          </option>
+        ))}
+      </select>
+      <button
+        className="icon"
+        aria-label="Acompanhar narração"
+        title="Acompanhar narração"
+        aria-pressed={follow}
+        onClick={toggle}
+      >
+        <LocateFixed />
+      </button>
+      {pending > 0 && (
+        <button className="issue-count" title="Conferir trechos" onClick={review}>
+          <AudioLines />
+          {pending}
+        </button>
+      )}
+    </div>
+  )
+}

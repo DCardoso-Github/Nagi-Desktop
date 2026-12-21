@@ -1,0 +1,716 @@
+import { useCardTrash } from './CardTrash'
+import { Trash2, RotateCcw } from 'lucide-react'
+import { useState, useMemo, useRef, useDeferredValue } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Filter,
+  Layers3,
+  PanelRight,
+  Search,
+  Tags,
+  Ellipsis,
+  ChevronDown,
+  X,
+  Check,
+  SquareStack,
+  Pause,
+  Play,
+} from 'lucide-react'
+import { type Card, type Work, call, num, notifyError, mastery } from './core'
+import { Modal, type Services } from './ui'
+import { CardExplorer } from './CardExplorer'
+import { usePreference } from './preferences'
+import { deckGroups } from './deckGroups'
+import { groupTerms } from './cardWeb'
+import { tags } from './StudyTools'
+import { browserSearch, deckPaths } from './browserSearch'
+import { openMenu } from './ContextMenu'
+import { eligible } from './reviewQueue'
+
+const columns = {
+  term: 'Termo',
+  reading: 'Leitura',
+  due: 'Situação',
+  deck: 'Baralho',
+  created: 'Criado',
+  reps: 'Revisões',
+  kind: 'Tipo',
+  last_review: 'Última revisão',
+}
+const actions = {
+  move: 'Mover para baralho',
+  addTag: 'Adicionar etiqueta',
+  removeTag: 'Remover etiqueta',
+  suspend: 'Suspender',
+  resume: 'Reativar',
+  reset: 'Zerar aprendizado',
+}
+type Operation = keyof typeof actions
+type Column = keyof typeof columns
+const keys = Object.keys(columns) as Column[]
+const date = (n: number) => (n ? new Date(n).toLocaleDateString('pt-BR') : '—')
+const fields = (c: Card) => ({
+  term: c.term,
+  reading: c.reading,
+  definition: c.definition,
+  deck: c.deck,
+  labels: c.labels || '',
+  memo: c.memo || '',
+  related: c.related || '',
+})
+const labels = {
+  term: 'Termo',
+  reading: 'Leitura',
+  definition: 'Definição',
+  deck: 'Baralho',
+  labels: 'Etiquetas',
+  memo: 'Nota pessoal',
+  related: 'Expressões relacionadas',
+}
+const size = 80
+export function CardBrowser({
+  api,
+  seed,
+  openSource,
+  review,
+}: {
+  api: Services
+  seed: string
+  openSource: (w: Work) => void
+  review: (id: string) => void
+}) {
+  const { db, refresh, msg } = api
+  const groups = deckGroups(db)
+  const deckFilters = useMemo(
+    () =>
+      deckPaths(groups.names).map((name) => [
+        name.split('::').at(-1) || name,
+        'deck:"' + name + '"',
+        name,
+      ]),
+    [groups],
+  )
+  const [query, set] = useState(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
+  const q = useDeferredValue(query)
+  const [saved, save] = usePreference<string[]>(db, 'explorer.search', [])
+  const [grouped, group] = usePreference(db, 'groupTerms', true)
+  const [sidebar, show] = usePreference(db, 'explorer.filters', innerWidth > 1130)
+  const [right, toggle] = usePreference(db, 'explorer.editor', true)
+  const [sort, order] = useState<Column>('created'),
+    [desc, reverse] = useState(true)
+  const [offset, move] = useState(0),
+    [focus, choose] = useState(''),
+    [picked, select] = useState(new Set<string>())
+  const [preview, view] = useState<Card[]>()
+  const [drafts, edit] = useState<Record<string, ReturnType<typeof fields>>>({})
+  const [batch, act] = useState<{ op: Operation; ids: string[] }>(),
+    [value, write] = useState('')
+  const [busy, lock] = useState(false)
+  const { openTrash, removeCards, removeDeck, modal } = useCardTrash(api, () => {
+    select(new Set())
+    choose('')
+  })
+  const scroll = useRef<HTMLDivElement>(null)
+  const [now] = useState(Date.now)
+  const tagList = useMemo(() => [...new Set(db.cards.flatMap((c) => tags(c.labels)))].sort(), [db])
+  const list = useMemo(() => browserSearch(db, q, now), [db, q, now])
+  const rows = useMemo(() => {
+    const compare = new Intl.Collator('ja', { numeric: true })
+    return groupTerms(list, grouped).sort(([a], [b]) => {
+      const x = a[sort],
+        y = b[sort]
+      return (
+        (desc ? -1 : 1) *
+        (typeof x === 'number' && typeof y === 'number' ? x - y : compare.compare(String(x), String(y)))
+      )
+    })
+  }, [list, sort, desc, grouped])
+  const start = Math.min(offset, Math.max(0, Math.floor((rows.length - 1) / size) * size))
+  const page = rows.slice(start, start + size)
+  const active = page.find((g) => g[0].id === focus) || page[0]
+  const card = active?.[0]
+  const selected = list.filter((c) => picked.has(c.id))
+  const pageIds = page.flat().map((c) => c.id)
+  const all = pageIds.length > 0 && pageIds.every((id) => picked.has(id))
+  const form = card && (drafts[card.id] ?? fields(card))
+  function reset(n = 0) {
+    move(n)
+    choose('')
+    scroll.current?.scrollTo(0, 0)
+  }
+  function search(t: string) {
+    set(t)
+    reset()
+    select(new Set())
+  }
+  function check(ids: string[], add: boolean) {
+    const s = new Set(picked)
+    for (const id of ids) add ? s.add(id) : s.delete(id)
+    select(s)
+  }
+  function startBatch(op: Operation, ids = selected.map((c) => c.id)) {
+    act({ op, ids })
+    write('')
+  }
+  async function apply(fn: () => Promise<unknown>, done: () => void) {
+    if (busy) return
+    lock(true)
+    try {
+      await fn()
+      await refresh()
+      done()
+      msg('Alterações salvas.')
+    } catch (e) {
+      msg(notifyError(e))
+    } finally {
+      lock(false)
+    }
+  }
+  function discard(id: string) {
+    edit((prev) => {
+      const changed = { ...prev }
+      delete changed[id]
+      return changed
+    })
+  }
+  const filters = (name: string, items: string[][], expanded = false) => (
+    <details open={expanded}>
+      <summary>{name}</summary>
+      {items.map(([label, key, deck]) => (
+        <div
+          className="filter-item"
+          key={key}
+          onContextMenu={
+            deck
+              ? (e) =>
+                  openMenu(e, [
+                    { name: 'Filtrar por baralho', Icon: Filter, run: () => search(key) },
+                    removeDeck(deck),
+                  ])
+              : undefined
+          }
+        >
+          <button
+            title={deck || label}
+            aria-label={deck || label}
+            style={
+              deck
+                ? { paddingInlineStart: 12 + Math.min(5, deck.split('::').length - 1) * 14 }
+                : undefined
+            }
+            aria-pressed={q === key}
+            onClick={() => search(key)}
+          >
+            {label}
+          </button>
+          {name === 'Pesquisas salvas' && (
+            <button aria-label="Excluir pesquisa" onClick={() => save(saved.filter((s) => s !== key))}>
+              <X />
+            </button>
+          )}
+        </div>
+      ))}
+    </details>
+  )
+  const status = (c: Card) =>
+    c.suspended
+      ? 'Suspenso'
+      : !c.reps
+        ? 'Novo'
+        : eligible(c, db.instant, now)
+          ? 'A revisar'
+          : date(c.due)
+  const display = (c: Card, k: Column) =>
+    k === 'due'
+      ? status(c)
+      : k === 'kind'
+        ? c.kind === 'grammar'
+          ? 'Gramática'
+          : 'Vocabulário'
+        : k === 'created' || k === 'last_review'
+          ? date(c[k])
+          : String(c[k] ?? '')
+  const operations = (ids: string[]) => [
+    ...(Object.keys(actions) as Operation[]).map((op) => ({
+      name: actions[op],
+      Icon:
+        op === 'reset'
+          ? RotateCcw
+          : op === 'move'
+            ? Layers3
+            : op === 'suspend'
+              ? Pause
+              : op === 'resume'
+                ? Play
+                : Tags,
+      run: () => startBatch(op, ids),
+    })),
+    {
+      name: ids.length === 1 ? 'Excluir cartão' : 'Excluir cartões',
+      Icon: Trash2,
+      danger: true,
+      run: () => removeCards(ids),
+    },
+  ]
+  return (
+    <section className="browser-shell">
+      {modal}
+      <div className="browser-toolbar">
+        <button
+          className="icon"
+          aria-label="Filtros"
+          title="Filtros"
+          aria-pressed={sidebar}
+          onClick={() => show(!sidebar)}
+        >
+          <Filter />
+        </button>
+        <div className="search grow">
+          <Search />
+          <input
+            aria-label="Buscar cartão"
+            placeholder='Buscar termo, frase, deck:"Imersão", tag:…'
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          {query && (
+            <button className="icon" title="Limpar pesquisa" onClick={() => search('')}>
+              <X />
+            </button>
+          )}
+        </div>
+        <button
+          className="icon"
+          title="Salvar pesquisa"
+          aria-label="Salvar pesquisa"
+          aria-pressed={saved.includes(query)}
+          disabled={!query.trim()}
+          onClick={() =>
+            save(saved.includes(query) ? saved.filter((s) => s !== query) : [query, ...saved])
+          }
+        >
+          <Bookmark />
+        </button>
+        <button
+          className="secondary"
+          aria-pressed={grouped}
+          onClick={() => {
+            group(!grouped)
+            reset()
+            select(new Set())
+          }}
+          title="Agrupar por termo no mesmo baralho"
+        >
+          <Layers3 />
+          Agrupar
+        </button>
+        <button
+          className="icon"
+          title="Lixeira de cartões e baralhos"
+          aria-label="Lixeira"
+          onClick={openTrash}
+        >
+          <Trash2 />
+        </button>
+        <button className="secondary" disabled={!card} onClick={() => view(active)}>
+          <Eye />
+          Prévia
+        </button>
+        <button
+          className="icon"
+          aria-label="Editor"
+          title="Editor"
+          aria-pressed={right}
+          onClick={() => toggle(!right)}
+        >
+          <PanelRight />
+        </button>
+      </div>
+      <datalist id="browser-decks">
+        {groups.names.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      <div className="browser-body">
+        {sidebar && (
+          <aside className="browser-side">
+            <button aria-pressed={!q} onClick={() => search('')}>
+              <SquareStack />
+              Todos <small>{num(db.cards.length)}</small>
+            </button>
+            {!!saved.length &&
+              filters(
+                'Pesquisas salvas',
+                saved.map((s) => [s, s]),
+                true,
+              )}
+            {filters(
+              'Hoje',
+              [
+                ['Adicionados', 'added:1'],
+                ['Estudados', 'rated:1'],
+                ['Erros', 'is:error'],
+              ],
+              true,
+            )}
+            {filters(
+              'Estado',
+              [
+                ['A revisar', 'is:due'],
+                ['Novos', 'is:new'],
+                ['Aprendendo', 'is:learning'],
+                ['Em revisão', 'is:review'],
+                ['Suspensos', 'is:suspended'],
+              ],
+              true,
+            )}
+            {filters('Baralhos', deckFilters, true)}
+            {filters('Tipo', [
+              ['Gramática', 'type:grammar'],
+              ['Vocabulário', 'type:term'],
+            ])}
+            {filters(
+              'JLPT',
+              ['N5', 'N4', 'N3', 'N2', 'N1'].map((n) => [n, 'level:' + n]),
+            )}
+            {!!tagList.length &&
+              filters(
+                'Etiquetas',
+                tagList.map((n) => [n, 'tag:"' + n + '"']),
+              )}
+            {filters(
+              'Obras',
+              db.works.map((w) => [w.title, 'work:' + w.id]),
+            )}
+          </aside>
+        )}
+        <section className="browser-results">
+          <div className="browser-summary">
+            {selected.length ? (
+              <>
+                <button className="textbtn" onClick={() => select(new Set())}>
+                  <X />
+                  {num(selected.length)} selecionados
+                </button>
+                <button className="textbtn" onClick={() => select(new Set(list.map((c) => c.id)))}>
+                  Todos ({num(list.length)})
+                </button>
+                <button
+                  className="secondary"
+                  onClick={(e) => openMenu(e, operations(selected.map((c) => c.id)))}
+                >
+                  Ações <ChevronDown />
+                </button>
+                <button
+                  className="icon"
+                  title="Mover seleção para a lixeira"
+                  aria-label="Mover seleção para a lixeira"
+                  onClick={() => removeCards(selected.map((c) => c.id))}
+                >
+                  <Trash2 />
+                </button>
+              </>
+            ) : (
+              <>
+                <strong>{num(list.length)} cartões</strong>
+                <small>{grouped ? num(rows.length) + ' termos' : 'Sem agrupamento'}</small>
+              </>
+            )}
+          </div>
+          <div
+            className="browser-scroll"
+            ref={scroll}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (!active) return
+              if (e.key === 'Delete' && !e.repeat) {
+                e.preventDefault()
+                removeCards((selected.length ? selected : active).map((c) => c.id))
+                return
+              }
+              if (e.target instanceof HTMLInputElement) return
+              if (e.key === 'Enter') {
+                view(active)
+                return
+              }
+              if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return
+              e.preventDefault()
+              const index = rows.indexOf(active) + (e.key === 'ArrowDown' ? 1 : -1)
+              if (!rows[index]) return
+              move(Math.floor(index / size) * size)
+              choose(rows[index][0].id)
+              requestAnimationFrame(() =>
+                scroll.current?.querySelector('.current')?.scrollIntoView({ block: 'nearest' }),
+              )
+            }}
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="Selecionar página"
+                      checked={all}
+                      onChange={() => check(pageIds, !all)}
+                    />
+                  </th>
+                  {keys.map((k) => (
+                    <th key={k} aria-sort={sort === k ? (desc ? 'descending' : 'ascending') : 'none'}>
+                      <button
+                        onClick={() => {
+                          order(k)
+                          reverse(k === sort ? !desc : false)
+                          reset()
+                        }}
+                      >
+                        {columns[k]}
+                        {sort === k && (desc ? <ArrowDown /> : <ArrowUp />)}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {page.map((g, i) => {
+                  const c = g[0],
+                    ids = g.map((x) => x.id),
+                    checked = ids.every((id) => picked.has(id))
+                  return (
+                    <tr
+                      key={c.id}
+                      className={active === g ? 'current' : checked ? 'checked' : ''}
+                      onClick={(e) => {
+                        if (e.shiftKey && active)
+                          check(
+                            page
+                              .slice(
+                                Math.min(page.indexOf(active), i),
+                                Math.max(page.indexOf(active), i) + 1,
+                              )
+                              .flat()
+                              .map((c) => c.id),
+                            true,
+                          )
+                        else if (e.ctrlKey || e.metaKey) check(ids, !checked)
+                        choose(c.id)
+                        scroll.current?.focus({ preventScroll: true })
+                      }}
+                      onDoubleClick={() => view(g)}
+                      onContextMenu={(e) => {
+                        choose(c.id)
+                        openMenu(e, [
+                          { name: 'Pré-visualizar', Icon: Eye, run: () => view(g) },
+                          { name: 'Revisar cartão', Icon: Play, run: () => review(c.id) },
+                          { name: 'Copiar termo', run: () => navigator.clipboard.writeText(c.term) },
+                          ...operations(checked ? selected.map((c) => c.id) : ids),
+                        ])
+                      }}
+                    >
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={'Selecionar ' + c.term}
+                          checked={checked}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => check(ids, !checked)}
+                        />
+                      </td>
+                      {keys.map((k) => (
+                        <td
+                          key={k}
+                          title={display(c, k)}
+                          lang={k === 'term' || k === 'reading' ? 'ja' : undefined}
+                        >
+                          {k === 'term' && drafts[c.id] ? '• ' : ''}
+                          {display(c, k)}
+                          {k === 'term' && g.length > 1 && <small> ×{g.length}</small>}
+                        </td>
+                      ))}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            {!page.length && <p className="empty">Nenhum cartão encontrado.</p>}
+          </div>
+          <footer>
+            <small>
+              {rows.length ? start + 1 : 0}–{start + page.length} de {num(rows.length)}
+            </small>
+            <button
+              className="icon"
+              aria-label="Cartões anteriores"
+              disabled={!start}
+              onClick={() => reset(start - size)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              className="icon"
+              aria-label="Próximos cartões"
+              disabled={start + size >= rows.length}
+              onClick={() => reset(start + size)}
+            >
+              <ChevronRight />
+            </button>
+          </footer>
+        </section>
+        {right && card && (
+          <form
+            className="browser-editor"
+            onSubmit={(e) => {
+              e.preventDefault()
+              apply(
+                () => call('edit', { card: card.id, ...form, deck: form.deck.trim() }),
+                () => discard(card.id),
+              )
+            }}
+          >
+            <header>
+              <b>Editar cartão</b>
+              <small>{mastery(card)}</small>
+              <button
+                type="button"
+                className="icon"
+                title="Ações do cartão"
+                onClick={(e) => openMenu(e, operations([card.id]))}
+              >
+                <Ellipsis />
+              </button>
+            </header>
+            <div key={card.id} className="browser-fields">
+              {active.length > 1 && (
+                <button type="button" className="textbtn" onClick={() => view(active)}>
+                  Ver os {active.length} cartões deste termo
+                </button>
+              )}
+              {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => {
+                const change = (v: string) => edit({ ...drafts, [card.id]: { ...form, [k]: v } })
+                return (
+                  <label key={k}>
+                    {labels[k]}
+                    {k === 'definition' || k === 'memo' ? (
+                      <textarea
+                        rows={k === 'definition' ? 4 : 2}
+                        value={form[k]}
+                        onChange={(e) => change(e.target.value)}
+                      />
+                    ) : (
+                      <input
+                        list={k === 'deck' ? 'browser-decks' : undefined}
+                        lang={k === 'term' || k === 'reading' ? 'ja' : undefined}
+                        placeholder={k === 'labels' ? 'Separar por vírgula' : ''}
+                        value={form[k]}
+                        onChange={(e) => change(e.target.value)}
+                      />
+                    )}
+                  </label>
+                )
+              })}
+              {groups.examples(card, '', '').map((ex) => (
+                <p key={ex.id} lang="ja">
+                  {ex.sentence}
+                </p>
+              ))}
+            </div>
+            <footer>
+              <button
+                className="textbtn"
+                type="button"
+                disabled={!drafts[card.id]}
+                onClick={() => discard(card.id)}
+              >
+                Desfazer
+              </button>
+              <button
+                className="primary"
+                disabled={
+                  busy ||
+                  !drafts[card.id] ||
+                  !form.deck.trim() ||
+                  !form.term.trim() ||
+                  !form.definition.trim()
+                }
+              >
+                <Check />
+                Salvar
+              </button>
+            </footer>
+          </form>
+        )}
+      </div>
+      {preview && (
+        <CardExplorer
+          api={api}
+          entry={{ card: preview[0] }}
+          grouped={grouped}
+          selection={preview}
+          close={() => view(undefined)}
+          source={openSource}
+        />
+      )}
+      {batch && (
+        <Modal title={actions[batch.op]} close={() => act(undefined)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              apply(
+                () => call('cardBatch', { ...batch, value }),
+                () => {
+                  act(undefined)
+                  select(new Set())
+                  if (batch.op === 'move')
+                    edit((old) =>
+                      Object.fromEntries(
+                        Object.entries(old).map(([id, d]) => [
+                          id,
+                          batch.ids.includes(id) ? { ...d, deck: value } : d,
+                        ]),
+                      ),
+                    )
+                },
+              )
+            }}
+          >
+            <p>
+              {num(batch.ids.length)}{' '}
+              {batch.ids.length === 1 ? 'cartão selecionado' : 'cartões selecionados'}
+            </p>
+            {batch.op === 'reset' && (
+              <p>
+                O histórico de respostas e as estatísticas destes cartões serão apagados. Eles voltarão a
+                ser novos. O conteúdo, os exemplos e a suspensão serão mantidos. Esta ação não pode ser
+                desfeita.
+              </p>
+            )}
+            {!['suspend', 'resume', 'reset'].includes(batch.op) && (
+              <input
+                required
+                pattern=".*\S.*"
+                aria-label={batch.op === 'move' ? 'Baralho' : 'Etiqueta'}
+                list={batch.op === 'move' ? 'browser-decks' : undefined}
+                value={value}
+                onChange={(e) => write(e.target.value)}
+              />
+            )}
+            <footer>
+              <button type="button" className="secondary" onClick={() => act(undefined)}>
+                Cancelar
+              </button>
+              <button className="primary" disabled={busy}>
+                {batch.op === 'reset' ? 'Zerar aprendizado' : 'Aplicar'}
+              </button>
+            </footer>
+          </form>
+        </Modal>
+      )}
+    </section>
+  )
+}

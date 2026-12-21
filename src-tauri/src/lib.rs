@@ -1,0 +1,448 @@
+mod accelerator;
+mod anki;
+mod articles;
+pub use anki::import_deck;
+pub use articles::index as index_articles;
+mod catalog;
+mod components;
+mod data;
+mod desktop;
+mod dict;
+mod dict_art;
+pub use dict_art::supplement as index_illustrations;
+mod examples;
+#[cfg(windows)]
+mod edge;
+mod instant;
+mod learning;
+mod library;
+mod manga;
+mod media;
+#[cfg(windows)]
+mod mpv;
+mod narration;
+mod online;
+mod packs;
+mod playback;
+mod portable;
+mod pronunciation;
+mod review;
+mod recycle;
+mod showcase;
+mod study;
+#[cfg(test)]
+mod tests;
+mod transfer;
+mod bundle;
+mod handoff;
+use anyhow::{Context, Result, bail, ensure};
+use rusqlite::{Connection, params, types::ValueRef};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use tauri::Manager;
+
+fn stamp() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+fn text<'a>(p: &'a Value, key: &str) -> &'a str {
+    p[key].as_str().unwrap_or("")
+}
+fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
+    let s = text(v, key);
+    ensure!(!s.trim().is_empty(), "Preencha o campo {key}");
+    Ok(s)
+}
+fn rows<P: rusqlite::Params>(c: &Connection, sql: &str, p: P) -> Result<Value> {
+    let mut stmt = c.prepare(sql)?;
+    let keys = stmt
+        .column_names()
+        .map(|k| k.to_string())
+        .collect::<Vec<_>>();
+    let out = stmt
+        .query_map(p, |r| {
+            let mut row = json!({});
+            for (i, k) in keys.iter().enumerate() {
+                row[k] = match r.get_ref(i)? {
+                    ValueRef::Integer(n) => json!(n),
+                    ValueRef::Real(n) => json!(n),
+                    ValueRef::Text(t) => json!(String::from_utf8_lossy(t)),
+                    _ => Value::Null,
+                };
+            }
+            Ok(row)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Value::Array(out))
+}
+fn event(c: &Connection, kind: &str, id: &str, p: &Value) -> Result<()> {
+    c.execute(
+        "INSERT INTO changes(id,kind,object,payload,stamp) VALUES(?,?,?,?,?)",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            kind,
+            id,
+            p.to_string(),
+            stamp()
+        ],
+    )?;
+    Ok(())
+}
+pub fn import_package(root: &Path, path: &Path) -> Result<Value> {
+    std::fs::create_dir_all(root)?;
+    let _guard=components::DICTIONARIES.lock().map_err(|_|anyhow::anyhow!("Dicionários ocupados"))?;
+    let mut db = dict::db(root)?;
+    let file = path.file_name().context("Nome ausente")?.to_string_lossy();
+    let result = dict::import(&mut db, path).map(|mut info| {
+        match articles::index(root, path, true) {
+            Ok(n) => info["articles"] = json!(n),
+            Err(e) => info["articleError"] = json!(format!("{e:#}")),
+        }
+        info
+    });
+    let (note, total) = match &result {
+        Ok(v) => (
+            if v["recovered"].as_u64().unwrap_or(0) > 0 {
+                format!(
+                    "{} · CRC divergente em {} bancos de acento tonal · {} linhas inválidas omitidas",
+                    text(v, "title"),
+                    v["recovered"],
+                    v["skipped"]
+                )
+            } else if v["skipped"].as_u64().unwrap_or(0) > 0 {
+                format!(
+                    "{} · {} linhas inválidas omitidas",
+                    text(v, "title"),
+                    v["skipped"]
+                )
+            } else {
+                text(v, "title").to_string()
+            },
+            v["count"].as_i64(),
+        ),
+        Err(e) => (format!("{e:#}"), None),
+    };
+    let note = match result
+        .as_ref()
+        .ok()
+        .and_then(|v| v["articleError"].as_str())
+    {
+        Some(e) => format!("{note} · Conteúdo original indisponível ({e})"),
+        None => note,
+    };
+    db.execute(
+        "INSERT OR REPLACE INTO import_log VALUES (?,?,?,?)",
+        params![file.as_ref(), note, total, stamp()],
+    )?;
+    result
+}
+fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>) -> Result<Value> {
+    match action {
+        #[cfg(windows)]
+        "edge" => return edge::configure(root,p),
+        "exchange" => return handoff::run(root,&mut data::open(root)?,p),
+        "components" => return components::run(root,p),
+        "aiInstalled" => return Ok(json!(portable::installed()?)),
+        "installAI" => return Ok(json!(portable::install(Path::new(required(p, "path")?))?)),
+        "packQuery" => return packs::query(root, p),
+        "article" => return articles::read(root, p),
+        "explore" => return catalog::search(p),
+        "extractText" => return study::file_text(p, app),
+        "writeSrt" => return study::export(p),
+        "jlpt" => {
+            let d = dict::db(root)?;
+            let words = rows(
+                &d,
+                "SELECT term,reading,level FROM levels ORDER BY term,reading",
+                [],
+            )?;
+            let grammar = rows(
+                &d,
+                "SELECT term,substr(definition,1,520) definition,dict FROM terms t LEFT JOIN preferences p ON p.title=t.dict WHERE kind='grammar' AND COALESCE(p.enabled,1)=1 AND length(term) BETWEEN 1 AND 48 ORDER BY COALESCE(p.priority,99999),term",
+                [],
+            )?;
+            return Ok(json!({"words":words,"grammar":grammar}));
+        }
+        "levels" => {
+            return rows(
+                &dict::db(root)?,
+                "SELECT term,reading,level FROM levels",
+                [],
+            );
+        }
+        "dictionaryPrefs" => return dict::configure(&mut dict::db(root)?, p),
+        "frequencies" => {
+            return rows(
+                &dict::db(root)?,
+                "SELECT dict,reading,info,kind FROM meta m LEFT JOIN preferences p ON p.title=m.dict WHERE term=? AND dict<>'JLPT' AND COALESCE(p.enabled,1)=1 ORDER BY COALESCE(p.priority,CASE WHEN dict LIKE 'NHK%' THEN 100001 ELSE 100002 END),dict,reading DESC,m.rowid",
+                [required(p, "term")?],
+            );
+        }
+        "patterns" => {
+            return rows(
+                &dict::db(root)?,
+                "SELECT DISTINCT term FROM terms t LEFT JOIN preferences p ON p.title=t.dict WHERE kind='grammar' AND COALESCE(p.enabled,1)=1 AND length(term) BETWEEN 2 AND 30 ORDER BY length(term) DESC",
+                [],
+            );
+        }
+        "dictionaryImage" => {
+            let id = p["id"].as_i64().context("Imagem inválida")?;
+            return dict_art::get(&dict::db(root)?, id);
+        }
+        "lookup" => {
+            return dict::search(
+                &dict::db(root)?,
+                text(p, "query").trim(),
+                p["prefix"] == true,
+            );
+        }
+        "import" => {
+            return import_package(root, &media::verify_file(required(p, "path")?, &["zip"])?);
+        }
+        _ => {}
+    }
+    let mut c = data::open(root)?;
+    Ok(match action {
+        "accelerator" => accelerator::status(root, &mut c, p)?,
+        "mangaOcr" => manga::detect(root, &c, p)?,
+        "library" => library::action(root, &mut c, p, app)?,
+        "pageLayout" => manga::layout(&c, p)?,
+        "correctBubble" => manga::correct(&mut c, p)?,
+        "matchExamples" => examples::reconcile(root, &mut c, p)?,
+        "resolveExample" => examples::resolve(root, &mut c, p)?,
+        "playback" => playback::prepare(root, &c, p, app)?,
+        "openMpv" => playback::launch(&c, p)?,
+        "catalogAdd" => catalog::register(root, &mut c, p)?,
+        "identify" => catalog::identify(root, &mut c, p, app)?,
+        "attach" => study::attach(&c, p, app)?,
+        "pauses" => study::pauses(&c, p)?,
+        "evidence" => narration::evidence(root, &c, p)?,
+        "narrate" => narration::part(root, &c, p)?,
+        "annotations" => {
+            let key = required(p, "work")?;
+            let notes = rows(
+                &c,
+                "SELECT field,value FROM annotations WHERE work=?",
+                [key],
+            )?;
+            let audio = study::attachment(&c, key)?.filter(|s| Path::new(s).is_file());
+            if let (Some(a), Some(path)) = (app, audio.as_ref()) {
+                a.asset_protocol_scope().allow_file(path)?;
+            }
+            let pages = rows(&c, "SELECT number,body FROM pages WHERE work=?", [key])?;
+            json!({"audio":audio,"items":notes,"pages":pages,"chapters":library::chapters::list(&c,key)?})
+        }
+        "note" => study::note(&mut c, p)?,
+        "setAudio" if p["detect"] == true => pronunciation::detect(&c)?,
+        "setAudio" => pronunciation::setup(&c, text(p, "path"))?,
+        "audioOptions" => {
+            pronunciation::options(&c, required(p, "term")?, required(p, "reading")?)?
+        }
+        "pronunciation" => json!(pronunciation::resolve(
+            root,
+            &c,
+            required(p, "term")?,
+            required(p, "reading")?,
+            text(p, "voice")
+        )?),
+
+        "mobilePack" => transfer::export(root, &mut c, p)?,
+        "mobileVotes" => transfer::import(&mut c, p)?,
+        "anki" => anki::run(root, &mut c, p, app)?,
+        "installPack" => packs::install(root, &mut c, p)?,
+        "jimaku" => online::jimaku(root, p)?,
+        "bookmark" => online::bookmark(&mut c, p)?,
+        "deck" => learning::deck(&mut c, p)?,
+        "snapshot" => data::snapshot(&c, &dict::db(root)?)?,
+        "instant" => instant::queue(&c),
+        "addWork" => data::add_work(&mut c, p)?,
+        "session" => data::session(&mut c, p)?,
+        "capture" => data::capture(root, &mut c, p)?,
+        "preview" => review::next(&c, required(p, "card")?, stamp())?,
+        "grade" => review::grade(&mut c, p)?,
+        "trash" => data::trash(&mut c, p)?,
+        "cardTrashList" => recycle::list(&c)?,
+        "cardTrash" => recycle::change(&mut c,p)?,
+        "cardBatch" => data::batch(&mut c, p)?,
+        "edit" => data::modify(&mut c, p)?,
+        "backup" => data::backup(&c, root, Path::new(required(p, "folder")?))?,
+        "setting" => {
+            c.execute(
+                "INSERT OR REPLACE INTO settings VALUES(?,?)",
+                params![required(p, "key")?, text(p, "value")],
+            )?;
+            json!(true)
+        }
+        "openWork" => {
+            c.execute(
+                "UPDATE jobs SET priority=? WHERE work=? AND state IN ('queued','running')",
+                params![stamp(), required(p, "id")?],
+            )?;
+            let (path, kind, subtitle) = data::work(&c, required(p, "id")?)?;
+            let file = Path::new(&path);
+            ensure!(
+                file.is_file(),
+                "O arquivo foi movido ou não está disponível."
+            );
+            if let Some(a) = app {
+                a.asset_protocol_scope().allow_file(file)?;
+            }
+            let mut v = json!({"path":path});
+            if kind == "Vídeo" || kind == "Escuta" {
+                v["linked"] = if subtitle.is_empty() {
+                    v["chapterSubs"] = library::chapters::listening_subs(&c, required(p, "id")?)?;
+                    library::chapters::linked(&c, required(p, "id")?)?
+                } else {
+                    json!([])
+                };
+                v["streams"] = media::video_tracks(file);
+                if !subtitle.is_empty() && Path::new(&subtitle).is_file() {
+                    v["external"] = json!(subtitle);
+                }
+                v["sub"] = json!(
+                    library::subtitle(
+                        root,
+                        &c,
+                        required(p, "id")?,
+                        file,
+                        &subtitle,
+                        &v["streams"],
+                        false
+                    )
+                    .unwrap_or_default()
+                );
+            } else if path.to_lowercase().ends_with(".txt") {
+                v["content"] = json!(media::timed_text(file)?);
+            }
+            v
+        }
+        "subs" => {
+            let (path, _, _) = data::work(&c, required(p, "id")?)?;
+            json!(media::subs(
+                Path::new(&path),
+                p["index"].as_u64().unwrap_or(0)
+            )?)
+        }
+        "subtitle" => {
+            let f = media::verify_file(required(p, "path")?, &["srt", "ass", "vtt"])?;
+            let content = media::timed_text(&f)?;
+            let tx = c.transaction()?;
+            tx.execute(
+                "UPDATE works SET subtitle=? WHERE id=?",
+                params![text(p, "path"), required(p, "id")?],
+            )?;
+            library::pin(&tx, required(p, "id")?, text(p, "path"))?;
+            tx.commit()?;
+            json!(content)
+        }
+
+        _ => bail!("Ação desconhecida"),
+    })
+}
+#[tauri::command]
+async fn request(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    action: String,
+    payload: Value,
+) -> Result<Value, String> {
+    let label = window.label().to_string();
+    if action == "readerWindow" || action == "audioFocus" {
+        return tauri::async_runtime::spawn_blocking(move || {
+            if action == "readerWindow" {
+                desktop::open(&app, &payload)
+            } else {
+                app.state::<desktop::Audio>().handle(&app, &label, &payload)
+            }
+            .map_err(|e| format!("{e:#}"))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    if action == "mpv" {
+        return tauri::async_runtime::spawn_blocking(move || {
+            mpv::handle(&app, &label, &payload).map_err(|e| format!("{e:#}"))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    if action == "demoWindow" {
+        if std::env::args_os().any(|arg| arg == "--demo") {
+            return Err("A demonstração já está aberta.".to_owned());
+        }
+        std::env::current_exe()
+            .and_then(|exe| std::process::Command::new(exe).arg("--demo").spawn())
+            .map_err(|e| e.to_string())?;
+        return Ok(json!(true));
+    }
+    let root = app.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Emitter;
+        let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
+        if matches!(action.as_str(),"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash") {
+            let _ = app.emit("nagi-learning",json!({"window":label}));
+        }
+        if action=="capture" && result["duplicate"]!=true {
+            let _ = app.emit("nagi-captured",json!({"window":label,"session":payload["session"],"work":payload["work"],"card":result["card"],"example":result["example"]}));
+        } else if action=="session" && label!="main" {
+            let _ = app.emit_to("main","nagi-progress", &payload);
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    #[cfg(windows)]
+    if edge::native_message() {return;}
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            #[cfg(debug_assertions)]
+            if std::env::var_os("NAGI_TEST_HOME").is_some()
+                && std::env::var_os("NAGI_TEST_HIDDEN").is_some()
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.hide()?;
+                }
+            }
+            let root = app.path().app_local_data_dir()?;
+            #[cfg(debug_assertions)]
+            let root = std::env::var_os("NAGI_TEST_HOME")
+                .map(PathBuf::from)
+                .unwrap_or(root);
+            let root = if std::env::args_os().any(|arg| arg == "--demo") {
+                let isolated = root.join("demo-06");
+                showcase::seed(&isolated)?;
+                pronunciation::first_run(&data::open(&isolated)?)?;
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_title("Nagi · Demonstração")?;
+                }
+                isolated
+            } else {
+                pronunciation::first_run(&data::open(&root)?)?;
+                dict::db(&root)?;
+                root
+            };
+            app.asset_protocol_scope()
+                .allow_directory(root.join("media"), true)?;
+            app.manage(root);
+            app.manage(desktop::Audio::default());
+            Ok(())
+        })
+        .on_window_event(|window, e| {
+            if matches!(e, tauri::WindowEvent::Destroyed) {
+                let label = window.label().to_owned();
+                let app = window.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    #[cfg(windows)]
+                    mpv::shutdown(&label);
+                    app.state::<desktop::Audio>().release(&app, &label, None);
+                });
+            }
+        })
+        .invoke_handler(tauri::generate_handler![request])
+        .run(tauri::generate_context!())
+        .expect("Falha ao iniciar Nagi");
+}

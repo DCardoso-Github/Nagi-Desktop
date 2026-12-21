@@ -1,0 +1,47 @@
+g.です|N5|です|Identificar algo · Coloque です depois de um substantivo para identificar algo de forma polida. Muitas vezes o assunto já está claro.|学生です。
+g.topic|N5|は|Apresentar o assunto · Depois do assunto, escreva は e leia wa. O que vem depois faz um comentário sobre ele.|私は学生です。
+g.question|N5|か|Fazer uma pergunta · Acrescente か à afirmação polida. A ordem das palavras permanece igual.|学生ですか。
+g.no|N5|の|Indicar posse · Ligue o dono ao objeto com の. A palavra principal fica à direita.|私の本です。
+g.mo|N5|も|Incluir outro elemento · Coloque も onde usaria は para incluir outro caso no comentário anterior.|私も学生です。
+g.ga|N5|が|Identificar quem faz algo · Use が para marcar quem ou o que corresponde ao predicado. Na resposta a 誰が, destaque a pessoa antes de が.|母が来ます。
+g.object|N5|を|Marcar o objeto · Escreva を, pronunciado o, depois do que recebe a ação.|水を飲みます。
+g.destination|N5|に|Indicar o destino · Um lugar seguido de に indica o destino de um verbo de deslocamento.|駅に行きます。
+g.time|N5|に|Marcar um horário · Depois de uma hora definida, に localiza o evento no tempo. Hoje e amanhã costumam aparecer sozinhos.|七時に起きます。
+g.place|N5|で|Localizar uma atividade · Marque com で o lugar onde alguém realiza uma ação.|家で本を読みます。
+g.tool|N5|で|Indicar o meio · Um instrumento ou meio de transporte seguido de で mostra como a ação é feita.|電車で行きます。
+g.with|N5|と|Indicar companhia · Depois de uma pessoa, と pode indicar com quem se realiza a atividade.|友達と歩きます。
+g.exist|N5|あります|Existência de coisas · Para dizer que há algo inanimado, combine o lugar com に e a coisa com が.|机の上に本があります。
+g.animate|N5|います|Localizar seres animados · Use います para dizer que alguém ou um animal está em um lugar.|庭に猫がいます。
+g.masu|N5|ます|Afirmar com polidez · O verbo em ます pode descrever uma rotina ou uma ação futura. A expressão de tempo ajuda a decidir.|毎日歩きます。
+g.masen|N5|ません|Negar com polidez · Troque o final ます por ません para negar uma rotina ou ação futura.|今日は行きません。
+g.mashita|N5|ました|Falar do passado · Troque ます por ました para relatar uma ação passada em registro polido.|昨日走りました。
+g.tekudasai|N5|てください|Pedir uma ação · Use o verbo na forma て seguido de ください para formular um pedido.|待ってください。
+g.iadj|N5|くない|Negar adjetivos em い · Substitua o último い por くない. Na fala polida, pode acrescentar です.|今日は暑くないです。
+g.naadj|N5|な|Descrever um substantivo · Adjetivos como 静か usam な antes do substantivo que descrevem.|静かな町です。
+g.が好き|N5|が好き|Dizer do que gosta · Marque com が a coisa de que gosta. A pessoa pode aparecer como assunto com は.|私は猫が好きです。
+g.たい|N5|たい|Expressar um desejo · Retire ます e acrescente たい para dizer o que você quer fazer.|海へ行きたいです。
+g.ませんか|N5|ませんか|Fazer um convite · Um verbo na negativa polida seguido de か pode ser um convite gentil. Observe quem participaria da ação.|一緒に帰りませんか。
+g.ましょう|N5|ましょう|Propor uma ação conjunta · Troque ます por ましょう para propor que o grupo faça algo.|ここで休みましょう。
+g.teiru.action|N5|ている|Ação em andamento · Junte いる à forma て do verbo. Com ações que levam tempo, essa forma mostra o que acontece no momento observado.|本を読んでいる。
+g.teiru.state|N5|ている|Estado resultante · Alguns verbos indicam uma mudança pontual. Com ている, descreva o estado que permanece depois dessa mudança.|窓が開いている。
+g.teiru.habit|N5|ている|Hábito atual · Com uma expressão de frequência, ている pode apresentar um hábito que continua na vida da pessoa.|毎日走っている。
+g.ながら|N4|ながら|Duas ações simultâneas · Retire ます e acrescente ながら. A segunda ação é a principal.|歌いながら歩いた。
+g.かもしれない|N4|かもしれない|Possibilidade incerta · Depois de substantivos e adjetivos em な, omita だ antes desta expressão.|明日は雪かもしれない。
+g.ことがある|N4|ことがある|Ter uma experiência anterior · Com a forma た, indique uma experiência em algum momento anterior.|京都へ行ったことがある。
+g.てみる|N4|てみる|Experimentar fazer algo · A forma て seguida de みる apresenta uma tentativa para ver o resultado.|自分で作ってみる。
+g.ようになる|N4|ようになる|Chegar a fazer algo · Com um verbo no potencial, descreve a aquisição de uma capacidade.|漢字が読めるようになる。
+g.わけではない|N3|わけではない|Negar uma conclusão geral · Use a forma simples antes de わけ. Com adjetivos em な, conserve な.|嫌いなわけではない。
+g.たびに|N3|たびに|Cada vez que · Depois de um verbo na forma de dicionário, indique o que ocorre a cada repetição.|海を見るたびに君を思い出す。
+g.うちに|N3|うちに|Enquanto ainda há oportunidade · Indica o intervalo em que uma condição ainda se mantém.|明るいうちに帰ろう。
+g.おかげで|N3|おかげで|Graças a · Apresente primeiro a causa e depois o efeito favorável.|先生のおかげで合格した。
+g.に違いない|N3|に違いない|Convicção forte · Coloque após uma afirmação simples para expressar convicção baseada em indícios.|あの人が先生に違いない。
+g.にもかかわらず|N2|にもかかわらず|Apesar de · Apresente uma circunstância e depois o resultado contrário à expectativa.|雨にもかかわらず試合は続いた。
+g.に限らず|N2|に限らず|Sem se limitar a · Depois de um nome, estenda a afirmação a outros casos.|夏に限らず海に行く。
+g.ものの|N2|ものの|Embora · Ligue dois fatos em contraste, reconhecendo primeiro uma ressalva.|駅に着いたものの、電車はもうなかった。
+g.に応じて|N2|に応じて|Em função de · Depois de um nome, indique o critério conforme o qual algo se adapta.|季節に応じて色が変わる。
+g.にすぎない|N2|にすぎない|Ser somente · Restrinja a importância ou a dimensão de algo logo após nome ou verbo.|それは一つの例にすぎない。
+g.あっての|N1|あっての|Só ser possível graças a · Em AあってのB, a existência de B depende de A.|健康あっての幸せだ。
+g.を余儀なくされた|N1|を余儀なくされた|Ser obrigado pelas circunstâncias · Depois do nome de uma ação, indica que circunstâncias a impuseram.|計画の変更を余儀なくされた。
+g.に至るまで|N1|に至るまで|Até mesmo · Depois de um nome, destaque o extremo a que chega a abrangência.|細部に至るまで丁寧だ。
+g.ならでは|N1|ならでは|Característico ou exclusivo de · Depois de um nome, ressalte uma característica típica e singular.|京都ならではの風景だ。
+g.をよそに|N1|をよそに|Alheio a · O que vem antes de を é uma preocupação ou expectativa ignorada.|周囲の心配をよそに、彼は旅に出た。

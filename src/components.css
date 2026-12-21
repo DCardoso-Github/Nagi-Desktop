@@ -1,0 +1,35 @@
+.component-manager .component-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.component-manager .component-row > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+}
+.component-row .hint {
+  margin-top: 4px;
+}
+.component-row .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.component-row .tag svg {
+  width: 14px;
+  height: 14px;
+}
+.component-manager [role='status'] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  overflow-wrap: anywhere;
+}
+.component-manager .textbtn {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}

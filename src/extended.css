@@ -1,0 +1,288 @@
+.overview {
+  margin: 0 0 1.35rem;
+}
+.overview .line {
+  gap: 16px;
+}
+.overview > div:nth-child(2) .badge {
+  background: #38d6ae19;
+  color: var(--mint);
+}
+.overview > div:nth-child(3) .badge {
+  background: #ff995a18;
+  color: var(--peach);
+}
+.cover {
+  height: 74px;
+  width: 54px;
+  border-radius: 9px;
+  object-fit: cover;
+  box-shadow: 0 3px 10px var(--shadow);
+}
+.work-meta .meter {
+  height: 4px;
+  margin: 8px 0;
+  max-width: 230px;
+}
+.find-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 19px;
+}
+.found {
+  padding: 12px;
+  text-align: left;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+.found:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.found img {
+  width: 79px;
+  height: 112px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+.found b {
+  font-size: 16px;
+  line-height: 1.3;
+  margin: 5px 0;
+}
+.found small {
+  font-size: 11.5px;
+}
+.found .textbtn {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.smart {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.smart button,
+.smart select,
+.saved button {
+  min-height: 35px;
+  font-size: 12.5px;
+  padding: 6px 12px;
+}
+.saved,
+.freq,
+.patterns {
+  display: flex;
+  align-items: center;
+}
+.saved {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--active);
+  color: var(--accent);
+}
+.saved button + button {
+  padding-left: 0;
+}
+.saved svg {
+  height: 14px;
+}
+.practice {
+  margin-top: 19px;
+}
+.freq {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.freq small {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+.freq b {
+  color: var(--mint);
+}
+.alerts {
+  padding-bottom: 14px;
+}
+.alerts p {
+  font-size: 12px;
+  padding: 5px 0;
+}
+.activity {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 19px;
+}
+.week {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 9px;
+  margin-top: 14px;
+}
+.week div {
+  text-align: center;
+  flex: 1;
+}
+.week i {
+  display: block;
+  width: 66%;
+  margin: 7px auto;
+  border-radius: 6px;
+  background: linear-gradient(150deg, var(--accent), var(--brand));
+}
+.week small {
+  font-size: 11px;
+}
+.scanbox {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #080810;
+  overflow: hidden;
+  min-height: 200px;
+}
+.scanbox > div {
+  position: relative;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.scanbox img {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  pointer-events: none;
+}
+.scanbox i {
+  position: absolute;
+  border: 2px solid #9476ff;
+  box-shadow: 0 0 0 1000px #07082075;
+  pointer-events: none;
+}
+.readtop {
+  gap: 9px;
+}
+.readtop .grow b {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.readtop .grow {
+  min-width: 90px;
+}
+.reader .watch {
+  overflow: hidden;
+}
+.reader .transcript {
+  min-height: 0;
+  overflow: auto;
+}
+.narrate {
+  padding: 10px 24px;
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+}
+.narrate audio {
+  width: min(62%, 710px);
+  height: 43px;
+}
+.pages:has(+ .narrate) .readingtext {
+  padding-bottom: 12px;
+}
+.readingtext .jtext {
+  flex: 1;
+}
+.summarybar {
+  display: flex;
+  align-items: center;
+  gap: 23px;
+  background: var(--active);
+  border-radius: 12px;
+  color: var(--accent);
+  padding: 15px 18px;
+}
+.hit > b {
+  font-size: 19px;
+  min-width: 110px;
+  max-width: 22%;
+  overflow-wrap: anywhere;
+}
+.hit .grow {
+  font-size: 15px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hit .grow small {
+  font-size: 12px;
+}
+.modal .hit {
+  padding: 13px 4px;
+}
+@media (max-width: 1060px) {
+  .overview .panel {
+    padding: 14px;
+    gap: 12px;
+  }
+  .readtop {
+    gap: 4px;
+    padding: 10px 14px;
+  }
+  .readtop .secondary {
+    padding: 7px 11px;
+  }
+  .watch {
+    gap: 10px;
+    padding: 12px;
+  }
+  .smart button {
+    padding: 6px 9px;
+  }
+  .modal .line.filters {
+    flex-wrap: wrap;
+  }
+  .found img {
+    width: 67px;
+    height: 95px;
+  }
+  .found {
+    padding: 10px;
+    gap: 10px;
+  }
+}
+.toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+}
+.review-focus .question mark {
+  color: var(--hl);
+}
+.modal .hint {
+  font-size: 12.5px;
+}
+.found img {
+  background: var(--soft);
+}
+.readtop .icon.on {
+  background: var(--active);
+}

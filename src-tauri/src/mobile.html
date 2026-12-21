@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101016">
+<title>Nagi · Revisão offline</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#282042,transparent 66%),#101016;color:#faf9ff;font:15px/1.55 system-ui,sans-serif;min-height:100dvh}
+main{max-width:620px;margin:auto;padding:24px 18px calc(30px + env(safe-area-inset-bottom))}
+header,.line{display:flex;gap:10px;align-items:center;justify-content:space-between}
+header{margin-bottom:13px}strong{letter-spacing:-.6px;font-size:22px}strong span,mark{color:#c4aeff;background:transparent}
+progress{width:100%;accent-color:#9977ff;display:block;height:6px}
+article{padding:18px;background:#1b1b26;border:1px solid #ffffff19;border-radius:22px;margin:24px 0 15px;overflow-wrap:anywhere}
+img{width:100%;max-height:25vh;object-fit:contain;border-radius:13px;background:#121219}
+#term{font-size:36px;text-align:center}#reading{color:#c4aeff;margin-top:10px;text-align:center}
+#sentence{font:clamp(24px,6vw,35px)/1.75 serif;text-align:center;margin:24px 0}
+#definition{background:#272735;padding:13px 16px;margin-top:13px;border-radius:10px;border-left:3px solid #987afa;white-space:pre-wrap}
+button{background:#7957e9;color:white;font:600 15px system-ui;padding:14px 10px;cursor:pointer;border:0;border-radius:14px;flex:1}
+button:active{filter:brightness(1.2)}button:disabled{opacity:.4}
+#reveal{width:100%}#again{background:#432736;color:#ff9bb5}#good{background:#193c37;color:#70ebbe}
+#word,#phrase,#next{background:#31294b;color:#d1beff;font-size:13px;margin:12px 0;padding:12px}
+#next{flex:none}#phrase{background:#3a253a;color:#fcaed0}
+small,p{color:#b9b5cc}#out{width:100%;background:#262438;color:#d4caff;margin-top:16px}
+[hidden]{display:none!important}#end{text-align:center;padding:60px 10px}footer{font-size:13px}
+</style></head>
+<body>
+<main><header><strong><span>凪</span> Nagi</strong><small id="count"></small></header>
+<progress id="bar"></progress>
+<article id="card">
+<div id="answer" hidden><img id="picture" alt="Imagem da obra"><div lang="ja" id="reading"></div><div lang="ja" id="term"></div>
+<div class="line"><button id="word">Ouvir palavra</button><button id="phrase">Ouvir frase</button></div></div>
+<div id="sentence" lang="ja"></div>
+<div id="detail" hidden><div class="line"><small id="source"></small><button id="next">Outro exemplo</button></div><div id="definition"></div></div>
+<button id="reveal">Mostrar resposta</button>
+<div class="line" id="grades" hidden><button id="again">Errei</button><button id="good">Bom</button></div>
+</article>
+<div id="end" hidden><strong>Sessão concluída</strong><p>Salve o arquivo de respostas para atualizar sua agenda no computador.</p></div>
+<footer>
+<button id="out">Salvar respostas</button>
+<p id="message"></p>
+<small>Revisão offline · O Nagi calcula as novas datas quando você importa as respostas em Revisão no Windows. Guarde este arquivo em local privado.</small>
+</footer>
+</main>
+<script>
+const pack=__NAGI_DATA__
+const get=id=>document.getElementById(id)
+const set=(id,value)=>get(id).textContent=value
+const key='nagi-'+pack.id
+let votes=[],audio,example=0,started=Date.now(),persist=true
+try{const previous=JSON.parse(localStorage.getItem(key)||'[]')
+ if(Array.isArray(previous)&&previous.every((v,i)=>v.card===pack.cards[i]?.id))votes=previous
+}catch{persist=false}
+function stopSound(){if(!audio)return; audio.onended=audio.onerror=null;audio.pause();audio=undefined}
+function listen(src,next){
+ stopSound()
+ if(!src){if(next)listen(next);return}
+ const player=audio=new Audio(src)
+ const advance=()=>{if(audio===player)listen(next)}
+ player.onended=advance
+ player.onerror=advance
+ player.play().catch(()=>{if(audio===player){set('message','Áudio indisponível neste navegador.');advance()}})
+}
+function show(back=false){
+ stopSound()
+ const c=pack.cards[votes.length],done=!c
+ get('bar').max=pack.cards.length;get('bar').value=votes.length
+ set('count',votes.length+' / '+pack.cards.length)
+ get('out').disabled=!votes.length
+ get('card').hidden=done;get('end').hidden=!done
+ if(!persist)set('message','Este navegador não retém os dados locais. Salve as respostas antes de sair.')
+ if(done)return
+ const e=c.examples[example%c.examples.length]
+ const front=!back && e.prompt, text=front?e.prompt:e.sentence, offset=front?e.start:e.offset16
+ const mark=document.createElement('mark');mark.textContent=front?e.focus:e.target
+ get('sentence').replaceChildren(text.slice(0,offset),mark,text.slice(offset+mark.textContent.length))
+ get('picture').hidden=!e.image;if(e.image)get('picture').src=e.image
+ set('term',c.term);set('reading',c.reading);set('definition',[e.translation,c.definition].filter(Boolean).join('\n'));set('source',e.title)
+ get('word').disabled=!c.word;get('phrase').disabled=!e.voice
+ get('word').onclick=()=>listen(c.word);get('phrase').onclick=()=>listen(e.voice)
+ set('word','Palavra'+(c.synthetic?' · voz sintética':''));set('phrase','Frase'+(e.synth?' · voz sintética':''))
+ get('next').hidden=c.examples.length<=1
+ for(const id of ['grades','answer','detail'])get(id).hidden=!back
+ get('reveal').hidden=back
+}
+function apply(grade){
+ const c=pack.cards[votes.length];if(!c||get('grades').hidden)return
+ votes.push({card:c.id,example:c.examples[example%c.examples.length].id,grade,stamp:Date.now(),duration:Math.min(600000,Date.now()-started)})
+ try{localStorage.setItem(key,JSON.stringify(votes))}catch{persist=false}
+ started=Date.now();example=0;show();window.scrollTo(0,0)
+}
+get('next').onclick=()=>{example++;show(true)}
+get('reveal').onclick=()=>{
+ show(true)
+ const c=pack.cards[votes.length]
+ const e=c.examples[example%c.examples.length]
+ if(c.kind!=='grammar')listen(c.synthetic?'':c.word,e.synth?'':e.voice)
+}
+get('again').onclick=()=>apply(1);get('good').onclick=()=>apply(3)
+get('out').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,id:pack.id,votes})],{type:'application/json'}))
+ a.download='Nagi-respostas-'+pack.id.slice(0,8)+'.json'
+ document.body.appendChild(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ set('message','Confira o arquivo em Downloads antes de fechar.')
+}
+show()
+</script></body></html>

@@ -1,0 +1,62 @@
+.fullentry .statstrip,
+.popstats .pitchrow,
+.popstats .rankset {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.fullentry .statstrip {
+  margin-top: 12px;
+}
+.fullentry .statsbutton {
+  display: grid;
+  place-items: center;
+  grid-auto-flow: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 7px;
+  background: var(--violet);
+  border: 0;
+  color: var(--tint);
+  font-weight: 600;
+  font-size: 13px;
+}
+.fullentry .statsbutton svg {
+  width: 18px;
+  height: 18px;
+}
+.popstats .corpus {
+  margin-top: 13px;
+}
+.popstats .rankpill {
+  flex-wrap: wrap;
+}
+.popstats .rankpill :is(small, b) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.popstats .pitch-note {
+  display: block;
+  margin: 4px 0;
+}
+.minipop .lextop:has(.popstats) {
+  overflow-y: auto;
+  max-height: 55%;
+  overscroll-behavior: contain;
+}
+.fullentry {
+  --rule: var(--line);
+  --lift: color-mix(in srgb, var(--tint) 5%, transparent);
+}
+.fullentry .statstrip .pitch,
+.fullentry .pitchrow .pitch {
+  font-size: 16px;
+}
+.fullentry .popstats h4 {
+  font-size: 13px;
+}
+.fullentry .pitchrow > small {
+  font-size: 13px;
+  line-height: 1.55;
+}

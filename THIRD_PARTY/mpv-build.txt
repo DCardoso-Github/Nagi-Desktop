@@ -1,0 +1,12 @@
+mpv v0.42.0-5-g55d3feb45 Copyright © 2000-2026 mpv/MPlayer/mplayer2 projects
+ built on Nov  8 2026 00:17:55
+libplacebo version: v7.387.0 (v7.387.0-13-g9fabf6d-dirty)
+FFmpeg version: N-128607-g1ddef7d76
+FFmpeg library versions:
+   libavcodec      63.27.100
+   libavdevice     63.6.100
+   libavfilter     12.12.100
+   libavformat     63.18.100
+   libavutil       61.20.100
+   libswresample   7.7.100
+   libswscale      10.6.100

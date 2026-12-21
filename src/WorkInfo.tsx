@@ -1,0 +1,190 @@
+import { useState, useEffect } from 'react'
+import { Play, Star, ChevronRight, Headphones, BookOpen } from 'lucide-react'
+import { meta } from './Catalog'
+import { Artwork } from './Artwork'
+import { type Work, call, url, num, time, notifyError } from './core'
+import { libraryTitle, localInfo } from './identity'
+import { partOf } from './series'
+const labels: Record<string, string> = {
+  FINISHED: 'Concluída',
+  RELEASING: 'Em lançamento',
+  NOT_YET_RELEASED: 'A estrear',
+  CANCELLED: 'Cancelada',
+  HIATUS: 'Em pausa',
+  WINTER: 'Inverno',
+  SPRING: 'Primavera',
+  SUMMER: 'Verão',
+  FALL: 'Outono',
+  NOVEL: 'Novel',
+  MOVIE: 'Filme',
+  MANGA: 'Mangá',
+}
+export function WorkInfo({ work, count, seconds }: { work: Work; count: number; seconds: number }) {
+  const m = meta(work),
+    local = localInfo(work)
+  const [full, toggle] = useState(false)
+  const author =
+    m.staff?.find((x) => /Original|Story|Author|Director/i.test(x.role))?.node?.name?.full ||
+    local?.author
+  const about = m.synopsis
+    ?.replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&#039;', "'")
+    .replaceAll('&quot;', '"')
+    .trim()
+  const video = ['Vídeo', 'Série', 'Anime', 'Filme'].includes(work.kind)
+  const info = [
+    ['Formato', m.format ? labels[m.format] || m.format : m.kind || work.kind],
+    ['Ano', [m.season && labels[m.season], m.year || local?.year].filter(Boolean).join(' ')],
+    ['Publicação', m.status && labels[m.status]],
+    ['Criação', author],
+    ['Estúdio', m.studios?.map((x) => x.name).join(', ')],
+    [video ? 'Episódios' : 'Volumes', m.total || work.total],
+    ['Capítulos', m.chapters || work.chapterCount],
+    ['Duração', m.duration && m.duration + ' min'],
+    ['Léxico', m.words && num(m.words) + ' termos'],
+    ['Na coleção', count + ' ' + (count === 1 ? 'item' : 'itens')],
+    ['Imersão', seconds ? time(seconds) : ''],
+    ['Catálogo', [m.provider, m.mal && 'MAL #' + m.mal].filter(Boolean).join(' · ')],
+    ['Minha nota', work.rating && work.rating + '/10'],
+  ].filter(([, v]) => v)
+  return (
+    <>
+      <div className="genres">
+        {m.score ? (
+          <b>
+            <Star fill="currentColor" />
+            {m.score.toFixed(1)} / 10
+          </b>
+        ) : null}
+        {m.genres?.map((g) => (
+          <span key={g}>{g}</span>
+        ))}
+      </div>
+      {about && (
+        <div className="synopsis">
+          <p className={full ? '' : 'short'}>{about}</p>
+          {(about.length > 140 || about.includes('\n')) && (
+            <button className="textbtn" onClick={() => toggle(!full)} aria-expanded={full}>
+              {full ? 'Recolher' : 'Sinopse completa'}
+            </button>
+          )}
+        </div>
+      )}
+      <dl className="work-facts">
+        {info.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  )
+}
+type Entry = { title: string; line?: number; start?: number }
+export function PartCards({
+  items,
+  work,
+  stage,
+  choose,
+}: {
+  items: Work[]
+  work: Work
+  stage: (w: Work) => void
+  choose: (w: Work) => void
+}) {
+  const [chapters, set] = useState<Entry[]>([])
+  const [error, fail] = useState('')
+  const isBook = work.kind === 'Novel' && /\.epub$/i.test(work.path)
+  const isAudio = work.kind === 'Escuta' && !!work.chapterCount
+  useEffect(() => {
+    let active = true
+    set([])
+    fail('')
+    async function load() {
+      if (isBook) {
+        const { path } = await call<{ path: string }>('openWork', { id: work.id })
+        const res = await fetch(url(path))
+        if (!res.ok) throw Error('Não foi possível abrir o sumário.')
+        const data = await res.arrayBuffer()
+        const book = await import('./book')
+        if (active) set(book.epub(new Uint8Array(data)).chapters)
+      } else if (isAudio) {
+        const { chapters } = await call<{ chapters: Entry[] }>('annotations', { work: work.id })
+        if (active) set(chapters)
+      }
+    }
+    load().catch((e) => {
+      if (active) fail(notifyError(e))
+    })
+    return () => {
+      active = false
+    }
+  }, [work.id])
+  return (
+    <>
+      <section className="parts-grid">
+        {items.map((x, i) => {
+          const part = partOf(x)
+          const available = !!x.path
+          const info = localInfo(x)
+          const displayTitle = info && x.metadata ? libraryTitle(info, meta(x)) : x.title
+          const label =
+            part.number != null
+              ? part.label
+              : x.kind === 'Escuta'
+                ? 'Audiobook'
+                : x.kind === 'Novel'
+                  ? 'Livro'
+                  : x.kind === 'Mangá'
+                    ? '第' + (i + 1) + '巻'
+                    : x.kind
+          return (
+            <article data-work-id={x.id} key={x.id} className={x.id === work.id ? 'current' : ''}>
+              <button title={displayTitle} onClick={() => (available ? stage(x) : choose(x))}>
+                <span className="part-art">
+                  <Artwork work={x} />
+                  {available && <Play fill="currentColor" />}
+                </span>
+                <strong>{label}</strong>
+                <span>{displayTitle}</span>
+                <small>{x.progress || x.status}</small>
+              </button>
+              {items.length > 1 && (
+                <button aria-pressed={x.id === work.id} onClick={() => choose(x)} className="part-open">
+                  {x.id === work.id ? 'Selecionado' : 'Ver detalhes'}
+                  <ChevronRight />
+                </button>
+              )}
+            </article>
+          )
+        })}
+      </section>
+      {error && <p className="error">{error}</p>}
+      {chapters.length > 0 && (
+        <>
+          <div className="section">
+            <h2>{isBook ? 'Sumário' : 'Faixas do audiobook'}</h2>
+            <small>{chapters.length} capítulos</small>
+          </div>
+          <section className="chapter-grid">
+            {chapters.map((c, i) => (
+              <button
+                key={i}
+                onClick={() => stage({ ...work, jumpTo: c.line ?? c.start })}
+                title={c.title}
+              >
+                <span>第{i + 1}章</span>
+                <b>{c.title || 'Capítulo ' + (i + 1)}</b>
+                <small>{c.start != null ? time(c.start) : 'Trecho ' + ((c.line ?? 0) + 1)}</small>
+                {isBook ? <BookOpen /> : <Headphones />}
+              </button>
+            ))}
+          </section>
+        </>
+      )}
+    </>
+  )
+}

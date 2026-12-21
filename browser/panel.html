@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Nagi · Imersão</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header>
+      <img src="nagi.png" width="28" height="28" alt="" /><strong>Nagi</strong
+      ><button id="connect" title="Verificar conexão">Conectar</button>
+    </header>
+    <p id="connection" role="status"></p>
+    <section id="quick">
+      <button id="shift" class="primary" aria-pressed="false">Ativar Shift nesta aba</button>
+      <small
+        >Aponte para o japonês e pressione Shift. Enter salva no baralho abaixo. Esc fecha a
+        consulta.</small
+      >
+      <label class="attach"
+        ><input type="checkbox" id="autoMedia" checked /> Incluir imagem e áudio do vídeo</label
+      >
+      <small
+        >Enquanto ativo, guarda até 6 s de som em memória quando o vídeo permite. Você pode fechar o
+        painel.</small
+      >
+    </section>
+    <nav>
+      <button id="use">Ler legenda ou seleção</button
+      ><button id="record" title="Compartilhar uma aba para capturar imagem e som">Capturar aba</button>
+    </nav>
+    <div class="row">
+      <label
+        >Serviço<select id="site">
+          <option>Netflix</option>
+          <option>Prime Video</option>
+          <option>YouTube</option>
+          <option selected>Navegador</option>
+        </select></label
+      >
+      <label>Posição (s)<input id="at" type="number" min="0" max="863999" value="0" /></label>
+    </div>
+    <label>Obra<input id="title" maxlength="240" placeholder="Título do vídeo ou da página" /></label>
+    <label
+      >Frase<textarea
+        id="body"
+        lang="ja"
+        rows="3"
+        maxlength="1400"
+        placeholder="Cole a frase ou leia a legenda da aba"
+      ></textarea>
+    </label>
+    <small id="hint"
+      >Selecione uma palavra na frase para consultar. Para gravar até 6 s, compartilhe a aba com áudio e
+      inicie o trecho.</small
+    >
+    <div id="attachments" hidden>
+      <img id="frame" alt="Prévia da imagem" hidden />
+      <audio controls id="sound" hidden></audio>
+      <nav>
+        <button id="discardFrame">Remover imagem</button><button id="discardSound">Remover áudio</button>
+      </nav>
+    </div>
+    <p id="status" role="status"></p>
+    <form id="lookup">
+      <label
+        >Dicionário local
+        <div class="row">
+          <input id="query" lang="ja" maxlength="80" placeholder="Palavra ou leitura" /><button
+            type="submit"
+          >
+            Consultar
+          </button>
+        </div></label
+      >
+    </form>
+    <div id="entries"></div>
+    <section id="editor">
+      <div class="row">
+        <label>Termo<input id="term" lang="ja" maxlength="120" /></label>
+        <label>Leitura<input id="reading" lang="ja" maxlength="120" /></label>
+      </div>
+      <label
+        >Trecho destacado<input id="target" maxlength="240" placeholder="Forma usada na frase"
+      /></label>
+      <label
+        >Definição<textarea
+          id="definition"
+          rows="3"
+          placeholder="Escolha um verbete ou escreva o significado"
+        ></textarea>
+      </label>
+      <label
+        >Baralho<input id="deck" list="decks" value="Imersão" maxlength="120" /><datalist
+          id="decks"
+        ></datalist
+      ></label>
+      <button class="primary" id="save">Salvar cartão no Nagi</button>
+      <p id="saved" role="status"></p>
+    </section>
+    <details id="markers">
+      <summary>Marcadores e cronômetro</summary>
+      <section>
+        <button id="clock">Iniciar cronômetro</button><button id="add">Salvar marcador</button>
+        <button id="out">Exportar para o Nagi</button>
+        <small>Importe o arquivo em Adicionar obra → Fontes externas → Marcadores.</small>
+        <div id="notes"></div>
+      </section>
+    </details>
+    <script src="panel.js"></script>
+    <script src="capture.js"></script>
+  </body>
+</html>

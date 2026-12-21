@@ -1,0 +1,54 @@
+import type { Card, Data } from './core'
+
+export type Instant = { scores: Record<string, number>; asOf: number }
+const retention = 0.9
+const cooldown = 30 * 60_000
+
+function recall(card: Card, instant: Data['instant']) {
+  const r = instant?.scores[card.id]
+  return typeof r === 'number' && Number.isFinite(r) ? r : undefined
+}
+
+// Cards without a score are new, in relearning, or using the FSRS fallback.
+export function eligible(card: Card, instant: Data['instant'], now: number) {
+  if (card.suspended) return false
+  const r = recall(card, instant)
+  if (r === undefined) return card.due <= now
+  return r <= retention && now - card.last_review >= cooldown
+}
+
+export function reviewQueue(cards: Card[], instant: Data['instant'], now: number) {
+  // Due relearning steps first, then least likely to be recalled, then new cards.
+  const priority = (c: Card) => recall(c, instant) ?? (c.reps ? -1 : 2)
+  return cards
+    .filter((c) => eligible(c, instant, now))
+    .sort(
+      (a, b) =>
+        priority(a) - priority(b) || a.due - b.due || a.created - b.created || a.id.localeCompare(b.id),
+    )
+}
+
+export type SavedGrade = Data['reviews'][number] & { id: string; due: number; stability: number }
+
+// Apply only a confirmed transaction. The next Instant calculation runs outside review.
+export function recordAnswer(db: Data, answer: SavedGrade): Data {
+  if (db.reviews.some((r) => r.id === answer.id)) return db
+  const instant = db.instant && { asOf: 0, scores: { ...db.instant.scores } }
+  if (instant) delete instant.scores[answer.card]
+  return {
+    ...db,
+    instant,
+    reviews: [answer, ...db.reviews],
+    cards: db.cards.map((c) =>
+      c.id === answer.card
+        ? {
+            ...c,
+            reps: c.reps + 1,
+            last_review: answer.stamp,
+            stability: answer.stability,
+            due: answer.due,
+          }
+        : c,
+    ),
+  }
+}
