@@ -59,6 +59,8 @@ jobs:
             if ((Get-FileHash -LiteralPath $file).Hash -ne $manifest.$name) { throw "Arquivo incompatível $name" }
             Copy-Item -LiteralPath $file -Destination Motores/Core
           }
+          $null = New-Item -ItemType Directory -Path .tools/rwkv-model -Force
+          Copy-Item -LiteralPath Motores/Core/sm113_weights.int8.bin -Destination .tools/rwkv-model
           $env:PATH = "$(Resolve-Path Motores/Core);$env:PATH"
           cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
       - name: Compilar instalador e gerar SHA-256
@@ -71,6 +73,22 @@ jobs:
           Copy-Item -LiteralPath $files[0].FullName -Destination "$dir/$name"
           $sha = (Get-FileHash "$dir/$name").Hash.ToLowerInvariant()
           "$sha  $name" | Set-Content "$dir/Nagi-Desktop-SHA256SUMS.txt" -Encoding ascii
+      - name: Testar instalação sobre o Nagi 0.22.0
+        timeout-minutes: 6
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'nagi-base.exe'
+          $program = Join-Path $env:LOCALAPPDATA 'Nagi/nagi.exe'
+          $profileDir = Join-Path $env:LOCALAPPDATA 'local.nagi.immersao'
+          $null = New-Item -ItemType Directory -Path $profileDir -Force
+          $marker = Join-Path $profileDir 'test-upgrade.txt'
+          Set-Content -LiteralPath $marker -Value 'nagi'
+          $base = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru -Wait -WindowStyle Hidden
+          if ($base.ExitCode -ne 0 -or (Get-Item $program).VersionInfo.ProductVersion -ne '0.22.0') { throw 'Falha na instalação base' }
+          $file = Resolve-Path "distribuicao/Nagi-Desktop-$env:NAGI_VERSION-x64-setup.exe"
+          $update = Start-Process -FilePath $file.Path -ArgumentList '/P','/UPDATE' -PassThru -Wait -WindowStyle Hidden
+          if ($update.ExitCode -ne 0 -or (Get-Item $program).VersionInfo.ProductVersion -ne $env:NAGI_VERSION) { throw 'Versão instalada divergente' }
+          if ((Get-Content -LiteralPath $marker) -ne 'nagi') { throw 'O perfil não foi preservado' }
+          if ((Get-FileHash $program).Hash -ne (Get-FileHash src-tauri/target/release/nagi.exe).Hash) { throw 'Binário diferente da compilação' }
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-windows

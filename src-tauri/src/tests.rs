@@ -873,12 +873,17 @@ fn japanese_names_preserve_sources_and_links() -> Result<()> {
         let p = json!({"title":"Arquivo","kind":k,"path":src});
         let id = data::add_work(&mut c, &p)?;
         let old = data::work(&c, id.as_str().unwrap())?.0;
-        catalog::identify(
-            &root,
-            &mut c,
-            &json!({"work":id,"op":"save","local":{"title":"Fool Night","episode":1},"state":"manual","result":{"title":"作品","key":"teste"},"copyTitle":title}),
-            None,
-        )?;
+        let request = json!({
+            "work":id, "op":"save", "local":{"title":"Fool Night","episode":1,"kind":k},
+            "state":"manual", "result":{"title":"作品","key":"teste","kind":k}, "copyTitle":title
+        });
+        if matches!(k, "Mangá" | "Novel") {
+            let mut wrong = request.clone();
+            wrong["result"]["kind"] = json!(if k == "Novel" { "Mangá" } else { "Novel" });
+            assert!(catalog::identify(&root, &mut c, &wrong, None).is_err());
+            assert_eq!(data::work(&c, id.as_str().unwrap())?.0, old);
+        }
+        catalog::identify(&root, &mut c, &request, None)?;
         let (path, _, side) = data::work(&c, id.as_str().unwrap())?;
         assert!(path.ends_with(&format!("{title}.{ext}")));
         assert!(src.exists() && Path::new(&path).exists() && !Path::new(&old).exists());
