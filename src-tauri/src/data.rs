@@ -77,7 +77,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
         );
     }
     let snapshot = json!({
-    "instant":instant::queue(c),
+    "instant":review::queue(c),
     "sources":rows(c,"SELECT * FROM works WHERE kind='Estudo'",[])?,
     "trash":rows(c,"SELECT id,title,kind FROM works WHERE NOT (path='' AND id IN ('demo','yuugure','ame','neko','matsuri')) AND EXISTS(SELECT 1 FROM settings WHERE key='trash:'||works.id) ORDER BY title",[])?,
     "works":rows(c,"SELECT w.*,EXISTS(SELECT 1 FROM narration WHERE work=w.id) narrated,added.stamp added,COALESCE(a.metadata,i.result) metadata,i.local identity,i.state identification,i.suggestions,i.cover autoCover,g.book linkedBook,g.listening linkedAudio,json_array_length(g.chapters) chapterCount,g.warning chapterWarning,b.units,b.total,b.unit,b.rating,b.notes,s.name series,e.name edition,p.number part,(SELECT group_concat(name, char(10)) FROM shelves WHERE work=w.id) shelves FROM works w LEFT JOIN (SELECT object,min(stamp) stamp FROM changes WHERE kind='work' GROUP BY object) added ON added.object=w.id LEFT JOIN parts p ON p.work=w.id LEFT JOIN editions e ON p.edition=e.id LEFT JOIN series s ON e.series=s.id LEFT JOIN chapter_sets g ON g.book=w.id OR g.listening=w.id LEFT JOIN catalog a ON a.work=w.id LEFT JOIN identifications i ON i.work=COALESCE(g.book,w.id) LEFT JOIN tracking b ON b.work=w.id WHERE w.kind<>'Estudo' AND NOT (w.path='' AND w.id IN ('demo','yuugure','ame','neko','matsuri')) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) ORDER BY changed DESC",[])?,
@@ -502,6 +502,34 @@ pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
              ON CONFLICT(card) DO UPDATE SET related=coalesce(?2,related),memo=coalesce(?3,memo)",
             params![key, related, memo],
         )?;
+    }
+    if let Some(source) = p["source"].as_str() {
+        tx.execute("UPDATE cards SET source=? WHERE id=?",params![source.trim(),key])?;
+    }
+    if let Some(edits) = p["exampleEdits"].as_array() {
+        for e in edits {
+            let id = required(e,"id")?;
+            let (old,target,offset):(String,String,i64) = tx.query_row(
+                "SELECT sentence,target,offset16 FROM examples WHERE id=? AND card=?",
+                params![id,key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+            let sentence = text(e,"sentence");
+            let word = text(e,"target");
+            let start = e["offset16"].as_i64().unwrap_or(-1);
+            if old != sentence || word != target || start != offset {
+                let utf16:Vec<_> = sentence.encode_utf16().collect();
+                let selected:Vec<_> = word.encode_utf16().collect();
+                ensure!(start>=0 && !word.trim().is_empty() &&
+                    utf16.get(start as usize..).is_some_and(|v|v.starts_with(&selected)),
+                    "O destaque precisa aparecer na frase.");
+                tx.execute("UPDATE examples SET sentence=?,target=?,offset16=? WHERE id=?",
+                    params![sentence,word,start,id])?;
+                tx.execute("UPDATE example_source SET lock_text=1 WHERE example=?", [id])?;
+            }
+            tx.execute("INSERT INTO anki_context(example,translation,prompt,focus) VALUES(?,?,?,?)
+                ON CONFLICT(example) DO UPDATE SET translation=excluded.translation,
+                prompt=excluded.prompt,focus=excluded.focus",
+                params![id,text(e,"translation"),text(e,"prompt"),text(e,"focus")])?;
+        }
     }
     event(&tx, "card", key, p)?;
     tx.commit()?;

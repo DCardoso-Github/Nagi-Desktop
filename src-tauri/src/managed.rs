@@ -43,51 +43,117 @@ fn publish(src: &Path, dst: &Path, expected: &str) -> Result<()> {
     let _ = fs::remove_file(&tmp);
     result
 }
-pub fn copy(c: &Connection, path: &Path, hash: Option<&str>) -> Result<PathBuf> {
-    copy_as(c, path, hash, None)
+// Group episodes/volumes by their title, keeping the counters in the filename.
+fn series_name(title: &str) -> &str {
+    static PART: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?ix)(?:[\s._\-–—]*(?:第\s*\d+\s*[期巻話章]|s\d{1,3}e\d{1,4}|(?:ep(?:isode|isódio)?|vol(?:ume)?|cap(?:ítulo)?|parte|chapter)\.?\s*\d+|[-–—]\s*\d{1,4}))+\s*$").unwrap()
+    });
+    let base = PART.find(title).map(|m| title[..m.start()].trim()).unwrap_or(title);
+    if base.is_empty() { title } else { base }
 }
-fn copy_as(
-    c: &Connection,
-    path: &Path,
-    hash: Option<&str>,
-    title: Option<&str>,
-) -> Result<PathBuf> {
-    let library = root(c)?;
-    if path.starts_with(&library) || path.starts_with(library.parent().unwrap().join("prepared")) {
-        return Ok(path.to_path_buf());
+
+fn ordinary(path: &Path) -> Result<()> {
+    let m = path.symlink_metadata()?;
+    ensure!(!m.file_type().is_symlink(), "Link não permitido na biblioteca.");
+    #[cfg(windows)] {
+        use std::os::windows::fs::MetadataExt;
+        ensure!(m.file_attributes() & 0x400 == 0, "A pasta da biblioteca contém um redirecionamento.");
     }
-    let digest = match hash {
-        Some(s) => s.to_owned(),
-        None => fingerprint(path)?,
-    };
-    // Preserve companion subtitles and Mokuro files beside the archived media.
-    let side = if study::AUDIO.contains(&ext(path).as_str()) {
-        companion(path, "Escuta")
-    } else if kind(path) == Some("Mangá") {
-        companion(path, "Mangá")
-    } else {
-        None
-    };
-    let companion = side.map(|s| fingerprint(&s).map(|h| (s, h))).transpose()?;
-    let mut identity = Sha256::new();
-    identity.update(&digest);
-    if let Some((_, h)) = &companion {
-        identity.update(h);
+    Ok(())
+}
+fn mkdir(path: &Path) -> Result<()> {
+    if !path.try_exists()? { fs::create_dir(path)?; }
+    ordinary(path)?;
+    ensure!(path.is_dir(), "O destino precisa ser uma pasta.");
+    Ok(())
+}
+
+pub(crate) fn folder(library: &Path, k: &str, title: &str) -> Result<PathBuf> {
+    let category = library.join(match k {
+        "Vídeo" => "Animes e vídeos",
+        "Mangá" => "Mangás",
+        "Novel" => "Novels",
+        "Escuta" => "Audiobooks",
+        _ => "Outros",
+    });
+    mkdir(library)?;
+    mkdir(&category)?;
+    let safe = named(&category, Path::new("obra.tmp"), series_name(title))?;
+    let group = stem(&safe);
+    let limit = 200usize.saturating_sub(category.as_os_str().to_string_lossy().encode_utf16().count()).min(76);
+    ensure!(limit >= 8, "Escolha um caminho mais curto para a biblioteca.");
+    let mut size = 0;
+    let name: String = group.chars().take_while(|ch| {
+        size += ch.len_utf16();
+        size <= limit
+    }).collect();
+    let dir = category.join(name.trim_end_matches([' ', '.']));
+    mkdir(&dir)?;
+    Ok(dir)
+}
+
+// Never replace a different file, even when two editions have the same title.
+pub(crate) fn available(dir: &Path, source: &Path, title: &str, hash: &str) -> Result<PathBuf> {
+    for n in 1..=10000 {
+        let candidate = if n == 1 { title.to_owned() } else { format!("{title} ({n})") };
+        let dest = named(dir, source, &candidate)?;
+        if !dest.try_exists()? { return Ok(dest); }
+        ordinary(&dest)?;
+        if dest == source || (dest.is_file() && fingerprint(&dest)? == hash) { return Ok(dest); }
     }
-    let dir = library.join(format!("{:x}", identity.finalize())[..24].to_string());
-    let dest = match title {
-        Some(t) => named(&dir, path, t)?,
-        None => dir.join(path.file_name().context("Nome inválido")?),
-    };
-    if let Some((s, h)) = companion {
-        publish(&s, &companion_name(path, &dest, &s)?, &h)?
+    bail!("Muitos arquivos com o mesmo nome.")
+}
+
+fn store(c: &Connection, src: &Path, dest: &Path, hash: &str) -> Result<()> {
+    if src == dest || src.to_string_lossy().eq_ignore_ascii_case(&dest.to_string_lossy()) {
+        return Ok(());
     }
-    publish(path, &dest, &digest)?;
+    // Link only copies we already own. A change to an external source must not change the library.
+    if local(c, src)? && !dest.exists() && fs::hard_link(src, dest).is_ok() { return Ok(()); }
+    publish(src, dest, hash)
+}
+
+fn place(c: &Connection, src: &Path, dir: &Path, title: &str, hash: Option<&str>,
+         side_kind: Option<&str>) -> Result<PathBuf> {
+    let h = if let Some(digest) = hash { digest.to_owned() } else { fingerprint(src)? };
+    let mut dest = available(dir, src, title, &h)?;
+    if let Some(side) = side_kind.and_then(|k| companion(src,k)) {
+        let digest = fingerprint(&side)?;
+        // Disambiguate the media and its sidecar as a pair.
+        let mut paired = false;
+        for n in 1..=10000 {
+            if n > 1 {
+                dest = available(dir, src, &format!("{title} ({n})"), &h)?;
+            }
+            let sub = companion_name(src, &dest, &side)?;
+            if sub.try_exists()? {
+                ordinary(&sub)?;
+                if fingerprint(&sub)? != digest { continue; }
+            }
+            store(c, &side, &sub, &digest)?;
+            paired = true;
+            break;
+        }
+        ensure!(paired, "Não foi possível acomodar o arquivo complementar.");
+    }
+    store(c,src,&dest,&h)?;
     Ok(dest)
 }
+
+pub(super) fn chapter(c: &Connection, src: &Path, title: &str, index: usize) -> Result<PathBuf> {
+    let dir = folder(&root(c)?, "Escuta", title)?;
+    place(c, src, &dir, &format!("{:02} - {}", index + 1, stem(src)), None, Some("Escuta"))
+}
 pub(super) fn adopt(c: &Connection, key: &str, path: &Path, hash: &str) -> Result<()> {
-    let title: String = c.query_row("SELECT title FROM works WHERE id=?", [key], |r| r.get(0))?;
-    let stored = copy_as(c, path, Some(hash), Some(&title))?;
+    let library = root(c)?;
+    if path.starts_with(&library) || path.starts_with(library.parent().unwrap().join("prepared")) {
+        return Ok(());
+    }
+    let (title,k): (String,String) = c.query_row("SELECT title,kind FROM works WHERE id=?", [key],
+        |r| Ok((r.get(0)?,r.get(1)?)))?;
+    let dir = folder(&library, &k, &title)?;
+    let side = matches!(k.as_str(),"Mangá"|"Escuta").then_some(k.as_str());
+    let stored = place(c, path, &dir, &title, Some(hash), side)?;
     if stored != path {
         c.execute("INSERT INTO media_origins(work,source,source_signature) VALUES(?,?,?) ON CONFLICT(work) DO UPDATE SET source=excluded.source,source_signature=excluded.source_signature",params![key,path.to_string_lossy(),signature(path)?])?;
         c.execute(
@@ -106,9 +172,14 @@ pub(super) fn side(c: &Connection, key: &str, k: &str, path: &str, pinned: bool)
     let dest = if path.is_empty() {
         String::new()
     } else {
-        copy(c, Path::new(path), None)?
-            .to_string_lossy()
-            .into_owned()
+        let source = Path::new(path);
+        let (raw, _, _) = data::work(c,key)?;
+        let main = Path::new(&raw);
+        let title = stem(main);
+        let dir = folder(&root(c)?, k, &title)?;
+        let name = side_name(source, &title);
+        let pair = study::AUDIO.contains(&ext(source).as_str()).then_some("Escuta");
+        place(c,source,&dir,&name,None,pair)?.to_string_lossy().into_owned()
     };
     let marker = if pinned {
         attachment_signature(k, &dest)
@@ -199,74 +270,171 @@ fn companion_name(src: &Path, dst: &Path, side: &Path) -> Result<PathBuf> {
     Ok(dst.with_file_name(format!("{}{suffix}", stem(dst))))
 }
 
-// Identification may finish after the import. Keep the previous files available until
-// the new paths and references have committed. Originals are never renamed.
-pub fn finish_title(tx: rusqlite::Transaction<'_>, work: &str, title: &str) -> Result<()> {
-    if title.trim().is_empty() {
-        tx.commit()?;
-        return Ok(());
+fn side_name(source: &Path, title: &str) -> String {
+    let base = stem(source);
+    if matches!(ext(source).as_str(), "srt"|"ass"|"vtt") {
+        if let Some((_,lang)) = base.rsplit_once('.') {
+            if jp(lang) { return format!("{title}.{lang}"); }
+        }
     }
-    let (raw, k, _) = data::work(&tx, work)?;
+    title.to_string()
+}
+
+fn owned(library: &Path, file: &Path) -> Result<bool> {
+    let Ok(relative) = file.strip_prefix(library) else {return Ok(false)};
+    let mut dir = library.to_path_buf();
+    ordinary(library)?;
+    for part in relative.components() {
+        let std::path::Component::Normal(name) = part else {bail!("Caminho inválido na biblioteca.")};
+        dir.push(name);
+        ordinary(&dir)?;
+    }
+    Ok(file.is_file())
+}
+
+fn moved(c: &Connection, key: &str, from: &Path, to: &Path, old: &mut BTreeSet<PathBuf>) -> Result<()> {
+    if from.to_string_lossy().eq_ignore_ascii_case(&to.to_string_lossy()) { return Ok(()); }
+    c.execute("UPDATE example_source SET file=?1 WHERE file=?2 AND example IN
+               (SELECT id FROM examples WHERE work=?3)",
+        params![to.to_string_lossy(),from.to_string_lossy(),key])?;
+    old.insert(from.to_owned());
+    Ok(())
+}
+
+fn organize_one(c:&Connection, key:&str, title:&str, old:&mut BTreeSet<PathBuf>) -> Result<bool> {
+    let (raw,k,subtitle) = data::work(c,key)?;
     let src = Path::new(&raw);
-    if !local(&tx, src)?
-        || !tx
-            .prepare("SELECT 1 FROM media_origins WHERE work=?")?
-            .exists([work])?
-    {
-        tx.commit()?;
-        return Ok(());
-    }
-    let folder = src.parent().context("Pasta ausente")?;
-    ensure!(
-        folder.parent() == Some(root(&tx)?.as_path())
-            && !folder.symlink_metadata()?.file_type().is_symlink(),
-        "Pasta da biblioteca inválida"
-    );
-    let dst = named(folder, src, title)?;
-    let mut old = Vec::new();
-    if src != dst {
-        let mut pairs = vec![(src.to_path_buf(), dst.clone())];
-        if matches!(k.as_str(), "Mangá" | "Escuta") {
-            if let Some(side) = companion(src, &k) {
-                pairs.push((side.clone(), companion_name(src, &dst, &side)?))
+    let library = root(c)?;
+    if !src.is_file() || !owned(&library,src)? { return Ok(false); }
+    let dir = folder(&library,&k,title)?;
+    let pair = matches!(k.as_str(),"Mangá"|"Escuta").then_some(k.as_str());
+    let companion_file = pair.and_then(|kind| companion(src,kind));
+    let dst = if named(&dir,src,title)? == src {
+        src.to_owned()
+    } else {
+        place(c,src,&dir,title,None,pair)?
+    };
+    let changed = src != dst;
+    if changed {
+        moved(c,key,src,&dst,old)?;
+        if let Some(side) = companion_file {
+            if owned(&library,&side)? {
+                moved(c,key,&side,&companion_name(src,&dst,&side)?,old)?;
             }
         }
-        let shared = tx
-            .prepare(
-                "SELECT 1 FROM works WHERE id<>?1 AND (path=?2 OR subtitle=?2)
-            UNION ALL SELECT 1 FROM narration WHERE path=?2
-            UNION ALL SELECT 1 FROM chapter_archive WHERE instr(items,json_quote(?2))>0
-            UNION ALL SELECT 1 FROM chapter_sets WHERE instr(chapters,json_quote(?2))>0",
-            )?
-            .exists(params![work, raw])?;
-        for (from, to) in pairs {
-            if from
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&to.to_string_lossy())
-            {
-                continue;
+        c.execute("UPDATE files SET signature=? WHERE work=?",params![signature(&dst)?,key])?;
+    }
+    let narration: Option<String> = c.query_row("SELECT path FROM narration WHERE work=?",
+        [key],|r| r.get(0)).optional()?;
+    let side = narration.as_deref().unwrap_or(&subtitle);
+    let attached = Path::new(side);
+    let mut relocated = false;
+    if !side.is_empty() && attached.is_file() && owned(&library,attached)? {
+        let new_name = side_name(attached,&stem(&dst));
+        let pair = study::AUDIO.contains(&ext(attached).as_str()).then_some("Escuta");
+        let next = if named(&dir,attached,&new_name)? == attached {
+            attached.to_owned()
+        } else {
+            place(c,attached,&dir,&new_name,None,pair)?
+        };
+        if next != attached {
+            relocated = true;
+            moved(c,key,attached,&next,old)?;
+            if let Some(sub) = pair.and_then(|kind| companion(attached,kind)) {
+                if owned(&library,&sub)? {
+                    moved(c,key,&sub,&companion_name(attached,&next,&sub)?,old)?;
+                }
             }
-            ensure!(from.symlink_metadata()?.is_file(), "Arquivo inválido");
-            if fs::hard_link(&from, &to).is_err() {
-                publish(&from, &to, &fingerprint(&from)?)?;
-            }
-            if !shared {
-                old.push(from)
+            let next = next.to_string_lossy();
+            c.execute(if narration.is_some() { "UPDATE narration SET path=? WHERE work=?" }
+                else { "UPDATE works SET subtitle=? WHERE id=?" },params![next,key])?;
+            let mark = attachment_signature(&k,&next);
+            c.execute("UPDATE files SET side=? WHERE work=?",params![mark,key])?;
+            c.execute("UPDATE media_origins SET attachment=? WHERE work=? AND
+                EXISTS(SELECT 1 FROM files WHERE work=? AND pinned=1)",params![mark,key,key])?;
+        }
+    }
+    c.execute("UPDATE works SET title=?,path=? WHERE id=?",params![title,dst.to_string_lossy(),key])?;
+    Ok(changed || relocated)
+}
+
+// Only after commit, and only for obsolete managed paths. Keep anything shared.
+fn cleanup(c: &Connection, old: BTreeSet<PathBuf>) {
+    let Ok(library) = root(c) else { return };
+    for path in old {
+        if !owned(&library,&path).unwrap_or(false) { continue; }
+        let used = c.query_row("SELECT EXISTS(
+            SELECT 1 FROM works WHERE path=?1 OR subtitle=?1 OR cover=?1
+            UNION ALL SELECT 1 FROM narration WHERE path=?1
+            UNION ALL SELECT 1 FROM media_origins WHERE source=?1
+            UNION ALL SELECT 1 FROM example_source WHERE file=?1
+            UNION ALL SELECT 1 FROM chapter_archive WHERE instr(items,json_quote(?1))>0
+            UNION ALL SELECT 1 FROM chapter_sets WHERE instr(chapters,json_quote(?1))>0
+            UNION ALL SELECT 1 FROM anki_media WHERE path=?1
+            UNION ALL SELECT 1 FROM works WHERE instr(?1,substr(path,1,length(path)-length(?2)))=1
+                AND path<>'' AND kind IN ('Mangá','Escuta') AND ?3=1)",
+            params![path.to_string_lossy(),ext(&path),matches!(ext(&path).as_str(),"mokuro"|"srt"|"ass"|"vtt")],
+            |r| r.get::<_,bool>(0)).unwrap_or(true);
+        if !used && fs::remove_file(&path).is_ok() {
+            if let Some(parent) = path.parent().filter(|p| *p != library) {
+                let _ = fs::remove_dir(parent); // empty folders only
             }
         }
-        tx.execute("UPDATE example_source SET file=?1 WHERE file=?2 AND example IN (SELECT id FROM examples WHERE card IS NOT NULL AND work=?3)",params![dst.to_string_lossy(),raw,work])?;
-        tx.execute(
-            "UPDATE files SET signature=? WHERE work=?",
-            params![signature(&dst)?, work],
-        )?;
     }
-    tx.execute(
-        "UPDATE works SET title=?, path=? WHERE id=?",
-        params![title, dst.to_string_lossy(), work],
-    )?;
+}
+
+pub fn finish_title(tx: rusqlite::Transaction<'_>, work: &str, title: &str) -> Result<()> {
+    let mut old = BTreeSet::new();
+    if !title.trim().is_empty() && tx.prepare("SELECT 1 FROM media_origins WHERE work=?")?.exists([work])? {
+        organize_one(&tx,work,title,&mut old)?;
+    }
+    let db = tx.path().map(PathBuf::from);
     tx.commit()?;
-    for file in old {
-        let _ = fs::remove_file(file);
+    if !old.is_empty() {
+        if let Some(conn) = db.and_then(|p|Connection::open_with_flags(p,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()) {
+            cleanup(&conn,old);
+        }
     }
     Ok(())
+}
+
+pub fn organize(c:&mut Connection) -> Result<usize> {
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let list = rows(&tx,"SELECT id,title FROM works WHERE path<>'' AND title<>''",[])?;
+    let mut old = BTreeSet::new();
+    let mut count = 0;
+    for item in list.as_array().into_iter().flatten() {
+        if organize_one(&tx,required(item,"id")?,required(item,"title")?,&mut old)? {count+=1;}
+    }
+    let library = root(&tx)?;
+    for (table,col) in [("chapter_sets","chapters"),("chapter_archive","items")] {
+        let all = rows(&tx,&format!("SELECT book,title,{col} items FROM {table} JOIN works ON id=book"),[])?;
+        for item in all.as_array().into_iter().flatten() {
+            let mut chapters:Vec<Value> = serde_json::from_str(required(item,"items")?)?;
+            let mut changed = false;
+            for (i,ch) in chapters.iter_mut().enumerate() {
+                let src = PathBuf::from(text(ch,"local"));
+                if !src.is_file() || !owned(&library,&src)? { continue; }
+                let original = Path::new(text(ch,"path"));
+                let title = required(item,"title")?;
+                let dir = folder(&library,"Escuta",title)?;
+                let label = format!("{:02} - {}",i+1,stem(original));
+                if named(&dir,&src,&label)? == src { continue; }
+                let dest = place(&tx,&src,&dir,&label,None,Some("Escuta"))?;
+                if dest != src {
+                    moved(&tx,required(item,"book")?,&src,&dest,&mut old)?;
+                    ch["local"] = json!(dest);
+                    changed = true;
+                }
+            }
+            if changed {
+                count+=1;
+                tx.execute(&format!("UPDATE {table} SET {col}=? WHERE book=?"),
+                    params![serde_json::to_string(&chapters)?,required(item,"book")?])?;
+            }
+        }
+    }
+    tx.commit()?;
+    cleanup(c,old);
+    Ok(count)
 }

@@ -6,6 +6,7 @@ pub use articles::index as index_articles;
 mod catalog;
 mod components;
 mod updates;
+mod storage;
 mod data;
 mod desktop;
 mod dict;
@@ -254,7 +255,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "bookmark" => online::bookmark(&mut c, p)?,
         "deck" => learning::deck(&mut c, p)?,
         "snapshot" => data::snapshot(&c, &dict::db(root)?)?,
-        "instant" => instant::queue(&c),
+        "instant" => review::queue(&c),
         "addWork" => data::add_work(&mut c, p)?,
         "session" => data::session(&mut c, p)?,
         "capture" => data::capture(root, &mut c, p)?,
@@ -347,12 +348,20 @@ async fn request(
     payload: Value,
 ) -> Result<Value, String> {
     let label = window.label().to_string();
+    if let Some(reason) = &app.state::<storage::Profile>().failure { return Err(reason.clone()); }
+    if action == "storage" {
+        if label != "main" { return Err("Use a janela principal.".into()); }
+        return tauri::async_runtime::spawn_blocking(move || {
+            storage::run(&app,&payload).map_err(|e|format!("{e:#}"))
+        }).await.map_err(|e|e.to_string())?;
+    }
     if action == "updateDesktop" {
         if label != "main" {
             return Err("Atualize pelo menu principal.".into());
         }
         let root = app.state::<PathBuf>().inner().clone();
         return tauri::async_runtime::spawn_blocking(move || {
+            let _access=storage::access(&app).map_err(|e|e.to_string())?;
             updates::run(&app, &root, &payload).map_err(|e| format!("{e:#}"))
         }).await.map_err(|e| e.to_string())?;
     }
@@ -388,6 +397,7 @@ async fn request(
     let root = app.state::<PathBuf>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Emitter;
+        let _access=storage::access(&app).map_err(|e|e.to_string())?;
         let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
         if matches!(action.as_str(),"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash") {
             let _ = app.emit("nagi-learning",json!({"window":label}));
@@ -422,7 +432,15 @@ pub fn run() {
             let root = std::env::var_os("NAGI_TEST_HOME")
                 .map(PathBuf::from)
                 .unwrap_or(root);
-            let root = if std::env::args_os().any(|arg| arg == "--demo") {
+            let demo = std::env::args_os().any(|arg| arg == "--demo");
+            let config = root.clone();
+            std::fs::create_dir_all(&config)?;
+            let chosen = if demo { Ok(root) } else { storage::resolve(&config) };
+            let failure = chosen.as_ref().err().map(|e|format!("{e:#}"));
+            let root = chosen.unwrap_or_else(|_|config.clone());
+            let blocked = failure.is_some();
+            app.manage(storage::Profile { config, failure });
+            let root = if blocked { root } else if demo {
                 let isolated = root.join("demo-06");
                 showcase::seed(&isolated)?;
                 pronunciation::first_run(&data::open(&isolated)?)?;

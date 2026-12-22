@@ -4,6 +4,20 @@ use fsrs::{FSRS, MemoryState};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 const DAY: f64 = 86_400_000.;
+fn options(conn: &Connection) -> Value {
+    let raw=conn.query_row("SELECT value FROM settings WHERE key='review.schedule'",[],
+        |r|r.get::<_,String>(0)).unwrap_or_default();
+    serde_json::from_str(&raw).unwrap_or(Value::Null)
+}
+pub fn queue(conn: &Connection) -> Value {
+    let mut scores = super::instant::queue(conn);
+    if scores.is_object() {
+        let config = options(conn);
+        scores["retention"] = json!(config["retention"].as_i64().unwrap_or(90).clamp(75,98) as f64/100.);
+        scores["cooldown"] = json!(config["cooldown"].as_i64().unwrap_or(30).clamp(1,1440));
+    }
+    scores
+}
 pub fn next(conn: &Connection, id: &str, now: i64) -> Result<Value> {
     let (last, s, d, f): (i64, Option<f32>, Option<f32>, Option<f32>) = conn.query_row(
         "SELECT last_review,stability,difficulty,fast FROM cards WHERE id=?",
@@ -24,16 +38,20 @@ pub fn next(conn: &Connection, id: &str, now: i64) -> Result<Value> {
     } else {
         0.
     };
-    let n = FSRS::default().next_states_with_elapsed_days(memory, 0.9, elapsed as f32)?;
+    let config = options(conn);
+    let retention = config["retention"].as_i64().unwrap_or(90).clamp(75,98) as f32 / 100.;
+    let maximum = config["maximum"].as_i64().unwrap_or(36500).clamp(1,36500);
+    let retry = config["retry"].as_i64().unwrap_or(1).clamp(1,1440);
+    let n = FSRS::default().next_states_with_elapsed_days(memory, retention, elapsed as f32)?;
     // Expose a binary choice, preserving FSRS's numerical rating codes.
     let results = [(1, n.again), (3, n.good)]
         .into_iter()
         .map(|(grade, n)| {
             let m = n.memory;
             let delay = if grade == 1 {
-                60_000
+                retry * 60_000
             } else {
-                n.interval.round().clamp(1., 36500.) as i64 * DAY as i64
+                n.interval.round().clamp(1., maximum as f32) as i64 * DAY as i64
             };
             json!({
                 "grade":grade,

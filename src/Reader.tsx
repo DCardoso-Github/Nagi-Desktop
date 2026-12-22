@@ -1,3 +1,4 @@
+import { clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
 import { finishCaptures } from './core'
 import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
 import { NovelReader, BookBar } from './NovelReader'
@@ -132,11 +133,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     [switching, switchTrack] = useState(false)
   const loop = useRef<Cue | null>(null)
   const resumeAt = useRef(w.position)
-  const padded = (c: Cue) => ({
-    ...c,
-    s: Math.max(0, c.s + delay - beforeMargin),
-    e: c.e + delay + afterMargin,
-  })
+  const padded = (c: Cue) => clipWindow(c, delay, beforeMargin, afterMargin)
   const [dialog, edit] = useState<{ cap: Capture; anchor?: HTMLElement; serial: number } | null>(null),
     [delay, setDelay] = useState(0),
     [audio, setAudio] = useState(0),
@@ -395,6 +392,18 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   const numPages = pdf?.numPages ?? pages.length
   const index = cues.findIndex((c) => t >= c.s + delay && t < c.e + delay)
   const cue = cues[index]
+  const [bounds, markLines] = useState<Bounds>()
+  useEffect(() => { markLines(undefined) }, [cues, panel, w.id])
+  const excerpt = useMemo(() => panel && !listening ? joinedCues(cues, bounds) : undefined,
+    [panel, listening, cues, bounds])
+  const clip = excerpt && padded(excerpt.cue)
+  function markCaption(row: number) {
+    pauseMedia(screen.current)
+    boundary.current = 0
+    loop.current = null
+    repeat(false)
+    markLines((range) => selectLine(range, row))
+  }
   const meter = useRef(new ReadingMeter())
   const trackPage = useRef(() => {})
   trackPage.current = () => {
@@ -663,7 +672,19 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         : ''
     const from = sel && node ? sentence.indexOf(sel, Number(node.dataset.character)) : -1
     const chosen = hit?.surface || (sel && from >= 0 ? sel : Array.from(sentence.slice(offset16))[0])
-    const at = hit?.at ?? (from >= 0 ? from : offset16)
+    let at = hit?.at ?? (from >= 0 ? from : offset16)
+    if (excerpt && c && !hit && sentence === c.body) {
+      const row = cues.indexOf(c)
+      if (row >= excerpt.first && row <= excerpt.last) {
+        at += excerpt.offsets[row - excerpt.first]
+        c = excerpt.cue
+        sentence = c.body
+      }
+      if (c === excerpt.cue && !validClip(padded(c))) {
+        api.msg('Ajuste o trecho para ficar entre 0 e 90 segundos, incluindo as margens.')
+        return
+      }
+    }
     if (sel && node) {
       anchor = node
       selection?.removeAllRanges()
@@ -693,7 +714,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         offset16: at,
         pos: timed ? (c ? padded(c).s : Math.max(0, t - 2)) : line,
         cue:
-          timed && c && c.body === sentence && delay === 0 && beforeMargin === 0 && afterMargin === 0
+          timed && c && c !== excerpt?.cue && c.body === sentence && delay === 0 && beforeMargin === 0 && afterMargin === 0
             ? {
                 ...c,
                 before: cues[cues.indexOf(c) - 1]?.body || '',
@@ -757,7 +778,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  function clickable(sentence: string, line = i, c = cue) {
+  function clickable(sentence: string, line = i, c = cue, pickWord = false) {
     let offset = 0
     return (
       <span
@@ -804,7 +825,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                 onClick={(e) => {
                   e.stopPropagation()
                   if (
-                    e.detail &&
+                    !pickWord && e.detail &&
                     !e.shiftKey &&
                     !window.getSelection()?.toString() &&
                     window.matchMedia('(hover: hover)').matches
@@ -895,7 +916,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     }
     if (
       !drill &&
-      pauseOnEnd &&
+      pauseOnEnd && !boundary.current &&
       !repeating &&
       cue &&
       el.currentTime >= cue.e + delay &&
@@ -1559,7 +1580,32 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                   <X />
                 </button>
               </div>
-              {cues.length > 0 && (
+              {excerpt && clip ? (
+                <section className="caption-selection" aria-label="Legendas para o cartão">
+                  <div className="line">
+                    <b>{excerpt.last - excerpt.first + 1} {excerpt.first === excerpt.last ? 'fala' : 'falas'}</b>
+                    <small>{time(clip.s)} – {time(clip.e)}</small>
+                    <button className="textbtn" onClick={() => markLines(undefined)}>Limpar</button>
+                  </div>
+                  <div className="caption-phrase" title="Clique em uma palavra para criar o cartão">
+                    {clickable(excerpt.cue.body, excerpt.first, excerpt.cue, true)}
+                  </div>
+                  {validClip(clip) ? (
+                    <>
+                      <small>Marque a última fala ou clique em uma palavra acima para criar o cartão.</small>
+                      <div className="line">
+                        <button className="secondary" onClick={() => {
+                          repeat(false)
+                          sample(clip.s, clip.e)
+                        }}><Volume2 /> Ouvir</button>
+                        <button className="primary" onClick={() =>
+                          capture(excerpt.cue.body, 0, excerpt.first, excerpt.cue)
+                        }>Criar cartão</button>
+                      </div>
+                    </>
+                  ) : <small role="alert">Ajuste o intervalo. O limite é 90 s, incluindo as margens.</small>}
+                </section>
+              ) : cues.length > 0 && (
                 <button
                   className="secondary"
                   onClick={() =>
@@ -1585,9 +1631,21 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                   {textButton}
                 </>
               )}
+              {!listening && !drill && !excerpt && cues.length > 1 && (
+                <small>Para juntar legendas, marque a primeira e a última fala.</small>
+              )}
               <div className="scroll">
                 {cues.map((a, n) => (
-                  <div className={'cue ' + (n === index ? 'current' : '')} id={'cue-' + n} key={n}>
+                  <div className={'cue ' + (n === index ? 'current' : '') +
+                    (excerpt && n >= excerpt.first && n <= excerpt.last ? ' marked-caption' : '')}
+                    id={'cue-' + n} key={n}>
+                    {!listening && !drill && cues.length > 1 && (
+                      <input className="mark-caption" type="checkbox"
+                        aria-label={'Marcar fala ' + (n + 1) + ' para o cartão'}
+                        title={excerpt ? 'Definir outro limite do trecho' : 'Começar seleção aqui'}
+                        checked={!!excerpt && n >= excerpt.first && n <= excerpt.last}
+                        onChange={() => markCaption(n)} />
+                    )}
                     <button className="seek" onClick={() => seek(a.s)}>
                       {time(a.s)}
                     </button>

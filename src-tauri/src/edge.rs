@@ -72,7 +72,8 @@ pub fn native_message() -> bool {
         let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Perfil indisponível")?)
             .join(HOST);
         let request = read_message(std::io::stdin().lock())?;
-        dispatch(&root, &request)
+        let _access = storage::shared(&root)?;
+        dispatch(&storage::resolve(&root)?, &request)
     })();
     let response = match result {
         Ok(data) => json!({"data":data}),

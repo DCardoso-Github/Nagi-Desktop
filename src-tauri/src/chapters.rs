@@ -254,11 +254,11 @@ fn plan_key(files: &[PathBuf], manual: bool) -> Result<String> {
     }
     Ok(format!("{h:x}", h = h.finalize()))
 }
-fn archive(c: &Connection, files: &[PathBuf], manual: bool) -> Result<Vec<Value>> {
+fn archive(c: &Connection, files: &[PathBuf], manual: bool, title: &str) -> Result<Vec<Value>> {
     let mut items = ordered(files, manual)?;
-    for entry in &mut items {
+    for (i, entry) in items.iter_mut().enumerate() {
         let src = Path::new(required(entry, "path")?);
-        let owned = managed::copy(c, src, None)?;
+        let owned = managed::chapter(c, src, title, i)?;
         entry["local"] = json!(owned);
     }
     Ok(items)
@@ -272,7 +272,8 @@ fn local(entry: &Value) -> Result<&str> {
 }
 fn set_plan(c: &Connection, key: &str, files: &[PathBuf], manual: bool, hash: &str) -> Result<()> {
     c.execute("INSERT INTO chapter_sets(book,inputs,manual,planned) VALUES(?,?,?,?) ON CONFLICT(book) DO UPDATE SET inputs=excluded.inputs,manual=excluded.manual,planned=excluded.planned,warning=''",params![key,serde_json::to_string(files)?,manual,hash])?;
-    let items = archive(c, files, manual)?;
+    let title: String = c.query_row("SELECT title FROM works WHERE id=?", [key], |r| r.get(0))?;
+    let items = archive(c, files, manual, &title)?;
     ensure!(
         plan_key(files, manual)? == hash,
         "Arquivos alterados durante a cópia"
@@ -655,7 +656,7 @@ pub fn standalone(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
             return Ok(json!(key));
         }
     }
-    let mut items = archive(c, &files, true)?;
+    let mut items = archive(c, &files, true, title)?;
     let tmp = folder.join(format!("{}.m4a", id()));
     let result = (|| -> Result<Value> {
         render(c, "", 0, &mut items, &tmp)?;
@@ -743,7 +744,8 @@ pub fn prepare(root: &Path, c: &mut Connection, key: &str, rev: i64) -> Result<(
             plan_key(&files, manual)? == digest,
             "Os capítulos mudaram durante a importação."
         );
-        archive(c, &files, manual)?
+        let title: String = c.query_row("SELECT title FROM works WHERE id=?", [key], |r| r.get(0))?;
+        archive(c, &files, manual, &title)?
     };
     let prior: Vec<Value> = serde_json::from_str(text(plan, "chapters"))?;
     // Adding subtitles should not re-encode a long audiobook or invalidate the speech cache.

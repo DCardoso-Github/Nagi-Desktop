@@ -245,7 +245,7 @@ fn extract(
     root: &Path,
     z: &mut ZipArchive<File>,
     entry: &str,
-    book: Option<&str>,
+    book: Option<(&str,&str)>,
     budget: &mut u64,
 ) -> Result<String> {
     let key = entry
@@ -282,10 +282,9 @@ fn extract(
         ensure!(size == f.size(), "Mídia incompleta");
         drop(output);
         let hash = format!("{:x}", h.finalize());
-        let path = if let Some(name) = book {
-            let dir = root.join("Biblioteca").join(&hash[..24]);
-            fs::create_dir_all(&dir)?;
-            library::managed::named(&dir, Path::new(key), name)?
+        let path = if let Some((name,kind)) = book {
+            let dir = library::managed::folder(&root.join("Biblioteca"), kind, name)?;
+            library::managed::available(&dir, Path::new(key), name, &hash)?
         } else {
             root.join("media").join(format!("{hash}.{ext}"))
         };
@@ -415,7 +414,7 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                 }
                 if !mapped.contains_key(&entry) {
                     let book = if t == "works" && key == "path" {
-                        Some(required(row, "title")?)
+                        Some((required(row, "title")?,required(row, "kind")?))
                     } else {
                         None
                     };

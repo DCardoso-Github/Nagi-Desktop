@@ -1,6 +1,6 @@
 import type { Card, Data } from './core'
 
-export type Instant = { scores: Record<string, number>; asOf: number }
+export type Instant = { scores: Record<string, number>; asOf: number; retention?: number; cooldown?: number }
 const retention = 0.9
 const cooldown = 30 * 60_000
 
@@ -14,7 +14,8 @@ export function eligible(card: Card, instant: Data['instant'], now: number) {
   if (card.suspended) return false
   const r = recall(card, instant)
   if (r === undefined) return card.due <= now
-  return r <= retention && now - card.last_review >= cooldown
+  return r <= (instant?.retention ?? retention) &&
+    now - card.last_review >= (instant?.cooldown ? instant.cooldown * 60_000 : cooldown)
 }
 
 export function reviewQueue(cards: Card[], instant: Data['instant'], now: number) {
@@ -33,7 +34,7 @@ export type SavedGrade = Data['reviews'][number] & { id: string; due: number; st
 // Apply only a confirmed transaction. The next Instant calculation runs outside review.
 export function recordAnswer(db: Data, answer: SavedGrade): Data {
   if (db.reviews.some((r) => r.id === answer.id)) return db
-  const instant = db.instant && { asOf: 0, scores: { ...db.instant.scores } }
+  const instant = db.instant && { ...db.instant, asOf: 0, scores: { ...db.instant.scores } }
   if (instant) delete instant.scores[answer.card]
   return {
     ...db,

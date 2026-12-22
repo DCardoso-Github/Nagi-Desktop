@@ -995,3 +995,59 @@ fn android_pairing_loopback() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn organized_media_keep_attachments_and_namesakes() -> Result<()> {
+    let dir=sandbox()?;
+    let mut db=data::open(&dir)?;
+    for n in 1..=2 {
+        let path=dir.join(format!("clip{n}.mkv"));
+        let subs=path.with_extension("ja.srt");
+        std::fs::write(&path,[n as u8])?;
+        std::fs::write(&subs,format!("legenda {n}"))?;
+        let item=data::add_work(&mut db,&json!({"path":path,"kind":"Vídeo","title":"海 第1話"}))?;
+        let key=item.as_str().unwrap();
+        let (local,_,sub)=data::work(&db,key)?;
+        let folder=dir.join("Biblioteca").join("Animes e vídeos").join("海");
+        assert!(Path::new(&local).starts_with(&folder));
+        assert!(Path::new(&sub).starts_with(&folder));
+        assert_eq!(std::fs::read_to_string(&sub)?,format!("legenda {n}"));
+        assert!(path.exists() && subs.exists());
+        assert_eq!(std::fs::read(&local)?,[n as u8]);
+    }
+    let legacy=dir.join("Biblioteca/0123456789abcdef01234567");
+    std::fs::create_dir(&legacy)?;
+    let book=legacy.join("vol.zip");
+    std::fs::write(&book,b"old manga")?;
+    db.execute("INSERT INTO works(id,title,kind,path,position,changed) VALUES('old','海 第1巻','Mangá',?,18,1)",[book.to_string_lossy()])?;
+    library::managed::organize(&mut db)?;
+    let owned=data::work(&db,"old")?.0;
+    assert_eq!(Path::new(&owned),dir.join("Biblioteca/Mangás/海/海 第1巻.zip"));
+    assert_eq!(std::fs::read(&owned)?,b"old manga");
+    assert_eq!(library::managed::organize(&mut db)?,0);
+    Ok(())
+}
+
+#[test]
+fn multiple_captions_edit_and_schedule_are_transactional() -> Result<()> {
+    let root=sandbox()?;
+    let mut db=data::open(&root)?;
+    let item=data::capture(&root,&mut db,&capture())?;
+    let card=required(&item,"card")?;
+    let mut p=json!({"card":card,"source":"辞書","exampleEdits":[{"id":item["example"],
+        "sentence":"海🌸海です","target":"海","offset16":3,"translation":"Mar"}]});
+    data::modify(&mut db,&p)?;
+    p["source"]=json!("Não gravar");
+    p["exampleEdits"][0]["offset16"]=json!(1);
+    assert!(data::modify(&mut db,&p).is_err());
+    let state=data::snapshot(&db,&dict::db(&root)?)?;
+    assert_eq!(state["cards"][0]["source"],"辞書");
+    assert_eq!(state["examples"][0]["offset16"],3);
+    assert_eq!(state["examples"][0]["translation"],"Mar");
+    db.execute("INSERT OR REPLACE INTO settings VALUES('review.schedule',?)",
+        [json!({"retention":93,"maximum":1,"retry":8}).to_string()])?;
+    let next=review::next(&db,card,stamp())?;
+    assert_eq!(next[0]["delay"],480_000);
+    assert_eq!(next[1]["delay"],86_400_000);
+    Ok(())
+}

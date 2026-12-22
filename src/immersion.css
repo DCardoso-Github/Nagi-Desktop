@@ -1047,3 +1047,22 @@ html.native-video,
   background: var(--active);
   color: var(--accent);
 }
+
+.video-room .transcript .scroll { min-height: 88px; flex: 1 1 auto; }
+.video-room .transcript .cue.marked-caption {
+  background: color-mix(in srgb, var(--accent) 19%, transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.video-room .transcript input.mark-caption {
+  flex: 0 0 17px; width: 17px; height: 17px; margin: 0;
+  align-self: center; cursor: pointer; accent-color: var(--accent);
+}
+.caption-selection {
+  display: grid; gap: 8px; padding: 10px; flex-shrink: 0;
+  border: 1px solid #ffffff24; border-radius: 12px; background: #ffffff08;
+}
+.caption-selection .line { justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.caption-selection button { min-height: 30px; padding: 6px 10px; }
+.caption-phrase { max-height: min(16vh, 130px); overflow-y: auto; overflow-wrap: anywhere; }
+.caption-phrase .jtext { cursor: pointer; user-select: text; font-size: 18px; line-height: 1.65; }
+.caption-phrase [data-character]:hover { background: #a992ff50; }
