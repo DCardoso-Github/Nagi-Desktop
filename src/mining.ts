@@ -159,13 +159,17 @@ export function destination(
 /** Combine one source for exactly one spelling and reading, in display order. */
 export function wholeArticle(items: Entry[]): Entry {
   const first = items[0]
-  const body = items
+  // Before 0.22.1 the prefix embedded in each standalone sense was
+  // written again on the combined card. Keep that key for existing cards.
+  const compose = (legacy: boolean) => items
     .map((e, i) => {
       const def =
-        e.heading && e.prefix && e.definition.startsWith(e.prefix + '\n')
+        (!legacy || e.heading) && e.prefix && e.definition.startsWith(e.prefix + '\n')
           ? e.definition.slice(e.prefix.length + 1)
           : e.definition
-      const prefix = items.length > 1 && !/^[①-⑳❶-❿㊀-㊉]/u.test(def) ? i + 1 + '. ' : ''
+      const numbered = /^[①-⑳❶-❿㊀-㊉]/u.test(def) ||
+        (!legacy && /^(?:\d{1,2}[.．)）]\s|[1-9]\ufe0f?\u20e3)/u.test(def))
+      const prefix = items.length > 1 && !numbered ? i + 1 + '. ' : ''
       return [
         e.heading,
         e.details?.tags.join(' '),
@@ -178,12 +182,38 @@ export function wholeArticle(items: Entry[]): Entry {
         .join('\n')
     })
     .join('\n\n')
+  const body = compose(false)
+  const old = compose(true)
   if (items.length === 1 && body === first.definition) return first
   return {
     ...first,
     ref: first.ref + '#all',
     definition: body,
-    previousDefinition: undefined,
+    previousDefinition: old !== body ? old : undefined,
     images: items.flatMap((x) => x.images || []),
   }
+}
+
+// Repair only the display of old combined entries. A numbered paragraph
+// qualifies only if its repeated lines match the header before sense one.
+export function visibleArticle(value: string): string {
+  if (!/\r?\n\r?\n\d+\. /u.test(value)) return value
+  let head = ''
+  let first = 0
+  return value.split(/\r?\n\r?\n/u).map((block) => {
+    const match = block.match(/^([\s\S]+?)\r?\n([①-⑳❶-❿㊀-㊉])/u)
+    if (!match) return block
+    const [, header, mark] = match
+    if ('①❶㊀'.includes(mark)) {
+      head = '\n' + header.replace(/\r\n/g, '\n')
+      first = mark.charCodeAt(0)
+      return block
+    }
+    const n = mark.charCodeAt(0) - first + 1
+    const label = n + '. '
+    if (n < 2 || !header.startsWith(label)) return block
+    const repeated = header.slice(label.length).replace(/\r\n/g, '\n')
+    if (!repeated || !head.endsWith('\n' + repeated)) return block
+    return block.slice(match[0].length - 1)
+  }).join('\n\n')
 }

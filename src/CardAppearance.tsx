@@ -1,5 +1,6 @@
 import { useState, useLayoutEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import { Check, SlidersHorizontal, RotateCcw, X } from 'lucide-react'
+import { visibleArticle } from './mining'
 import { families } from './Appearance'
 
 const palettes = [
@@ -308,6 +309,8 @@ function marker(line: string) {
   if (enclosed !== -1) return { n: String(enclosed + 1), len: 1 }
   const other = '❶❷❸❹❺❻❼❽❾❿'.indexOf(line[0])
   if (other !== -1) return { n: String(other + 1), len: 1 }
+  const kanji = '㊀㊁㊂㊃㊄㊅㊆㊇㊈㊉'.indexOf(line[0])
+  if (kanji !== -1) return { n: String(kanji + 1), len: 1 }
   const m = line.match(
     /^(?:([0-9０-９]{1,2})(?:\uFE0F?\u20E3|[.．)）](?![0-9０-９]))|[（(]([0-9０-９]{1,2})[)）]|🔟)/u,
   )
@@ -315,7 +318,7 @@ function marker(line: string) {
 }
 
 export function glossRows(value: string) {
-  return value
+  return visibleArticle(value)
     .split(/\r\n?|\n|(?<=[。！？）」])\s*(?=[①-⑳❶-❿])/u)
     .map((s) => s.trim())
     .filter(Boolean)

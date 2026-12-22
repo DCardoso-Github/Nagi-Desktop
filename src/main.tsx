@@ -1,3 +1,4 @@
+import { DesktopUpdate } from './DesktopUpdate'
 import { ComponentManager } from './ComponentManager'
 import { ImmersionHistory } from './ImmersionHistory'
 import { readerOptions, ReaderWindow } from './ReaderWindow'
@@ -221,15 +222,21 @@ function Add({
       }
       return
     }
-    identify(undefined)
-    setFile(f)
-    setTitle(base(f).replace(/\.[^.]+$/, ''))
-    setKind(
-      /\.epub$/i.test(f)
-        ? await manageLibrary<string>('epubKind', { path: f }).catch(() => mediaKind(f))
-        : mediaKind(f),
-    )
-    setSub('')
+    loading(true)
+    try {
+      const detected = /\.epub$/i.test(f)
+        ? await manageLibrary<string>('epubKind', { path: f })
+        : mediaKind(f)
+      identify(undefined)
+      setKind(detected)
+      setFile(f)
+      setTitle(base(f).replace(/\.[^.]+$/, ''))
+      setSub('')
+    } catch (e) {
+      error(notifyError(e))
+    } finally {
+      loading(false)
+    }
   }
   const parsed = (match && preview?.local) || identifyName({ path: file, kind, title })
   const custom = title.trim() !== base(file).replace(/\.[^.]+$/, '') ? title : ''
@@ -322,7 +329,7 @@ function Add({
                   ['Escuta', Headphones, voices],
                 ] as const
               ).map(([label, Icon, formats]) => (
-                <button key={label} onClick={() => pick([...formats])}>
+                <button key={label} disabled={busy} onClick={() => pick([...formats])}>
                   <Icon />
                   {label}
                 </button>
@@ -345,7 +352,7 @@ function Add({
             </div>
           )}
           {!manual && !chapters && (
-            <button className="drop" onClick={() => pick()}>
+            <button className="drop" disabled={busy} onClick={() => pick()}>
               <FolderOpen />
               <b>{file ? base(file) : 'Selecionar arquivo'}</b>
               <small>Para vários capítulos, use Escuta e selecione os arquivos juntos.</small>
@@ -373,7 +380,8 @@ function Add({
           )}
           {!manual && file && (
             <small>
-              O original será preservado.{' '}
+              <b>{kind === 'Mangá' ? 'Mangá · OCR na fila de processamento' : kind}</b>
+              <br />O original será preservado.{' '}
               {copyTitle ? (
                 <>
                   Na Biblioteca do Nagi, a cópia será{' '}
@@ -406,7 +414,7 @@ function Add({
             <>
               <label className="line">
                 <input type="checkbox" checked={match} onChange={(e) => setMatch(e.target.checked)} />
-                Identificar pelo título no AniList, Jiten ou NDL
+                Identificar pelo título no MyAnimeList e em outros catálogos
               </label>
               {match && (
                 <CatalogPreview key={file + '-' + kind} path={file} kind={kind} choose={identify} />
@@ -1566,7 +1574,7 @@ function Settings({ api, seed }: { api: Services; seed: string }) {
       )}
       {panel === 5 && (
         <section className="panel">
-          <h2>Nagi · 0.22.0</h2>
+          <DesktopUpdate />
           <p>Windows e Android · Transferências pela rede local ou por arquivo .nagi.</p>
           <h3>Componentes e atribuição</h3>
           <p>

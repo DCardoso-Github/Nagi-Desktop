@@ -5,6 +5,7 @@ pub use anki::import_deck;
 pub use articles::index as index_articles;
 mod catalog;
 mod components;
+mod updates;
 mod data;
 mod desktop;
 mod dict;
@@ -346,6 +347,15 @@ async fn request(
     payload: Value,
 ) -> Result<Value, String> {
     let label = window.label().to_string();
+    if action == "updateDesktop" {
+        if label != "main" {
+            return Err("Atualize pelo menu principal.".into());
+        }
+        let root = app.state::<PathBuf>().inner().clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            updates::run(&app, &root, &payload).map_err(|e| format!("{e:#}"))
+        }).await.map_err(|e| e.to_string())?;
+    }
     if action == "readerWindow" || action == "audioFocus" {
         return tauri::async_runtime::spawn_blocking(move || {
             if action == "readerWindow" {

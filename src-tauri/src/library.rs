@@ -25,23 +25,10 @@ fn stem(p: &Path) -> String {
         .into_owned()
 }
 // A fixed-layout comic is an EPUB too. Check the small OPF, not the entire set of pages.
-fn comic_epub(path: &Path) -> bool {
-    fn inspect_manifest(path: &Path) -> Result<bool> {
-        let mut z = zip::ZipArchive::new(fs::File::open(path)?)?;
-        let Some(opf) = z
-            .file_names()
-            .find(|x| x.to_ascii_lowercase().ends_with(".opf"))
-            .map(str::to_owned)
-        else {
-            return Ok(false);
-        };
-        let mut xml = String::new();
-        z.by_name(&opf)?.take(4_000_000).read_to_string(&mut xml)?;
-        let xml = xml.to_ascii_lowercase();
-        Ok(xml.contains("pre-paginated") && xml.matches("image/").count() >= 2)
-    }
-    ext(path) == "epub" && inspect_manifest(path).unwrap_or(false)
-}
+#[path = "comic_format.rs"]
+mod comic_format;
+use comic_format::comic_epub;
+
 fn kind(p: &Path) -> Option<&'static str> {
     Some(match ext(p).as_str() {
         "mkv" | "mp4" | "webm" => "Vídeo",
@@ -310,7 +297,7 @@ fn insert(c: &Connection, p: &Value, hash: &str, sig: &str) -> Result<String> {
     let key = id();
     let path = required(p, "path")?;
     let k = required(p, "kind")?;
-    let k = if k == "Novel" && comic_epub(Path::new(path)) {
+    let k = if k == "Novel" && (kind(Path::new(path)) == Some("Mangá") || comic_epub(Path::new(path))) {
         "Mangá"
     } else {
         k
@@ -801,6 +788,7 @@ pub fn action(
                 "UPDATE jobs SET state='queued',revision=revision+1 WHERE state='running'",
                 [],
             )?;
+            return Ok(json!(comic_format::repair(c)?));
         }
         "retry" => refresh(c, work)?,
         "priority" => {

@@ -91,6 +91,18 @@ describe('identificação de obras', () => {
       'Vídeo',
     ])
   })
+  it('separa a novel, o piloto e a série do mesmo título no MyAnimeList', () => {
+    const local = identifyName({ kind: 'Mangá', path: '青空！ 第2巻.epub', title: '' })
+    const manga = { provider: 'MyAnimeList', title: '青空!', kind: 'Mangá', key: 'mal:manga:12', format: 'Manga' }
+    const pilot = { ...manga, key: 'mal:manga:13', format: 'One-shot' }
+    const novel = { ...manga, key: 'mal:manga:14', kind: 'Novel', format: 'Light Novel' }
+    const all = [novel, pilot, manga]
+    expect(matchTitle(local, all)).toEqual({ selected: manga, choices: [manga, pilot] })
+    expect(matchTitle({ ...local, kind: 'Novel' }, all).selected).toBe(novel)
+    expect(matchTitle(local, [pilot, novel]).selected).toBeUndefined()
+    expect(matchTitle(local, [manga, { ...manga, key: 'other' }]).selected).toBeUndefined()
+    expect(matchTitle(local, [{ ...manga, title: 'Sky', synonyms: ['青空'] }]).selected).toBeDefined()
+  })
   it('exige confirmação de edição no acervo da NDL', () => {
     const book = { title: '海辺の朝', kind: 'Novel', origin: 'Arquivo' }
     const other = {

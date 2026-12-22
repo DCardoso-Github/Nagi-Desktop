@@ -464,8 +464,12 @@ export function useProcessing(api: Services, focus: boolean) {
         if (!stopped) scanTimer = window.setTimeout(scan, 6000)
       }
     }
-    library('reset')
-      .then(() => {
+    library<number>('reset')
+      .then((fixed) => {
+        if (fixed && !stopped) {
+          changed()
+          current.current.api.msg(fixed + ' volume(s) de mangá recuperado(s) na fila de OCR.')
+        }
         void scan()
         void run()
       })

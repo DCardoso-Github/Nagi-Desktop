@@ -17,6 +17,7 @@ export type Candidate = {
   kind: string
   alt?: string
   english?: string
+  synonyms?: string[]
   cover?: string
   year?: string | number
   format?: string
@@ -158,12 +159,18 @@ export function matchTitle(local: Identity, candidates: Candidate[]) {
     Escuta: ['Novel'],
   }
   const options = candidates.filter((x) => allowed[local.kind]?.includes(x.kind))
-  const exact = options.filter(
+  const matches = options.filter(
     (x) =>
-      [x.title, x.alt, x.english].some((s) => s && canon(s) === title) &&
+      [x.title, x.alt, x.english, ...(x.synonyms || [])].some((s) => s && canon(s) === title) &&
       (!local.year || !x.year || String(x.year) === local.year) &&
       !(local.episode && x.total && local.episode > x.total),
   )
+  // A serial and its pilot one-shot often share the exact Japanese title.
+  // A numbered volume belongs to the serial. Keep homonyms for manual review.
+  const exact = local.kind === 'Mangá' && local.volume != null &&
+    matches.some((x) => /^one[ _-]?shot$/i.test(x.format || ''))
+    ? matches.filter((x) => !/^one[ _-]?shot$/i.test(x.format || ''))
+    : matches
   // NDL can return periodicals, recordings or photographs with the very same title.
   const candidate = exact.length === 1 ? exact[0] : undefined
   const supportsEdition =
@@ -176,7 +183,9 @@ export function matchTitle(local: Identity, candidates: Candidate[]) {
     !!(local.year && String(candidate.year) === local.year)
   const selected =
     title.length >= 2 && supportsEdition && (local.season || 1) <= 1 ? candidate : undefined
-  return { selected, choices: options.slice(0, 6) }
+  const ranked = [...exact, ...matches, ...options]
+  const choices = [...new Set(ranked)].slice(0, 6)
+  return { selected, choices }
 }
 export const localInfo = (w: Work): Identity | undefined =>
   w.identity ? JSON.parse(w.identity) : undefined

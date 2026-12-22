@@ -57,6 +57,46 @@ fn distinguish_comic_epub_from_an_illustrated_novel() -> Result<()> {
 }
 
 #[test]
+fn image_spine_and_old_omf_imports_reach_ocr_without_changing_work_ids() -> Result<()> {
+    use std::io::Write;
+    let root = sandbox()?;
+    let mut db = data::open(&root)?;
+    for (index, suffix) in ["epub", "zip"].iter().enumerate() {
+        let path = root.join(format!("青空 第{}巻.{suffix}", index + 1));
+        let mut archive = zip::ZipWriter::new(std::fs::File::create_new(&path)?);
+        let opts = zip::write::SimpleFileOptions::default();
+        archive.start_file("OPS/advanced.opf", opts)?;
+        archive.write_all(b"<package/>")?;
+        archive.start_file("OPS/standard.opf", opts)?;
+        let omf = if index == 1 { r#"<meta property="omf:version">1.0</meta>"# } else { "" };
+        write!(archive, r#"<package><metadata>{omf}</metadata><manifest>
+            <item id="i1" media-type="image/jpeg" href="1.jpg"/>
+            <item id="i2" media-type="image/jpeg" href="2.jpg"/></manifest>
+            <spine><itemref idref="i1"/><itemref idref="i2"/></spine></package>"#)?;
+        archive.finish()?;
+        let raw = data::add_work(&mut db, &json!({"path":path,"kind":"Novel","title":format!("青空 {}",index + 1)}))?;
+        let key = raw.as_str().unwrap();
+        assert_eq!(data::work(&db,key)?.1, "Mangá");
+        if index == 1 {
+            db.execute("UPDATE works SET kind='Novel',position=18 WHERE id=?", [key])?;
+            db.execute("UPDATE editions SET kind='Novel' WHERE id=(SELECT edition FROM parts WHERE work=?)", [key])?;
+            db.execute("UPDATE jobs SET state='done' WHERE work=?", [key])?;
+            db.execute("INSERT INTO identifications(work,local,state) VALUES(?,'{}','ambiguous')", [key])?;
+            let reset = || json!({"op":"reset"});
+            assert_eq!(library::action(&root,&mut db,&reset(),None)?, 1);
+            assert_eq!(library::action(&root,&mut db,&reset(),None)?, 0);
+            let ok = db.prepare("SELECT 1 FROM works w JOIN jobs j ON j.work=w.id
+                JOIN parts p ON p.work=w.id JOIN editions e ON e.id=p.edition
+                WHERE w.id=? AND w.kind='Mangá' AND w.position=18 AND e.kind='Mangá'
+                AND j.state='queued' AND NOT EXISTS(SELECT 1 FROM identifications WHERE work=w.id)")?
+                .exists([key])?;
+            assert!(ok);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn one_sense_multiple_contexts() -> Result<()> {
     let dir = sandbox()?;
     let mut c = data::open(&dir)?;

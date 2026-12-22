@@ -1,4 +1,4 @@
-import { senses, wholeArticle } from './mining'
+import { senses, visibleArticle, wholeArticle } from './mining'
 import { describe, expect, it } from 'vitest'
 import { demo, type Card, type Entry, type Example } from './core'
 import { positionPane } from './glossary'
@@ -32,6 +32,22 @@ describe('quick mining', () => {
     for (const text of ['①', '②', '例', '欠点']) expect(article.definition).toContain(text)
     expect(split[1].definition).not.toContain('①')
     expect(article.ref).not.toBe(split[0].ref)
+  })
+  it('grava o cabeçalho uma vez e reconhece cartões completos antigos', () => {
+    const heading = 'はき‐だ・す【吐（き）出す】\n［動サ五（四）］'
+    const split = senses([{ ...e, term: '吐き出す', definition:
+      heading + '\n① 外へ出す。「例」\n② 内から出す。\n③ 支出する。\n④ しゃべる。' }])
+    const article = wholeArticle(split)
+    expect(article.definition).toBe(heading + '\n① 外へ出す。\n「例」\n\n② 内から出す。\n\n③ 支出する。\n\n④ しゃべる。')
+    expect(split[1].definition).toBe(heading + '\n② 内から出す。')
+    expect(article.previousDefinition).toContain('2. ' + heading)
+    expect(visibleArticle(article.previousDefinition!)).toBe(article.definition)
+    expect(visibleArticle(article.definition)).toBe(article.definition)
+    const distinct = '甲\n① はじめ\n\n2. 乙\n② つぎ'
+    expect(visibleArticle(distinct)).toBe(distinct)
+    const context = entryContext(cap, article, cap.target, 2, false)
+    const old = { ...context, deck: 'D', definition: article.previousDefinition } as Card
+    expect(destination([old], [], cap, context, 'D').card).toBe(old)
   })
   it('keeps targeted occurrence and lemma apart', () => {
     expect(ctx.target).toBe('歩いた')

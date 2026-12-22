@@ -44,8 +44,8 @@ const catalogs = (kind: string) =>
   kind === 'Vídeo'
     ? ['Anime', 'MAL Anime', 'TMDB', 'Jiten']
     : kind === 'Mangá'
-      ? ['Mangá', 'MAL Mangá', 'Jiten']
-      : ['Jiten', 'Mangá', 'MAL Mangá', 'Livros']
+      ? ['MAL Mangá', 'Mangá', 'Jiten']
+      : ['MAL Mangá', 'Mangá', 'Jiten', 'Livros']
 async function lookUp(w: Work, local: Identity) {
   const providers = catalogs(w.kind)
   let suggestions: Candidate[] = []
@@ -65,8 +65,7 @@ async function lookUp(w: Work, local: Identity) {
           (x) => !suggestions.some((y) => x.key === y.key || (x.mal && x.mal === y.mal)),
         ),
       )
-      if (choices.length && suggestions.some((x) => [x.title, x.alt, x.english].includes(local.title)))
-        break
+      // Let another source resolve ambiguous editions.
     } catch {
       continue
     }
@@ -281,7 +280,7 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
             {choices.map((item) => (
               <button className="secondary" disabled={busy} key={item.key} onClick={() => save(item)}>
                 {meta(w).key === item.key ? '✓ ' : ''}
-                {[item.title || item.alt, item.kind, item.year, item.provider]
+                {[item.title || item.alt, item.kind, item.format, item.year, item.provider]
                   .filter(Boolean)
                   .join(' · ')}
               </button>
@@ -351,6 +350,7 @@ export function CatalogPreview({
   choose: (entry: Preview | undefined) => void
 }) {
   const local = identifyName({ path, kind, title: path.split(/[\\/]/).pop() || '' })
+  const [provider, setProvider] = useState('')
   const [query, change] = useState(local.title.slice(0, 100)),
     [busy, set] = useState(true),
     [info, update] = useState<Preview>(),
@@ -367,7 +367,7 @@ export function CatalogPreview({
     }
     const timer = window.setTimeout(() => {
       const identity = { ...local, title: query.trim() }
-      searchCatalog(identity)
+      searchCatalog(identity, provider)
         .then(({ selected, choices }) => {
           if (!active) return
           const item: Preview = {
@@ -390,9 +390,16 @@ export function CatalogPreview({
       active = false
       clearTimeout(timer)
     }
-  }, [query, path, kind, choose])
+  }, [query, path, kind, choose, provider])
   return (
     <div className="catalog-preview stack">
+      <label>
+        Catálogo · {kind}
+        <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+          <option value="">Automático</option>
+          {catalogs(kind).map((id) => <option key={id} value={id}>{providers[id]}</option>)}
+        </select>
+      </label>
       <label>
         Título para identificação
         <input maxLength={100} value={query} onChange={(e) => change(e.target.value)} />
@@ -421,7 +428,7 @@ export function CatalogPreview({
           <option value="">Manter só dados locais</option>
           {info.suggestions.map((x) => (
             <option key={x.key} value={x.key}>
-              {[x.title || x.alt, x.kind, x.year, x.provider, x.mal ? 'MAL ' + x.mal : '']
+              {[x.title || x.alt, x.kind, x.format, x.year, x.provider, x.mal ? 'MAL ' + x.mal : '']
                 .filter(Boolean)
                 .join(' · ')}
             </option>

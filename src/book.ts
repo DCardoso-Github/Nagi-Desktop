@@ -24,7 +24,10 @@ function packageInfo(docs: Record<string, Uint8Array>) {
     if (!docs[name]) throw Error('Documento não encontrado no EPUB: ' + name)
     return new DOMParser().parseFromString(strFromU8(docs[name]), 'application/xml')
   }
-  const opf = xml('META-INF/container.xml').querySelector('rootfile')?.getAttribute('full-path') || ''
+  const roots = Array.from(xml('META-INF/container.xml').querySelectorAll('rootfile'))
+    .map((el) => el.getAttribute('full-path') || '').filter((name) => !!docs[name])
+  // Open Manga Format can also declare a second, interactive JS rendition.
+  const opf = roots.find((name) => /(^|\/)standard\.opf$/i.test(name)) || roots[0] || ''
   const manifest = xml(opf)
   const items = Array.from(manifest.querySelectorAll('manifest item'))
   const path = (el: Element) => resolve(opf, el.getAttribute('href') || '')

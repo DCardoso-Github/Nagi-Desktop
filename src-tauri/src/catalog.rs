@@ -127,7 +127,7 @@ pub fn identify(
                     .exists([])?,
                 "Buscas automáticas desativadas."
             );
-            let cache = format!("2:{}:{}", required(p, "provider")?, required(p, "query")?);
+            let cache = format!("3:{}:{}", required(p, "provider")?, required(p, "query")?);
             let old = rows(
                 c,
                 "SELECT matches FROM title_cache WHERE query=? AND updated>?",
@@ -159,6 +159,11 @@ pub fn identify(
                 "Estado inválido"
             );
             let chosen = p.get("result").filter(|v| v["key"].is_string());
+            if matches!(k.as_str(), "Mangá" | "Novel") {
+                ensure!(text(&p["local"], "kind") == k.as_str() &&
+                    chosen.is_none_or(|item| text(item, "kind") == k.as_str()),
+                    "O formato da obra mudou. Confira a edição selecionada.");
+            }
             let cover = chosen
                 .and_then(|item| cache_cover(root, text(item, "cover")).ok())
                 .unwrap_or_default();
@@ -235,7 +240,7 @@ pub fn search(p: &Value) -> Result<Value> {
                 };
                 let kind = if anime {
                     "Anime"
-                } else if text(item, "type").contains("Novel") {
+                } else if text(item, "type").to_ascii_lowercase().contains("novel") {
                     "Novel"
                 } else {
                     "Mangá"
@@ -255,7 +260,7 @@ pub fn search(p: &Value) -> Result<Value> {
                 let title = item["title_japanese"]
                     .as_str()
                     .unwrap_or(text(item, "title"));
-                results.push(json!({"provider":"MyAnimeList","key":format!("mal:{collection}:{id}"),"mal":id,"kind":kind,"year":year,"title":title,"alt":item["title"],"english":item["title_english"],"format":item["type"],"score":item["score"],"genres":genres,"synopsis":item["synopsis"],"cover":item["images"]["jpg"]["large_image_url"],"total":item[if anime{"episodes"}else{"volumes"}],"chapters":item["chapters"]}));
+                results.push(json!({"provider":"MyAnimeList","key":format!("mal:{collection}:{id}"),"mal":id,"kind":kind,"year":year,"title":title,"alt":item["title"],"english":item["title_english"],"synonyms":item["title_synonyms"],"format":item["type"],"score":item["score"],"genres":genres,"synopsis":item["synopsis"],"cover":item["images"]["jpg"]["large_image_url"],"total":item[if anime{"episodes"}else{"volumes"}],"chapters":item["chapters"]}));
             }
         }
         "TMDB" => {
@@ -308,7 +313,7 @@ pub fn search(p: &Value) -> Result<Value> {
         }
         "Anime" | "Mangá" => {
             let anime = text(p, "provider") == "Anime";
-            let body = json!({"query":"query($q:String!,$t:MediaType!){Page(perPage:12){media(search:$q,type:$t,isAdult:false){id idMal format genres status duration season studios(isMain:true){nodes{name}} staff(perPage:4){edges{role node{name{full}}}} averageScore description(asHtml:false) title{native romaji english} coverImage{extraLarge large}startDate{year} episodes volumes chapters}}}","variables":{"q":q,"t":if anime{"ANIME"}else{"MANGA"}}});
+            let body = json!({"query":"query($q:String!,$t:MediaType!){Page(perPage:12){media(search:$q,type:$t,isAdult:false){id idMal format synonyms genres status duration season studios(isMain:true){nodes{name}} staff(perPage:4){edges{role node{name{full}}}} averageScore description(asHtml:false) title{native romaji english} coverImage{extraLarge large}startDate{year} episodes volumes chapters}}}","variables":{"q":q,"t":if anime{"ANIME"}else{"MANGA"}}});
             let doc: Value =
                 serde_json::from_slice(&fetch("https://graphql.anilist.co", Some(body))?)?;
             for item in doc["data"]["Page"]["media"]
@@ -325,7 +330,7 @@ pub fn search(p: &Value) -> Result<Value> {
                 } else {
                     "Mangá"
                 };
-                results.push(json!({"provider":"AniList","key":format!("anilist:{id}"),"mal":item["idMal"],"kind":kind,"title":item["title"]["native"],"alt":item["title"]["romaji"],"english":item["title"]["english"],"format":item["format"],"genres":item["genres"],"status":item["status"],"duration":item["duration"],"season":item["season"],"studios":item["studios"]["nodes"],"staff":item["staff"]["edges"],"score":number(&item["averageScore"]).map(|s|s as f64/10.0),"synopsis":item["description"],"chapters":item["chapters"],"year":item["startDate"]["year"],"cover":item["coverImage"]["extraLarge"].as_str().or(item["coverImage"]["large"].as_str()),"total":if anime {number(&item["episodes"])}else{number(&item["volumes"])} }));
+                results.push(json!({"provider":"AniList","key":format!("anilist:{id}"),"mal":item["idMal"],"kind":kind,"title":item["title"]["native"],"alt":item["title"]["romaji"],"english":item["title"]["english"],"synonyms":item["synonyms"],"format":item["format"],"genres":item["genres"],"status":item["status"],"duration":item["duration"],"season":item["season"],"studios":item["studios"]["nodes"],"staff":item["staff"]["edges"],"score":number(&item["averageScore"]).map(|s|s as f64/10.0),"synopsis":item["description"],"chapters":item["chapters"],"year":item["startDate"]["year"],"cover":item["coverImage"]["extraLarge"].as_str().or(item["coverImage"]["large"].as_str()),"total":if anime {number(&item["episodes"])}else{number(&item["volumes"])} }));
             }
         }
         "Livros" => {

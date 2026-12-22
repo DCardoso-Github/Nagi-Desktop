@@ -4,7 +4,7 @@
 
 Biblioteca pessoal de imersão em japonês para Windows. Leia ou assista a uma obra, consulte uma palavra com Shift e guarde a frase em um cartão de revisão.
 
-**[Baixar o instalador para Windows x64](https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-Desktop-0.22.0-x64-setup.exe)** · [Android](https://github.com/DCardoso-Github/Nagi-Mobile) · [Extensão do Edge](https://github.com/DCardoso-Github/Nagi-Web)
+**[Baixar o instalador para Windows x64](https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.1/Nagi-Desktop-0.22.1-x64-setup.exe)** · [Android](https://github.com/DCardoso-Github/Nagi-Mobile) · [Extensão do Edge](https://github.com/DCardoso-Github/Nagi-Web)
 
 ## Primeiro uso
 
@@ -12,6 +12,16 @@ Biblioteca pessoal de imersão em japonês para Windows. Leia ou assista a uma o
 2. Em **Imersão → Adicionar obra**, escolha uma mídia. O Nagi guarda uma cópia na sua biblioteca e permite retomar a última posição.
 3. Em **Dicionários**, importe os seus arquivos de dicionário. Quem possui acesso ao acervo privado pode usar **Configurações → Componentes → Abrir download privado**. Baixe `Nagi-Dados.json` e todas as partes do grupo escolhido, depois use **Instalar da pasta**. O Nagi confere a integridade dos arquivos e oferece a restauração dos dicionários em perfis com acervo vazio. A pronúncia tem instalação independente.
 4. Em **Revisar → Baralhos prontos**, escolha **Baixar Vocabulário** ou **Baixar Gramática**. O download usa o navegador conectado ao GitHub. Depois, **Instalar arquivo** adiciona o baralho escolhido e seus sub-baralhos à coleção. Você também pode começar criando seus próprios cartões durante a imersão.
+
+## Atualizações no Windows
+
+Quem usa a versão 0.22.0 deve instalar a 0.22.1 pelo link acima, mantendo a instalação anterior. A partir da 0.22.1, abra **Configurações → Sobre → Verificar atualizações**. Confira as novidades e selecione **Baixar e instalar**. O Nagi confere o endereço oficial, o tamanho e o SHA-256 fornecido pelo GitHub, abre o instalador e fecha o aplicativo. A instalação preserva os dados no perfil do Windows. A verificação depende da conta que publica no GitHub. O instalador ainda não possui assinatura Authenticode.
+
+## Mangás e novels
+
+O Nagi reconhece EPUBs com páginas fixas, sequências de imagens e Open Manga Format. Use **Adicionar obra → Leitura** para abrir uma obra ou **Volumes e OCR** para importar em lote. Mangás já cadastrados como novels com estrutura de quadrinhos reconhecida e sem narração associada voltam à fila de OCR. Abra **Fila e pastas** se precisar retomar uma fila pausada.
+
+Na prévia, escolha o catálogo automático ou **MyAnimeList** via Jikan. Os resultados são filtrados por tipo. O OCR local independe da identificação online.
 
 ## Durante uma sessão
 
@@ -45,4 +55,4 @@ npm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-O [release 0.22.0](https://github.com/DCardoso-Github/Nagi-Desktop/releases/tag/v0.22.0) inclui o instalador e os hashes SHA-256. O executável Windows desta versão é distribuído sem assinatura Authenticode. O pareamento Android exige que os dois dispositivos estejam na mesma rede. A disponibilidade de áudio e imagem de streaming depende das permissões de captura do navegador.
+O [release 0.22.1](https://github.com/DCardoso-Github/Nagi-Desktop/releases/tag/v0.22.1) inclui o instalador e os hashes SHA-256. O executável Windows desta versão é distribuído sem assinatura Authenticode. O pareamento Android exige que os dois dispositivos estejam na mesma rede. A disponibilidade de áudio e imagem de streaming depende das permissões de captura do navegador.
