@@ -1,5 +1,5 @@
 import { GrammarInfo, standardVocabulary } from './GrammarInfo'
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia } from './audioFocus'
 import { Connections, LinkedTerm, type Browse } from './CardLinks'
 import { renderRich } from './RichText'
 import { CardFrame, GlossText } from './CardAppearance'

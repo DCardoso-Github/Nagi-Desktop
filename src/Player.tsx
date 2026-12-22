@@ -1,4 +1,4 @@
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia } from './audioFocus'
 import { Mpv, type Transport } from './Mpv'
 import { useEffect, useRef, useState, type RefObject, type ReactNode, type SyntheticEvent } from 'react'
 import {

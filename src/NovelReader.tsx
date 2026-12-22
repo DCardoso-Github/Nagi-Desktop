@@ -1,4 +1,4 @@
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia } from './audioFocus'
 import { visibleParagraph } from './readerContext'
 import { useEffect, useLayoutEffect, useState, useRef, type RefObject, type ReactNode } from 'react'
 import {
