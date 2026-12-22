@@ -51,6 +51,8 @@ jobs:
           npm test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
+      - name: Verificar síntese local em japonês
+        run: python scripts/check-voice.py
       - name: Testar o núcleo
         run: |
           $null = New-Item -ItemType Directory -Path Motores/Core -Force

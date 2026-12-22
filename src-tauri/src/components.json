@@ -63,5 +63,81 @@
       "url": "https://huggingface.co/monun/Qwen3-ForcedAligner-0.6B-ONNX-W8A16/resolve/86b05d5a31ee5cf44059af194aba02aa3cec2d32/vocab.json",
       "sha": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
     }
+  ],
+  "voicevox": [
+    {
+      "file": "voicevox_core-windows-x64-0.17.1.zip",
+      "url": "https://github.com/VOICEVOX/voicevox_core/releases/download/0.17.1/voicevox_core-windows-x64-0.17.1.zip",
+      "sha": "7e6a4f6d39c0a083e694a9191289df3b09725abfa676027228a72c01a2ae565b",
+      "size": 1462186
+    },
+    {
+      "file": "0.vvm",
+      "url": "https://github.com/VOICEVOX/voicevox_vvm/releases/download/0.17.1/0.vvm",
+      "sha": "ecd35374d4182cd883cba5040376f7f888cc6ba248b1c2f4cea07cdb34bb1318",
+      "size": 59308488
+    },
+    {
+      "file": "voicevox_onnxruntime-win-x64-1.17.3.tgz",
+      "url": "https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.17.3/voicevox_onnxruntime-win-x64-1.17.3.tgz",
+      "sha": "",
+      "size": 4650448
+    },
+    {
+      "file": "open_jtalk_dic_utf_8-1.11.tar.gz",
+      "url": "https://github.com/r9y9/open_jtalk/releases/download/v1.11.1/open_jtalk_dic_utf_8-1.11.tar.gz",
+      "sha": "",
+      "size": 23646843
+    }
+  ],
+  "cuda13": [
+    {
+      "file": "onnxruntime_gpu-1.32.0-cp314-cp314-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/b9/58/d5c8662e1ca5a5ce06ae202dc9c92959f2cd1f4491c2c1fd80297edd7cf3/onnxruntime_gpu-1.32.0-cp314-cp314-win_amd64.whl",
+      "sha": "03905e264ed72ac091b8b77acbfa7cc191cedf912c27c6fd26ee25e7b877b53b",
+      "size": 158530311
+    },
+    {
+      "file": "nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/a9/c8/1cffcc871945b15f841dc38b0667cc9c47581e355765f6a334e5718bdf5f/nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+      "sha": "d588500dea1bbb55139862456cfb9d869c984ffd408a28f04351a47f19eec3b0",
+      "size": 382714188
+    },
+    {
+      "file": "nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/37/8c/a1a67a5279c74ee8c81645b7525f20fe9a7470015d5af6c6a0146a9b6977/nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+      "sha": "424d690b162ede9cfca058fb9f48a195d34cd67a424040a75fceb467b5caf9c8",
+      "size": 2799982
+    },
+    {
+      "file": "nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/72/1f/be49a32a69014d8fb1d11542928deb9bb23c187c8164a3b4d091d33986a4/nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+      "sha": "62d58751d449331dd064c94935a8c89b39c8812b27c10b793e1c457f7a87b0c5",
+      "size": 408467699
+    },
+    {
+      "file": "nvidia_cufft-12.5.0.65-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/29/cc/bcf51cdb1086e551c63af58ec0cd2d2bdf97c1e7319f7f751ef7cd028375/nvidia_cufft-12.5.0.65-py3-none-win_amd64.whl",
+      "sha": "4c14de5c90208d5d50c1e2edaa2be6777d9bc7938974a55add94606c0ce20ef7",
+      "size": 165610015
+    },
+    {
+      "file": "nvidia_cuda_nvrtc-13.5.79-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/9c/ee/fe8d7ad2c5b1622f468679ac61f2d45e046c93e9c53db5a22e8049ce1a02/nvidia_cuda_nvrtc-13.5.79-py3-none-win_amd64.whl",
+      "sha": "2c0103d6359b7e4cc772545e61cc0e0c7eb2cc5c20065bd6439293f20eea969f",
+      "size": 50215425
+    },
+    {
+      "file": "nvidia_nvjitlink-13.5.79-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/8c/e0/386cbba6ed9cf24475c44c4e85275c5e3c07fdc7a398c5dc6468cacadb39/nvidia_nvjitlink-13.5.79-py3-none-win_amd64.whl",
+      "sha": "999db16f69b485ca0ce1c81fbdd28a308137662d8f6585790ab75b49510c83b8",
+      "size": 42267627
+    },
+    {
+      "file": "nvidia_curand-10.4.5.76-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/49/96/71bef818c70455998976d4d45e1d270e1d231e65fa849c681564600ec2fd/nvidia_curand-10.4.5.76-py3-none-win_amd64.whl",
+      "sha": "8f74e097b9e3670f5caebf6fe244e89966bbbfb8c1b622da87f0be1b5e9adf1a",
+      "size": 77153122
+    }
   ]
 }
