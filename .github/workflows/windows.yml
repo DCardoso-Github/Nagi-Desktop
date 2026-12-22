@@ -100,6 +100,9 @@ jobs:
           $installedHash = (Get-FileHash -LiteralPath $program).Hash
           if ($installedHash -ne (Get-FileHash -LiteralPath $packaged[0].FullName).Hash) { throw 'Binário diferente do pacote' }
           Write-Host "NAGI_EXE_SHA256=$installedHash"
+      - name: Incluir capturas da prévia da Nagi 2
+        if: github.ref == 'refs/heads/release/nagi-2-preview' && hashFiles('.test-output/prints/*.png') != ''
+        run: Copy-Item -LiteralPath '.test-output/prints' -Destination 'distribuicao/prints' -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-windows
