@@ -399,6 +399,9 @@ pub fn manual(c: &mut Connection, p: &Value) -> Result<Value> {
         attach(&tx, &key, required(p, "kind")?, text(p, "subtitle"), true)?;
         refresh(&tx, &key)?;
     }
+    // A manual import explicitly requests the work, even if the same
+    // source was put in the trash before. Folder scans never call manual().
+    tx.execute("DELETE FROM settings WHERE key='trash:'||?1", [&key])?;
     tx.execute("DELETE FROM observations WHERE path=?", [raw])?;
     tx.commit()?;
     Ok(json!(key))

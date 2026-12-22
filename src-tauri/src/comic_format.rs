@@ -55,7 +55,8 @@ pub(super) fn comic_epub(path: &Path) -> bool {
 }
 
 // Reuse the work id and keep progress, cards, corrections and the original
-// file. Only unambiguous, unpaired image books can enter the OCR queue.
+// file. Trashed books keep their trash flag. The queue skips them until
+// the user explicitly restores the volume or imports the same file.
 pub(super) fn repair(c: &mut Connection) -> Result<usize> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS comic_checks(
         work TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE, signature TEXT NOT NULL)")?;
@@ -65,7 +66,6 @@ pub(super) fn repair(c: &mut Connection) -> Result<usize> {
          AND (lower(w.path) LIKE '%.zip' OR lower(w.path) LIKE '%.cbz' OR lower(w.path) LIKE '%.epub')
          AND NOT EXISTS (SELECT 1 FROM narration WHERE work=w.id)
          AND NOT EXISTS (SELECT 1 FROM chapter_sets WHERE book=w.id)
-         AND NOT EXISTS (SELECT 1 FROM settings WHERE key='trash:'||w.id)
          AND NOT EXISTS (SELECT 1 FROM comic_checks WHERE work=w.id AND signature=f.signature)", [])?;
     let mut count = 0;
     for row in candidates.as_array().into_iter().flatten() {

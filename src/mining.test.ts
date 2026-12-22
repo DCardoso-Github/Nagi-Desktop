@@ -46,7 +46,11 @@ describe('quick mining', () => {
     const distinct = '甲\n① はじめ\n\n2. 乙\n② つぎ'
     expect(visibleArticle(distinct)).toBe(distinct)
     const context = entryContext(cap, article, cap.target, 2, false)
-    const old = { ...context, deck: 'D', definition: article.previousDefinition } as Card
+    const old: Card = {
+      ...context, id: 'old', deck: 'D', definition: article.previousDefinition!,
+      created: 0, word_audio: '', word_synth: 1, mastery: '', due: 0,
+      reps: 3, stability: 2, last_review: 1,
+    }
     expect(destination([old], [], cap, context, 'D').card).toBe(old)
   })
   it('keeps targeted occurrence and lemma apart', () => {

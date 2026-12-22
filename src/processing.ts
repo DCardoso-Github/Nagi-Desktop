@@ -468,7 +468,7 @@ export function useProcessing(api: Services, focus: boolean) {
       .then((fixed) => {
         if (fixed && !stopped) {
           changed()
-          current.current.api.msg(fixed + ' volume(s) de mangá recuperado(s) na fila de OCR.')
+          current.current.api.msg(fixed + ' volume(s) identificado(s) como mangá. Confira a coleção e a lixeira.')
         }
         void scan()
         void run()

@@ -1927,6 +1927,7 @@ function App() {
   if (sort === 'Título') items.sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'pt-BR'))
   if (sort === 'Nota') items.sort((a, b) => (b.rating || 0) - (a.rating || 0))
   const grouped = collections(items, db.settings)
+  const trashedManga = (db.trash || []).filter((w) => w.kind === 'Mangá')
   async function trash(ids: string[], restore: boolean) {
     setMoving(true)
     try {
@@ -1934,7 +1935,8 @@ function App() {
       await refresh()
       removeWork(undefined)
       if (detail && ids.includes(detail.id)) go('Biblioteca')
-      msg(restore ? 'Obra restaurada.' : 'Obra movida para a lixeira.')
+      if (restore) wake()
+      msg(restore ? (ids.length > 1 ? ids.length + ' obras restauradas.' : 'Obra restaurada.') : 'Obra movida para a lixeira.')
     } catch (e) {
       msg(notifyError(e))
     } finally {
@@ -2533,6 +2535,12 @@ function App() {
         <Modal title="Lixeira da coleção" close={() => showBin(false)}>
           <div className="stack">
             {!db.trash?.length && <p>A lixeira está vazia.</p>}
+            {trashedManga.length > 1 && (
+              <button className="secondary" disabled={moving}
+                onClick={() => trash(trashedManga.map((w) => w.id), true)}>
+                Restaurar todos os mangás ({trashedManga.length})
+              </button>
+            )}
             {db.trash?.map((w) => (
               <div className="line" key={w.id}>
                 <span className="grow">

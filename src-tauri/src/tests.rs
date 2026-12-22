@@ -82,6 +82,7 @@ fn image_spine_and_old_omf_imports_reach_ocr_without_changing_work_ids() -> Resu
             db.execute("UPDATE editions SET kind='Novel' WHERE id=(SELECT edition FROM parts WHERE work=?)", [key])?;
             db.execute("UPDATE jobs SET state='done' WHERE work=?", [key])?;
             db.execute("INSERT INTO identifications(work,local,state) VALUES(?,'{}','ambiguous')", [key])?;
+            data::trash(&mut db, &json!({"ids":[key],"restore":false}))?;
             let reset = || json!({"op":"reset"});
             assert_eq!(library::action(&root,&mut db,&reset(),None)?, 1);
             assert_eq!(library::action(&root,&mut db,&reset(),None)?, 0);
@@ -91,6 +92,10 @@ fn image_spine_and_old_omf_imports_reach_ocr_without_changing_work_ids() -> Resu
                 AND j.state='queued' AND NOT EXISTS(SELECT 1 FROM identifications WHERE work=w.id)")?
                 .exists([key])?;
             assert!(ok);
+            assert!(db.prepare("SELECT 1 FROM settings WHERE key='trash:'||?1")?.exists([key])?);
+            let again = data::add_work(&mut db, &json!({"path":path,"kind":"Mangá","title":"青空"}))?;
+            assert_eq!(again, raw);
+            assert!(!db.prepare("SELECT 1 FROM settings WHERE key='trash:'||?1")?.exists([key])?);
         }
     }
     Ok(())
