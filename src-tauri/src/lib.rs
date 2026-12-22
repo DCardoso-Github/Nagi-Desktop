@@ -262,6 +262,14 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "preview" => review::next(&c, required(p, "card")?, stamp())?,
         "grade" => review::grade(&mut c, p)?,
         "trash" => data::trash(&mut c, p)?,
+        "recycleList" => recycle::all(&c)?,
+        "recycleItems" => {
+            if let Some(app)=app {
+                ensure!(app.webview_windows().keys().all(|label|label=="main"),
+                    "Feche as janelas de leitura para alterar a lixeira.");
+            }
+            recycle::apply(&mut c,root,p)?
+        }
         "cardTrashList" => recycle::list(&c)?,
         "cardTrash" => recycle::change(&mut c,p)?,
         "cardBatch" => data::batch(&mut c, p)?,
@@ -399,7 +407,7 @@ async fn request(
         use tauri::Emitter;
         let _access=storage::access(&app).map_err(|e|e.to_string())?;
         let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
-        if matches!(action.as_str(),"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash") {
+        if matches!(action.as_str(),"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
             let _ = app.emit("nagi-learning",json!({"window":label}));
         }
         if action=="capture" && result["duplicate"]!=true {

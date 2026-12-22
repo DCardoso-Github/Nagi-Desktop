@@ -403,8 +403,8 @@ pub fn trash(c: &mut Connection, p: &Value) -> Result<Value> {
             tx.execute("DELETE FROM settings WHERE key=?", [key])?;
         } else {
             tx.execute(
-                "INSERT OR REPLACE INTO settings(key,value) VALUES(?,'1')",
-                [key],
+                "INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+                params![key,stamp().to_string()],
             )?;
             tx.execute("UPDATE jobs SET state='queued', revision=revision+1 WHERE work=? AND state='running'", [id])?;
         }

@@ -369,7 +369,7 @@ fn organize_one(c:&Connection, key:&str, title:&str, old:&mut BTreeSet<PathBuf>)
 }
 
 // Only after commit, and only for obsolete managed paths. Keep anything shared.
-fn cleanup(c: &Connection, old: BTreeSet<PathBuf>) {
+pub(crate) fn cleanup(c: &Connection, old: BTreeSet<PathBuf>) {
     let Ok(library) = root(c) else { return };
     for path in old {
         if !owned(&library,&path).unwrap_or(false) { continue; }
@@ -381,6 +381,9 @@ fn cleanup(c: &Connection, old: BTreeSet<PathBuf>) {
             UNION ALL SELECT 1 FROM chapter_archive WHERE instr(items,json_quote(?1))>0
             UNION ALL SELECT 1 FROM chapter_sets WHERE instr(chapters,json_quote(?1))>0
             UNION ALL SELECT 1 FROM anki_media WHERE path=?1
+            UNION ALL SELECT 1 FROM examples WHERE voice=?1 OR image=?1
+            UNION ALL SELECT 1 FROM cards WHERE word_audio=?1
+            UNION ALL SELECT 1 FROM identifications WHERE cover=?1
             UNION ALL SELECT 1 FROM works WHERE instr(?1,substr(path,1,length(path)-length(?2)))=1
                 AND path<>'' AND kind IN ('Mangá','Escuta') AND ?3=1)",
             params![path.to_string_lossy(),ext(&path),matches!(ext(&path).as_str(),"mokuro"|"srt"|"ass"|"vtt")],
