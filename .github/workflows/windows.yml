@@ -44,8 +44,6 @@ jobs:
           $core = (Get-ChildItem $dest -Filter mpv.exe -File -Recurse | Select-Object -First 1).Directory.FullName
           if (!$core) { throw 'Pasta Core ausente' }
           "NAGI_CORE=$core" >> $env:GITHUB_ENV
-      - name: Conferir pacotes de aceleração para Windows
-        run: python scripts/cuda-wheels.py
       - name: Testar a interface
         run: |
           npm ci

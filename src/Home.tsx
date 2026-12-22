@@ -206,7 +206,7 @@ function Rail({
           )}
         </div>
       </div>
-      <div className="home-track" ref={list}>
+      <div className={'home-track'+(!recent&&rows.length<=3?' resume-grid':'')} ref={list}>
         {rows.map(({ current, newest, series, update }) => {
           const w = current ?? newest
           const Icon = iconOf(w.kind)
@@ -215,6 +215,19 @@ function Rail({
           const canPlay = w.path
           const detail = () => open(w)
           const direct = !!current && canPlay
+          if (!recent && rows.length<=3) return <article key={series.key} data-work-id={w.id}>
+            <button className="home-cover" onClick={()=>direct?stage(w):detail()} aria-label={(direct?'Retomar ':'Abrir ')+name}>
+              <Artwork work={w.cover||w.autoCover?w:series.items.find(x=>x.cover||x.autoCover)??w}/>
+            </button>
+            <div>
+              <span className="resume-kind"><Icon/>{w.kind}</span>
+              <button className="resume-name" data-origin={w.id} onClick={detail} title={name}>{name}</button>
+              <small>{[part.number!=null?part.label:null,w.progress||w.status,update?'Nova parte disponível':null].filter(Boolean).join(' · ')}</small>
+              <div><button className="resume-action" onClick={()=>direct?stage(w):detail()}><Play fill="currentColor"/>{direct?'Retomar':'Detalhes'}</button>
+                {direct&&<button className="icon" title="Ver detalhes" aria-label={'Ver detalhes de '+name} onClick={detail}><ChevronRight/></button>}
+              </div>
+            </div>
+          </article>
           return (
             <article key={series.key} data-work-id={w.id}>
               <button
@@ -280,7 +293,7 @@ function Recents({ api, open, stage }: Omit<Actions, 'go'>) {
     <div className="recent-pair">
       {lists.map((list, i) => (
         <section key={i}>
-          <h2>{i ? 'Últimas obras consumidas' : 'Adicionadas recentemente'}</h2>
+          <h2>{i?<Clock3/>:<Sparkles/>}{i ? 'Sessões recentes' : 'Adicionadas recentemente'}</h2>
           <div className="recent-list">
             {list.map(({ work, title, stamp }) => (
               <button

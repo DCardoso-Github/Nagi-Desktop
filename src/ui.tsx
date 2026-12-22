@@ -48,7 +48,9 @@ export function Modal({
   close,
   children,
   wide = false,
+  heading,
 }: {
+  heading?: ReactNode
   title: string
   close: () => void
   children: ReactNode
@@ -65,7 +67,7 @@ export function Modal({
         <Dialog.Overlay className="veil" />
         <Dialog.Content aria-describedby={undefined} className={'modal ' + (wide ? 'wide' : '')}>
           <header>
-            <Dialog.Title>{title}</Dialog.Title>
+            <Dialog.Title>{heading ?? title}</Dialog.Title>
             <Dialog.Close className="icon" aria-label="Fechar">
               <X />
             </Dialog.Close>

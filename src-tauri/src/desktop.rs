@@ -4,6 +4,41 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 use tauri::Emitter;
 
+pub fn tool(app: &tauri::AppHandle, p: &Value) -> Result<Value> {
+    let (label, title, width) = match required(p, "page")? {
+        "Cartões" => ("cards", "Explorador de cartões", 1350.),
+        "Dicionários" => ("dictionary", "Dicionários", 1020.),
+        "Revisão" => {
+            let main = app.get_webview_window("main").context("Abra a janela principal do Nagi.")?;
+            main.unminimize()?;
+            main.set_focus()?;
+            main.emit_to("main", "nagi-review-card", required(p,"card")?)?;
+            return Ok(Value::Null);
+        }
+        _ => bail!("Janela desconhecida"),
+    };
+    let seed = text(p, "seed");
+    if let Some(win) = app.get_webview_window(label) {
+        win.unminimize()?;
+        win.set_focus()?;
+        if !seed.is_empty() {
+            win.emit_to(label, "nagi-query", seed)?;
+        }
+    } else {
+        let options = json!({"label":label,"seed":seed,"title":title});
+        tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html".into()))
+            .title(format!("{title} · Nagi"))
+            .inner_size(width, 810.)
+            .min_inner_size(760., 510.)
+            .decorations(false)
+            .shadow(true)
+            .center()
+            .initialization_script(format!("window.__NAGI_TOOL__={options};"))
+            .build()?;
+    }
+    Ok(json!(label))
+}
+
 pub fn open(app: &tauri::AppHandle, p: &Value) -> Result<Value> {
     let id = required(p, "id")?;
     let db = data::open(app.state::<PathBuf>().inner())?;

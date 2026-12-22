@@ -3,7 +3,7 @@ import { ComponentManager } from './ComponentManager'
 import { ImmersionHistory } from './ImmersionHistory'
 import { readerOptions, ReaderWindow } from './ReaderWindow'
 import { isTauri } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { listen, emitTo } from '@tauri-apps/api/event'
 import { CardFrame } from './CardAppearance'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { CardBrowser } from './CardBrowser'
@@ -143,13 +143,16 @@ import { Home } from './Home'
 import { Dock, Shortcuts, Captures, mediaSections } from './Workspace'
 import { usePreference } from './preferences'
 import { matchesSection, lateral, reviewTotals, type Pin } from './navigation'
-import { Pin as PinIcon, PanelRight } from 'lucide-react'
+import { PanelRight } from 'lucide-react'
 import './layout.css'
 import { ReviewHub } from './ReviewHub'
 import './collection.css'
 import './edition.css'
 import './update.css'
 import './desktop22.css'
+import './desktop23.css'
+import { BatchImport } from './BatchImport'
+import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
 import { SettingsNav, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
@@ -198,16 +201,19 @@ function Add({
     [status, setStatus] = useState(statuses[0]),
     [err, error] = useState(''),
     [busy, loading] = useState(false)
+  const [batch, setBatch] = useState<string[]>()
   async function pick(files = mediaFiles) {
-    const selected =
-      files.length === voices.length && files.every((ext, i) => ext === voices[i])
-        ? await open({
-            multiple: true,
-            title: 'Selecione um áudio ou vários capítulos',
-            filters: [{ extensions: voices, name: 'Áudio' }],
-          })
-        : await choose(files)
-    const f = Array.isArray(selected) ? selected[0] : selected
+    const audio = files.length === voices.length && files.every((ext, i) => ext === voices[i])
+    const selected = await open({
+      multiple: true,
+      title: audio ? 'Selecione um áudio ou vários capítulos' : 'Escolha um ou mais arquivos',
+      filters: [{ extensions: files, name: audio ? 'Áudio' : 'Obras' }],
+    }).catch(e => { error(notifyError(e)); return null })
+    if (selected && selected.length > 1 && !audio) {
+      setBatch(selected)
+      return
+    }
+    const f = selected?.[0]
     if (!f) return
     error('')
     arrange(undefined)
@@ -286,6 +292,7 @@ function Add({
       loading(false)
     }
   }
+  if (batch) return <BatchImport api={api} paths={batch} close={close} back={() => setBatch(undefined)} />
   return (
     <Modal
       title="Adicionar obra"
@@ -342,6 +349,12 @@ function Add({
             </div>
           )}
           {!manual && !file && (
+            <button className="batch-entry" disabled={busy} onClick={() => setBatch([])}>
+              <FolderPlus /><span><b>Importar em lote</b><small>Várias obras, episódios ou pastas</small></span>
+              <ArrowRight />
+            </button>
+          )}
+          {!manual && !file && (
             <div className="prepare-links">
               {[
                 ['mangas', 'Volumes e OCR'],
@@ -359,7 +372,7 @@ function Add({
           {!manual && !chapters && (
             <button className="drop" disabled={busy} onClick={() => pick()}>
               <FolderOpen />
-              <b>{file ? base(file) : 'Selecionar arquivo'}</b>
+              <b>{file ? base(file) : 'Selecionar arquivos'}</b>
               <small>Para vários capítulos, use Escuta e selecione os arquivos juntos.</small>
             </button>
           )}
@@ -606,12 +619,14 @@ function Sections({
   set: (n: number) => void
 }) {
   return (
-    <div className="zone-tools">
-      {tabs.map((title, n) => (
+    <div className="zone-tools section-switch">
+      {tabs.map((title, n) => {
+        const Icon=(tabs[0]==='JLPT'?[GraduationCap,ChartColumn,CalendarRange,HistoryIcon]:[BookOpenCheck,Boxes])[n]
+        return (
         <button key={title} aria-pressed={current === n} onClick={() => set(n)}>
-          {title}
+          {Icon && <Icon/>}{title}
         </button>
-      ))}
+      )})}
     </div>
   )
 }
@@ -1578,6 +1593,61 @@ function Settings({ api, seed, update }: {
     </div>
   )
 }
+type DetachedOptions = { label: 'cards'|'dictionary'; seed:string; title:string }
+const detached = (window as Window & { __NAGI_TOOL__?: DetachedOptions }).__NAGI_TOOL__
+
+// This surface shares the collection but never starts another queue, updater or scanner.
+function Detached({options}:{options:DetachedOptions}) {
+  const [db,set] = useState<Data>()
+  const [seed,search] = useState(options.seed)
+  const [message,say] = useState('')
+  const [error,fail] = useState('')
+  const revision = useRef(0)
+  const msg=(value:string)=>say(value)
+  const read=async()=>{
+    const n=++revision.current
+    const next=await call<Data>('snapshot')
+    if(n===revision.current){set(next);fail('')}
+  }
+  const refresh=async()=>{
+    await read()
+    await emitTo('main','nagi-captured',{window:options.label}).catch(()=>{})
+  }
+  useEffect(()=>{
+    if(!message)return
+    const id=window.setTimeout(()=>say(''),4600)
+    return ()=>clearTimeout(id)
+  },[message])
+  useEffect(()=>{
+    const sync=()=>void read().catch(e=>fail(notifyError(e)))
+    const subs=[listen<string>('nagi-query',({payload})=>search(payload)),
+      listen('nagi-captured',sync), listen('nagi-learning',sync)]
+    window.addEventListener('focus',sync)
+    sync()
+    return ()=>{window.removeEventListener('focus',sync);subs.forEach(off=>void off.then(fn=>fn()))}
+  },[])
+  const api=db && {db,msg,refresh}
+  const run=(task:Promise<unknown>)=>void task.catch(e=>msg(notifyError(e)))
+  const cards=options.label==='cards'
+  const Icon=cards?Layers3:BookOpenText
+  return <>
+    <WindowBar reading={false} video={false} sandbox={!!db && setting(db,'showcase')==='1'} msg={msg}
+      navigation={<span className="detached-name" data-tauri-drag-region><Icon/>{options.title}</span>}
+      palette={()=>document.querySelector<HTMLInputElement>('main input:not([type=checkbox])')?.focus()}/>
+    <div className="shell top-shell detached-shell">
+      <main className="page" data-space={cards?'Cartões':'Dicionários'}>
+        {!api ? error || 'Abrindo a coleção…' : cards ?
+          <CardBrowser api={api} seed={seed}
+            openSource={w=>run(call('readerWindow',{id:w.id,position:w.jumpTo}))}
+            review={card=>run(call('toolWindow',{page:'Revisão',card}))}/>
+          : <Dictionary key={seed} api={api} seed={seed}/>}
+      </main>
+    </div>
+    <ContextMenu/>
+    {(message || (db && error)) && <div className="toast" role="status">{message||error}</div>}
+  </>
+}
+
 function App() {
   const [groupEdit, editGroup] = useState<Work>()
   const [filters, showFilters] = useState(false)
@@ -1658,7 +1728,6 @@ function App() {
     }
   }, [edgeMarker, sandbox, focus, ready])
   const [grid, showGrid] = usePreference(db, 'grid', true)
-  const [compact, collapse] = usePreference(db, 'compact', true)
   const [storedPins, storePins] = usePreference<Pin[]>(db, 'pins', [])
   const pins = storedPins.filter(availablePin)
   // Keep pins for inactive sections on disk without exposing invalid routes.
@@ -1669,6 +1738,7 @@ function App() {
   const [fixed, fix] = usePreference(db, 'library-pin', false)
   const origins = useRef<string[]>([])
   const area = areaOf(tab)
+  const PageIcon = nav.find(([name])=>name===tab)?.[1] ?? House
   const peers = area === 'Biblioteca' ? tools : []
 
   const detail =
@@ -1686,6 +1756,11 @@ function App() {
   }, [])
   const go = (n: Nav, query = '', at?: number) => {
     if (!nav.some(([name]) => name === n)) return
+    if (isTauri() && (n==='Dicionários' || (n==='Cartões' && !['packs','anki','web'].includes(query)))) {
+      showFinder(false)
+      void call('toolWindow',{page:n,seed:query}).catch(e=>msg(notifyError(e)))
+      return
+    }
     if (n === 'Biblioteca') {
       if (query === 'pastas' || query.startsWith('pasta:')) n = 'Pastas'
       if (query === 'frases' || query.startsWith('frases:')) n = 'Buscar frases'
@@ -1732,9 +1807,11 @@ function App() {
   const jump = (i: number) => {
     if (history[i]) go(history[i].tab, history[i].seed, i)
   }
-  const switchMenu = () => {
-    collapse(!compact)
-  }
+  useEffect(()=>{
+    if (!isTauri()) return
+    const off=listen<string>('nagi-review-card',({payload})=>go('Revisão','card:'+payload))
+    return ()=>{void off.then(fn=>fn())}
+  },[tab,seed,index,history])
   const visit = (name: string) => {
     sectionTo('Todas')
     group('')
@@ -1773,7 +1850,11 @@ function App() {
     { name: 'Fila e pastas monitoradas', keys: 'Ctrl Shift P', run: () => prepare({ section: 'fila' }) },
     { name: 'Pastas da coleção', keys: 'Ctrl Shift F', run: () => go('Biblioteca', 'pastas') },
     { name: 'Importar baralho do Anki', keys: '', run: () => go('Cartões', 'anki') },
-    { name: 'Alternar menu lateral', keys: 'Ctrl B', run: switchMenu },
+    { name: 'Explorador de cartões', keys: 'Ctrl B', run: () => go('Cartões') },
+    { name: sandbox?'Fechar demonstração':'Abrir demonstração', keys:'', run: () => {
+      if(sandbox) void getCurrentWindow().close()
+      else void call('demoWindow').catch(e=>msg(notifyError(e)))
+    }},
     { name: 'Atalhos de teclado', keys: '?', run: () => shortcuts(true) },
     ...nav.map(([n, , keys]) => ({
       name: labelOf(n),
@@ -2164,79 +2245,20 @@ function App() {
         video={!!w && ['Vídeo', 'Mangá', 'Novel'].includes(w.kind)}
         msg={msg}
         palette={() => showFinder(true)}
-        collapse={switchMenu}
+        navigation={<div role="navigation" aria-label="Menu principal" className="top-navigation">
+          {primary.map(([name,Icon,shortcut])=>{
+            const label=name==='Configurações'?'Ajustes':labelOf(name)
+            return <Tip key={name} title={label+' · '+shortcut}>
+              <button aria-label={label} aria-current={area===name?'page':undefined} onClick={()=>go(name)}>
+                <Icon/><span>{label}</span>
+              </button>
+            </Tip>
+          })}
+          <Tip title="Lixeira"><button className="top-bin" aria-label="Lixeira" onClick={()=>showBin('all')}><Trash2/><span>Lixeira</span></button></Tip>
+          <Tip title="Atalhos de teclado · ?"><button className="top-help" aria-label="Atalhos de teclado" onClick={()=>shortcuts(true)}><Keyboard/></button></Tip>
+        </div>}
       />
-      <div className={'shell ' + (w ? 'readingmode' : focus ? 'focus' : compact ? 'compact' : '')}>
-        {!w && !focus && (
-          <aside className="sidebar new-rail">
-            <nav>
-              {primary.map(([n, Icon]) => (
-                <React.Fragment key={n}>
-                  <Tip title={labelOf(n)}>
-                    <button
-                      title={labelOf(n)}
-                      aria-label={labelOf(n)}
-                      aria-current={area === n ? 'page' : undefined}
-                      className={area === n ? 'selected' : ''}
-                      onClick={() => go(n)}
-                    >
-                      {area === n && (
-                        <motion.i
-                          layoutId="active"
-                          transition={{ type: 'spring', bounce: 0.13, duration: 0.34 }}
-                        />
-                      )}
-                      <Icon />
-                      <span>{compact && n === 'Configurações' ? 'Ajustes' : labelOf(n)}</span>
-                    </button>
-                  </Tip>
-                </React.Fragment>
-              ))}
-              <hr />
-              {pins.map((p) => (
-                <Tip key={p.label} title={p.label}>
-                  <button className="rail-pin" aria-label={p.label} onClick={() => launch(p)}>
-                    <b>{Array.from(p.label)[0]}</b>
-                    <span>{p.label}</span>
-                  </button>
-                </Tip>
-              ))}
-              <Tip title="Lixeira">
-                <button title="Lixeira" aria-label="Lixeira" onClick={()=>showBin('all')}>
-                  <Trash2/><span>Lixeira</span>
-                </button>
-              </Tip>
-              <Tip title="Personalizar atalhos">
-                <button title="Personalizar atalhos" onClick={() => customize(true)}>
-                  <PinIcon />
-                  <span>{compact ? 'Fixar' : 'Personalizar'}</span>
-                </button>
-              </Tip>
-            </nav>
-            <button className="help-link" title="Atalhos de teclado" onClick={() => shortcuts(true)}>
-              <Keyboard />
-              <span>Atalhos</span>
-              <kbd>?</kbd>
-            </button>
-            <button
-              className="local profile"
-              title={sandbox ? 'Fechar demonstração' : 'Abrir demonstração em outra janela'}
-              onClick={() => {
-                if (sandbox)
-                  getCurrentWindow()
-                    .close()
-                    .catch((e) => msg(notifyError(e)))
-                else call('demoWindow').catch((e) => msg(notifyError(e)))
-              }}
-            >
-              <span className="badge">{sandbox ? <DoorOpen /> : <PanelsTopLeft />}</span>
-              <div>
-                <b>{sandbox ? 'Sair da demo' : 'Demonstração'}</b>
-                <small>{sandbox ? 'Perfil separado' : 'Explorar o Nagi'}</small>
-              </div>
-            </button>
-          </aside>
-        )}
+      <div className={'shell top-shell ' + (w ? 'readingmode' : focus ? 'focus' : '')}>
         {err ? (
           <div className="page error">Não foi possível abrir o perfil. {err}</div>
         ) : !ready ? (
@@ -2248,6 +2270,7 @@ function App() {
             {!focus && !detail && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
               <header className="heading">
                 <div>
+                  <span className="page-emblem"><PageIcon /></span>
                   <h1>
                     {tab === 'Cartões'
                       ? seed === 'anki'
@@ -2274,6 +2297,7 @@ function App() {
                   <div className="local-tabs" aria-label={area}>
                     {peers.map((n) => (
                       <button key={n} aria-pressed={n === tab} onClick={() => go(n)}>
+                        {n==='Biblioteca'?<LibraryBig/>:n==='Pastas'?<FolderOpen/>:<SearchIcon/>}
                         {n === 'Biblioteca' ? 'Coleção' : n}
                       </button>
                     ))}
@@ -2566,7 +2590,7 @@ function App() {
 createRoot(document.getElementById('root')!).render(
   <MotionConfig reducedMotion="user">
     <Provider delayDuration={400}>
-      {readerOptions ? (
+      {detached ? <Detached options={detached}/> : readerOptions ? (
         <>
           <ReaderWindow />
           <ContextMenu />

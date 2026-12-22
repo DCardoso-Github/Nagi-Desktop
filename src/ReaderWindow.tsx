@@ -76,7 +76,6 @@ export function ReaderWindow() {
         video={!!work && work.kind !== 'Escuta'}
         sandbox={setting(db, 'showcase') === '1'}
         msg={msg}
-        collapse={() => {}}
         palette={() => {}}
       />
       <div className="shell readingmode">

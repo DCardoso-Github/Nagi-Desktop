@@ -30,6 +30,7 @@ type Props = {
     n: number,
     source: HTMLCanvasElement | HTMLImageElement,
     idx: number,
+    target: import('./panelCrop').Target,
   ) => void
   msg: (message: string) => void
   children: ReactNode
@@ -170,7 +171,11 @@ export function MangaReader({
       h.y,
     )
     if (!hit) return
-    lookup(hit.text, hit.offset, h.n, el, hit.index)
+    lookup(hit.text, hit.offset, h.n, el, hit.index, {
+      box:(page?.bubbles || pages[h.n]?.bubbles || [])[hit.index].box,
+      width:page?.width ?? (el instanceof HTMLImageElement ? el.naturalWidth : el.width),
+      height:page?.height ?? (el instanceof HTMLImageElement ? el.naturalHeight : el.height),
+    })
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {

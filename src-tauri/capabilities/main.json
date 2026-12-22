@@ -1,7 +1,7 @@
 {
   "identifier": "main",
   "windows": [
-    "main", "reader-*"
+    "main", "reader-*", "cards", "dictionary"
   ],
   "permissions": [
     "core:default",

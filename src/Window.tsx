@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Search,
-  PanelLeft,
   Sun,
   Moon,
   Maximize,
@@ -39,7 +38,7 @@ export function WindowBar({
   back,
   forward,
   sandbox,
-  collapse,
+  navigation,
   palette,
   capture,
   reading,
@@ -49,7 +48,7 @@ export function WindowBar({
   back?: () => void
   forward?: () => void
   sandbox: boolean
-  collapse: () => void
+  navigation?: ReactElement
   capture?: () => void
   palette: () => void
   reading: boolean
@@ -153,9 +152,9 @@ export function WindowBar({
     <div className="titlebar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
         <img src={logo} alt="" />
-        Nagi{!reading && tool('Alternar menu', <PanelLeft />, collapse)}
+        Nagi
       </div>
-      {!reading && (
+      {!reading && (back || forward || capture) && (
         <div className="journey">
           <button title="Voltar" aria-label="Voltar" disabled={!back} className="chrome" onClick={back}>
             <ChevronLeft />
@@ -171,12 +170,7 @@ export function WindowBar({
           </button>
         </div>
       )}
-      {!reading && (
-        <button className="omnibox" onClick={palette}>
-          <Search />
-          Buscar ou executar um comando<kbd>Ctrl K</kbd>
-        </button>
-      )}
+      {!reading && navigation}
       <div className="actions">
         {!reading && capture && tool('Capturas da imersão', <Layers3 />, capture)}
         {sandbox && <span className="sandbox">Demo</span>}

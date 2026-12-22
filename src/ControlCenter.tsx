@@ -77,14 +77,15 @@ export function SchedulePanel({ api }: { api: Services }) {
 }
 
 export function StoragePanel({ api }: { api: Services }) {
-  const [paths, show] = useState<{root:string;library:string}>()
-  const [action, choose] = useState<'organize' | 'move'>()
+  const [paths, show] = useState<{root:string;library:string;cardMedia:string}>()
+  const [action, choose] = useState<'organize' | 'move' | 'cards'>()
+  const [separate, setSeparate] = useState(true)
   const [folder, setFolder] = useState('')
   const [busy, setBusy] = useState(false)
   const [step, status] = useState('')
   const [error, fail] = useState('')
   useEffect(() => {
-    void call<{root:string;library:string}>('storage',{op:'info'}).then(show).catch(e => fail(notifyError(e)))
+    void call<{root:string;library:string;cardMedia:string}>('storage',{op:'info'}).then(show).catch(e => fail(notifyError(e)))
     const off = listen<string>('storage-progress', e => status(e.payload))
     return () => { void off.then(fn => fn()).catch(() => {}) }
   },[])
@@ -104,10 +105,10 @@ export function StoragePanel({ api }: { api: Services }) {
     status('Aguarde a conclusão')
     try {
       await finishCaptures()
-      const result=await call<{count:number}>('storage',{op:action,folder})
+      const result=await call<{count:number;extra?:number}>('storage',{op:action,folder,separate})
       if (action === 'move') { status('Reiniciando o Nagi…');return }
       await api.refresh()
-      api.msg(result.count ? 'Organização concluída · ' + result.count + ' registros atualizados.' : 'A biblioteca já está organizada.')
+      api.msg(action === 'cards' ? 'Mídias organizadas · ' + result.count + ' vínculos atualizados · ' + (result.extra || 0) + ' arquivos do Anki separados.' : result.count ? 'Organização concluída · ' + result.count + ' registros atualizados.' : 'A biblioteca já está organizada.')
       choose(undefined)
     } catch (e) { fail(notifyError(e)) }
     finally { setBusy(false) }
@@ -122,15 +123,25 @@ export function StoragePanel({ api }: { api: Services }) {
         <button className="primary" onClick={() => {fail('');choose('organize')}}><FolderTree /> Organizar biblioteca</button>
         <button className="secondary" onClick={pick}><FolderInput /> Alterar pasta</button>
       </div>
+      <div className="card-storage">
+        <div className="location"><small>Mídias dos cartões</small><strong>{paths.cardMedia}</strong></div>
+        <p>Baralho e sub-baralhos → Cartão → Pronúncia, frases e imagens</p>
+        <button className="secondary" onClick={()=>{fail('');choose('cards')}}><FolderTree/> Organizar mídias dos cartões</button>
+      </div>
     </>}
     {!action && error && <small role="alert">{error}</small>}
-    {action && <Modal title={action==='move'?'Transferir dados e biblioteca':'Organizar biblioteca'}
+    {action && <Modal title={action==='move'?'Transferir dados e biblioteca':action==='cards'?'Organizar mídias dos cartões':'Organizar biblioteca'}
       close={() => {if(!busy)choose(undefined)}}>
       <div className="stack">
         {action==='move' ? <>
           <b style={{overflowWrap:'anywhere'}}>{folder.replace(/[\\/]$/, '')}\\Nagi</b>
           <p>O Nagi criará uma nova pasta com as obras, cartões, históricos, dicionários e componentes. Você precisa de espaço para a cópia completa. A pasta anterior será mantida.</p>
           <small>Após conferir os arquivos, o aplicativo reiniciará na nova pasta. Mantenha a unidade conectada.</small>
+        </> : action==='cards' ? <>
+          <b>Um diretório para cada cartão</b>
+          <p>Os anexos salvos receberão nomes por função e número da frase. O Nagi atualizará os vínculos dos cartões, inclusive os da lixeira.</p>
+          <label className="extra-files"><input type="checkbox" disabled={busy} checked={separate} onChange={e=>setSeparate(e.target.checked)}/>
+          <span>Separar arquivos antigos do Anki sem vínculo<small>Guardar em Sem vínculo → Anki, por tipo de mídia. Nenhum cartão será recriado.</small></span></label>
         </> : <>
           <b>Biblioteca → Tipo → Obra → Episódios ou volumes</b>
           <p>Os arquivos já copiados receberão nomes organizados. As legendas e narrações vinculadas acompanham a obra. Seus originais ficam no lugar.</p>
@@ -140,7 +151,7 @@ export function StoragePanel({ api }: { api: Services }) {
         {error && <p role="alert">{error}</p>}
         <div className="line filters">
           <button className="secondary" disabled={busy} onClick={() => choose(undefined)}>Cancelar</button>
-          <button className="primary" disabled={busy} onClick={run}>{action==='move'?'Copiar e reiniciar':'Organizar agora'}</button>
+          <button className="primary" disabled={busy} onClick={run}>{action==='move'?'Copiar e reiniciar':action==='cards'?'Organizar anexos':'Organizar agora'}</button>
         </div>
       </div>
     </Modal>}

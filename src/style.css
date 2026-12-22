@@ -440,7 +440,7 @@ kbd {
   transition: width 0.28s cubic-bezier(0.2, 0.75, 0.2, 1);
   white-space: nowrap;
 }
-nav {
+:where(.sidebar) nav {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -457,10 +457,10 @@ nav {
   color: var(--muted);
   padding: 27px 14px 9px;
 }
-nav .navtitle:first-child {
+:where(.sidebar) nav .navtitle:first-child {
   padding-top: 21px;
 }
-nav button {
+:where(.sidebar) nav button {
   position: relative;
   isolation: isolate;
   justify-content: flex-start;
@@ -472,33 +472,33 @@ nav button {
   border-radius: 12px;
   gap: 14px;
 }
-nav button:hover {
+:where(.sidebar) nav button:hover {
   background: var(--soft);
   color: var(--ink);
 }
-nav button.selected {
+:where(.sidebar) nav button.selected {
   color: var(--hl);
   font-weight: 650;
 }
-nav button i {
+:where(.sidebar) nav button i {
   z-index: -1;
   position: absolute;
   inset: 0;
   background: var(--active);
   border-radius: inherit;
 }
-nav svg {
+:where(.sidebar) nav svg {
   width: 20px;
   height: 20px;
   transition: transform 0.22s;
 }
-nav button:hover svg {
+:where(.sidebar) nav button:hover svg {
   transform: translateY(-1px) scale(1.09);
 }
-nav button:last-child {
+:where(.sidebar) nav button:last-child {
   margin-top: auto;
 }
-nav em {
+:where(.sidebar) nav em {
   margin-left: auto;
   border-radius: 8px;
   padding: 1px 7px;
@@ -1638,14 +1638,14 @@ progress::-webkit-progress-value {
   }
   .local div,
   .navtitle,
-  nav span,
-  nav em {
+  :where(.sidebar) nav span,
+  :where(.sidebar) nav em {
     display: none;
   }
-  nav {
+  :where(.sidebar) nav {
     padding-top: 16px;
   }
-  nav button {
+  :where(.sidebar) nav button {
     justify-content: center;
   }
   .brand {
@@ -1689,7 +1689,7 @@ progress::-webkit-progress-value {
   .navtitle {
     padding: 15px 14px 6px;
   }
-  nav button {
+  :where(.sidebar) nav button {
     height: 40px;
   }
   .heading {

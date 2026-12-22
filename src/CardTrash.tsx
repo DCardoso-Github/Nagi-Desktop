@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ChevronRight, CircleAlert, Layers3, LibraryBig, Search, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Sparkles, ListFilter, ChevronRight, CircleAlert, Layers3, LibraryBig, Search, Trash2, Undo2, X } from 'lucide-react'
 import { call, notifyError, num } from './core'
 import { Modal, type Services } from './ui'
 import { wake } from './processing'
 
-type Kind='card'|'deck'|'work'
-type Item={kind:Kind;id:string;name:string;reading:string;deck:string;batch:string;stamp:number;amount:number}
+import { trashView, itemKey as key, type Kind, type Item, type Sort } from './trashView'
 type Request={op:'list'}|{op:'deck';deck:string}|{op:'cards';ids:string[]}
 const kinds=[['deck','Baralhos',Layers3],['card','Cartões',BookOpen],['work','Obras',LibraryBig]] as const
-const normalize=(value:string)=>value.normalize('NFKC').toLowerCase().trim()
 const amount=(n:number)=>num(n)+(n===1?' cartão':' cartões')
 export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>void;changed?:()=>void;initial?:Kind}) {
   const [list,load]=useState<Item[]>()
@@ -21,14 +19,12 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
   const [busy,wait]=useState(false)
   const [error,fail]=useState('')
   const [notice,say]=useState('')
-  const key=(r:Item)=>r.kind+'/'+r.id
+  const [order,sort]=useState<Sort>('new')
   const reload=()=>call<Item[]>('recycleList').then(load)
   useEffect(()=>{void reload().catch(e=>fail(notifyError(e)))},[])
   const all=list||[]
   const root=all.filter(r=>!r.batch)
-  const term=normalize(query)
-  const matches=all.filter(r=>(tab==='all'?!r.batch:tab===r.kind)&&(!deck||r.batch===deck.id) &&
-    normalize(r.name+' '+r.reading+' '+r.deck).includes(term))
+  const matches=trashView(all,tab,query,order,deck?.id)
   const size=50
   const start=Math.min(page,Math.max(0,Math.ceil(matches.length/size)-1))*size
   const visible=matches.slice(start,start+size)
@@ -55,7 +51,8 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
   const cards=pending?.reduce((n,r)=>n+(r.kind==='work'?0:r.amount),0)||0
   const works=pending?.filter(r=>r.kind==='work').length||0
   const decks=pending?.filter(r=>r.kind==='deck').length||0
-  return <Modal title="Lixeira" wide close={dismiss}>
+  const categories=[['all','Todos',Trash2],...kinds] as const
+  return <Modal title="Lixeira" wide close={dismiss} heading={<span className="dialog-name"><Trash2/> Lixeira</span>}>
     <div className="recycle">
       {pending ? <section className="bin-confirm stack">
         <CircleAlert/>
@@ -71,35 +68,43 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
           <button className="primary erase" disabled={busy} onClick={()=>void apply(pending,true)}><Trash2/>{busy?'Apagando…':'Apagar definitivamente'}</button>
         </footer>
       </section> : <>
-        <nav>
-          <button disabled={busy} aria-pressed={tab==='all'} onClick={()=>section('all')}><Trash2/> Todos</button>
-          {kinds.map(([k,title,Icon])=><button key={k} disabled={busy} aria-pressed={tab===k} onClick={()=>section(k)}>
-            <Icon/>{title}<small>{num(all.filter(r=>r.kind===k).length)}</small>
+        <div className="bin-categories" role="group" aria-label="Filtrar por tipo">
+          {categories.map(([k,title,Icon])=><button key={k} disabled={busy} aria-pressed={tab===k} onClick={()=>section(k)}>
+            <Icon/>{title}<small>{num(k==='all'?root.length:all.filter(r=>r.kind===k).length)}</small>
           </button>)}
-        </nav>
-        {deck?<button disabled={busy} className="textbtn" onClick={()=>section('deck')}><ArrowLeft/>{deck.name}</button>:
-          <small>{tab==='all'?'Os cartões de um baralho excluído aparecem agrupados. Abra o baralho para escolher cartões individuais.':
-            tab==='card'?'Inclui cartões que foram para a lixeira junto com o baralho.':'Selecione um ou mais itens para restaurar ou apagar.'}</small>}
-        <label className="study-query"><Search/><input type="search" placeholder="Buscar por nome, leitura, tipo ou baralho" value={query} disabled={busy} onChange={e=>{search(e.target.value);reset()}}/></label>
+        </div>
+        {notice && <div className="bin-notice" role="status"><Check/>{notice}</div>}
+        {!list ? <div className="bin-empty">{error?<button className="secondary" onClick={()=>{fail('');void reload().catch(e=>fail(notifyError(e)))}}>Tentar novamente</button>:'Carregando…'}</div> :
+        !root.length ? <div className="bin-empty">
+          <div className="bin-art" aria-hidden="true"><Sparkles/><Trash2/><Check/></div>
+          <h3>A lixeira está vazia</h3>
+          <p>Baralhos, cartões e obras excluídos aparecerão aqui.<br/>Você poderá restaurá-los ou apagá-los de vez.</p>
+        </div> : <>
+        {deck && <button disabled={busy} className="textbtn bin-back" onClick={()=>section('deck')}><ArrowLeft/>{deck.name}</button>}
+        <div className="bin-query">
+          <label className="query-box"><Search/><input type="search" aria-label="Buscar na lixeira" placeholder="Buscar nome, leitura ou baralho" value={query} disabled={busy} onChange={e=>{search(e.target.value);reset()}}/></label>
+          <label className="bin-sort"><ListFilter/><select aria-label="Ordenar" value={order} disabled={busy} onChange={e=>{sort(e.target.value as Sort);turn(0)}}>
+            <option value="new">Mais recentes</option><option value="old">Mais antigos</option><option value="name">Nome</option>
+          </select></label>
+        </div>
+        {!total?<div className="bin-empty"><Search/><h3>{query?'Nenhum resultado':'Nenhum item nesta categoria'}</h3>
+          <button className="textbtn" onClick={()=>section('all')}>Ver todos os itens</button></div>:<>
         <div className="bin-tools">
-          <button disabled={!total||busy} aria-pressed={everything} onClick={()=>pick(everything?new Set():new Set(matches.map(key)))}>
-            {everything?<X/>:<CheckSquare/>}{everything?'Limpar seleção':'Selecionar todos'} · {num(total)}
-          </button>
-          {tab==='work' && !query && matches.some(r=>r.deck==='Mangá') && <button disabled={busy} onClick={()=>search('Mangá')}>Filtrar mangás</button>}
+          <label><input type="checkbox" disabled={busy} checked={everything} ref={node=>{if(node)node.indeterminate=!!selected.length&&!everything}} onChange={()=>pick(everything?new Set():new Set(matches.map(key)))}/>
+            {everything?'Limpar seleção':'Selecionar todos'} · {num(total)}</label>
           <span className="grow"/>
-          {start>0||total>size?<><small>{num(start+1)}–{num(start+visible.length)} de {num(total)}</small>
+          {total>size?<><small>{num(start+1)}–{num(start+visible.length)} de {num(total)}</small>
             <button disabled={busy||!start} aria-label="Página anterior" onClick={()=>turn(start/size-1)}><ArrowLeft/></button>
             <button disabled={busy||start+size>=total} aria-label="Próxima página" onClick={()=>turn(start/size+1)}><ArrowRight/></button></>:null}
         </div>
         <div className="bin-list" key={start+'-'+tab+'-'+query}>
-          {!list&&!error?<small>Carregando…</small>:!total && <small>{root.length?'Nenhum item neste filtro.':'A lixeira está vazia.'}</small>}
           {visible.map(r=>{
             const Icon=r.kind==='deck'?Layers3:r.kind==='card'?BookOpen:LibraryBig
-            return <article key={key(r)} data-kind={r.kind}>
+            return <article key={key(r)} data-kind={r.kind} data-picked={picks.has(key(r))}>
               <label><input type="checkbox" aria-label={'Selecionar '+r.name} disabled={busy} checked={picks.has(key(r))} onChange={e=>{
                 const next=new Set(picks);if(e.target.checked)next.add(key(r));else next.delete(key(r));pick(next)
               }}/>
-                <Icon/><span><b>{r.name}</b>{r.reading && <small> · {r.reading}</small>}
+                <Icon/><span><b>{r.name}{r.reading && <small> · {r.reading}</small>}</b>
                 <small>{r.kind==='deck'?amount(r.amount):r.deck}{r.stamp>1?' · '+new Date(r.stamp).toLocaleDateString('pt-BR'):''}</small></span>
               </label>
               {r.kind==='deck' && !!r.amount && <button className="textbtn" disabled={busy} onClick={()=>section('card',r)}>Ver cartões<ChevronRight/></button>}
@@ -109,13 +114,19 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
           })}
         </div>
         <footer>
-          {tab==='all'&&!query&&!selected.length && <button className="textbtn erase" disabled={busy||!root.length} onClick={()=>confirm(root)}>Esvaziar lixeira</button>}
-          <span className="grow"/><small>{num(selected.length)} {selected.length===1?'selecionado':'selecionados'}</small>
-          <button className="secondary erase" disabled={busy||!selected.length} onClick={()=>confirm(selected)}><Trash2/> Apagar</button>
-          <button className="primary" disabled={busy||!selected.length} onClick={()=>void apply(selected)}><Undo2/> Restaurar</button>
+          {!selected.length ? <>
+            {tab==='all'&&!query && <button className="textbtn erase" disabled={busy} onClick={()=>confirm(root)}><Trash2/>Esvaziar lixeira</button>}
+            <span className="grow"/><small>{tab==='all'?'Os cartões de cada baralho ficam agrupados.':'Selecione itens para agir em conjunto.'}</small>
+          </>:<>
+            <button className="textbtn" aria-label="Limpar seleção" disabled={busy} onClick={()=>pick(new Set())}><X/>{num(selected.length)} {selected.length===1?'selecionado':'selecionados'}</button>
+            <span className="grow"/>
+            <button className="secondary erase" disabled={busy} onClick={()=>confirm(selected)}><Trash2/> Apagar</button>
+            <button className="primary" disabled={busy} onClick={()=>void apply(selected)}><Undo2/> Restaurar</button>
+          </>}
         </footer>
+        </>}
+        </>}
       </>}
-      {notice && <small role="status">{notice}</small>}
       {error && <p role="alert">{error}</p>}
     </div>
   </Modal>

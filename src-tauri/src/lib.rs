@@ -374,10 +374,12 @@ async fn request(
             updates::run(&app, &root, &payload).map_err(|e| format!("{e:#}"))
         }).await.map_err(|e| e.to_string())?;
     }
-    if action == "readerWindow" || action == "audioFocus" {
+    if action == "readerWindow" || action == "toolWindow" || action == "audioFocus" {
         return tauri::async_runtime::spawn_blocking(move || {
             if action == "readerWindow" {
                 desktop::open(&app, &payload)
+            } else if action == "toolWindow" {
+                desktop::tool(&app, &payload)
             } else {
                 app.state::<desktop::Audio>().handle(&app, &label, &payload)
             }

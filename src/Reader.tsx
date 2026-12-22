@@ -2,6 +2,7 @@ import { clipWindow, joinedCues, selectLine, validClip, type Bounds } from './su
 import { finishCaptures } from './core'
 import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
 import { NovelReader, BookBar } from './NovelReader'
+import { panelImage, type Target as PanelTarget } from './panelCrop'
 import { MangaReader } from './MangaReader'
 import { Mpv, type Transport } from './Mpv'
 import { Bookmark, ScanText, ChartNoAxesCombined, AudioLines, Pause } from 'lucide-react'
@@ -649,6 +650,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     hit?: Hit,
     anchor?: HTMLElement,
     mangaImage?: HTMLCanvasElement | HTMLImageElement,
+    target?: PanelTarget,
   ) {
     clearTimeout(hovering.current)
     if (document.querySelector('.minipop[aria-busy="true"]')) return
@@ -693,13 +695,18 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     const im = image.current,
       can = canvas.current
     try {
-      if (mangaImage)
-        jpeg =
-          mangaImage instanceof HTMLImageElement
-            ? pic(mangaImage, mangaImage.naturalWidth, mangaImage.naturalHeight)
-            : pic(mangaImage, mangaImage.width, mangaImage.height)
-      else if (im?.naturalWidth) jpeg = pic(im, im.naturalWidth, im.naturalHeight)
-      if (!mangaImage && pdf && can) jpeg = pic(can, can.width, can.height)
+      const pageSource = mangaImage ?? (pdf ? can : im)
+      if(comic && pageSource) {
+        const candidates=boxes?.bubbles||pages[line]?.bubbles||[]
+        const found=target?undefined:(bubble?.text===sentence?bubble:candidates.find(b=>b.text===sentence))
+        if(!target && found)target={
+          box:found.box,
+          width:boxes?.width || im?.naturalWidth || can?.width || 0,
+          height:boxes?.height || im?.naturalHeight || can?.height || 0,
+        }
+        if(target) jpeg=panelImage(pageSource,target)
+      } else if(im?.naturalWidth) jpeg=pic(im,im.naturalWidth,im.naturalHeight)
+      else if(pdf && can) jpeg=pic(can,can.width,can.height)
     } catch {
       api.msg('O recorte não está disponível para esta imagem.')
     }
@@ -778,7 +785,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  function clickable(sentence: string, line = i, c = cue, pickWord = false) {
+  function clickable(sentence: string, line = i, c = cue, pickWord = false, panel?:PanelTarget) {
     let offset = 0
     return (
       <span
@@ -794,7 +801,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           if (!anchor || anchor.parentElement !== event.currentTarget) return
           event.stopPropagation()
           if (timed && c && c !== cue) seek(c.s)
-          capture(sentence, Number(anchor.dataset.character), line, c, undefined, anchor)
+          capture(sentence, Number(anchor.dataset.character), line, c, undefined, anchor, undefined, panel)
         }}
       >
         {withReadings(
@@ -818,7 +825,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                     )
                       return
                     if (timed && c && c !== cue) seek(c.s)
-                    capture(sentence, start, line, c, undefined, anchor)
+                    capture(sentence, start, line, c, undefined, anchor, undefined, panel)
                   }, 120)
                 }}
                 onPointerLeave={() => clearTimeout(hovering.current)}
@@ -834,7 +841,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                     return
                   }
                   if (timed && c && c !== cue) seek(c.s)
-                  capture(sentence, start, line, c, undefined, e.currentTarget)
+                  capture(sentence, start, line, c, undefined, e.currentTarget, undefined, panel)
                 }}
               >
                 {char}
@@ -1677,11 +1684,11 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           boxes={boxes}
           move={page}
           msg={api.msg}
-          lookup={(text, offset, n, source, idx) => {
+          lookup={(text, offset, n, source, idx, target) => {
             write(text)
             setEditingBubble(boxes && n === i ? idx : null)
             cut('')
-            capture(text, offset, n, undefined, undefined, undefined, source)
+            capture(text, offset, n, undefined, undefined, undefined, source, target)
           }}
         >
           <aside className="transcript stack">
@@ -1710,7 +1717,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             </button>
             <h3>Texto da página</h3>
             {boxes?.bubbles.length ? (
-              <small>Use Shift sobre a página ou sobre o texto reconhecido.</small>
+              <small>Use Shift no balão para recortar o quadro. Para ajustar a área, use OCR do balão.</small>
             ) : null}
             {boxes?.bubbles.map((b, k) => (
               <section key={k}>
@@ -1729,7 +1736,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                       ? 'Conferir'
                       : 'Editar'}
                 </button>
-                <div className="jtext">{clickable(b.text)}</div>
+                <div className="jtext">{clickable(b.text,i,cue,false,{box:b.box,width:boxes!.width,height:boxes!.height})}</div>
               </section>
             ))}
             {body && !bubble && <div className="jtext">{clickable(body)}</div>}

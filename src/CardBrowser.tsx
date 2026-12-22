@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useCardTrash } from './CardTrash'
 import { CardFields, fields } from './CardFields'
 import { Trash2, RotateCcw, Maximize2, Minimize2, CalendarDays, Activity, Library, GraduationCap, BookOpen, CalendarPlus, CircleCheck, CircleX, CalendarClock, Sparkles, Brain, ListChecks, PencilLine } from 'lucide-react'
@@ -88,6 +89,9 @@ export function CardBrowser({
     [groups],
   )
   const [query, set] = useState(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
+  useEffect(() => {
+    if (seed) set(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
+  }, [seed])
   const q = useDeferredValue(query)
   const [saved, save] = usePreference<string[]>(db, 'explorer.search', [])
   const [grouped, group] = usePreference(db, 'groupTerms', true)
