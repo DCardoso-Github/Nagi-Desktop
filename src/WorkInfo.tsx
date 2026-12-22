@@ -5,6 +5,7 @@ import { Artwork } from './Artwork'
 import { type Work, call, url, num, time, notifyError } from './core'
 import { libraryTitle, localInfo } from './identity'
 import { partOf } from './series'
+import { decision, plannedTitle } from './partPlan'
 const labels: Record<string, string> = {
   FINISHED: 'Concluída',
   RELEASING: 'Em lançamento',
@@ -130,7 +131,8 @@ export function PartCards({
           const part = partOf(x)
           const available = !!x.path
           const info = localInfo(x)
-          const displayTitle = info && x.metadata ? libraryTitle(info, meta(x)) : x.title
+          const reviewed = decision(x)
+          const displayTitle = reviewed ? plannedTitle(reviewed,x.kind) : info && x.metadata ? libraryTitle(info, meta(x)) : x.title
           const label =
             part.number != null
               ? part.label
@@ -149,7 +151,7 @@ export function PartCards({
                   {available && <Play fill="currentColor" />}
                 </span>
                 <strong>{label}</strong>
-                <span>{displayTitle}</span>
+                <span>{reviewed?.title || displayTitle}</span>
                 <small>{x.progress || x.status}</small>
               </button>
               {items.length > 1 && (

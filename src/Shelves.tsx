@@ -3,7 +3,8 @@ import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { groupSummary, collections, partOf, type Series } from './series'
 import { useState, useRef } from 'react'
 import { deckGroups } from './deckGroups'
-import { Ellipsis } from 'lucide-react'
+import { Ellipsis, ListOrdered } from 'lucide-react'
+import { decision, plannedTitle } from './partPlan'
 import {
   ArrowRight,
   BookOpen,
@@ -57,11 +58,12 @@ export type Go = (
   seed?: string,
 ) => void
 export const titleOf = (w: Work) =>
+  (decision(w)?.customTitle ? plannedTitle(decision(w)!,w.kind) : '') ||
   (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
   meta(w).title ||
   w.title
 const mediaLabel = (w: Work) =>
-  w.kind === 'Novel' ? 'Leitura' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
+  w.kind === 'Novel' ? 'Novel' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
 function unitOf(w: Work) {
   if (w.progress) return w.progress
   if (w.chapterCount) return w.chapterCount + ' capítulos'
@@ -131,6 +133,7 @@ export function Tile({
   )
 }
 export function WorkPage({
+  organize,
   api,
   w,
   log,
@@ -144,6 +147,7 @@ export function WorkPage({
   log: (s?: Session) => void
   stage: (w: Work) => void
   go: Go
+  organize: () => void
   menu: () => void
   back: () => void
 }) {
@@ -180,6 +184,7 @@ export function WorkPage({
           Voltar
         </button>
         <div className="line">
+          {!!w.path&&<button className="secondary" onClick={organize}><ListOrdered/>Organizar partes</button>}
           <IdentityButton w={w} api={api} />
           <button className="secondary" onClick={() => log()}>
             <NotebookPen />
@@ -199,7 +204,7 @@ export function WorkPage({
             <Icon />
             {mediaLabel(w)} · {w.status}
           </span>
-          <h1>{grouped ? group.title : info.title || titleOf(w)}</h1>
+          <h1>{grouped ? group.title : titleOf(w)}</h1>
           {(info.alt || info.english) && (
             <p className="part-caption">
               {[...new Set([info.alt, info.english].filter((x) => x && x !== info.title))].join(' · ')}

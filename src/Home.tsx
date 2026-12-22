@@ -25,11 +25,11 @@ import {
   type Indicator,
 } from './navigation'
 import { type Services, Modal, iconOf } from './ui'
-import { type Work, num, dateLabel } from './core'
+import { type Work, num } from './core'
 import { activity, setting } from './jlpt'
 import { Goals } from './StudyPath'
 import { Artwork } from './Artwork'
-import { collections, partOf } from './series'
+import { partOf } from './series'
 import { titleOf, type Go } from './Shelves'
 
 type Actions = { api: Services; go: Go; open: (w: Work) => void; stage: (w: Work) => void }
@@ -54,6 +54,11 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
   return (
     <>
       <section className="summary-strip" aria-label="Atividade de hoje">
+        <div className="today-top"><h2>Seu dia</h2>
+          <button className="icon" aria-label="Personalizar atividade" title="Personalizar atividade" onClick={()=>set(true)}>
+            <SlidersHorizontal/>
+          </button>
+        </div>
         {metrics.map((m) => {
           const i = indicators.indexOf(m)
           if (i < 0) return null
@@ -95,14 +100,10 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
           )
         })}
         {!metrics.length && <span>Atividade de hoje</span>}
-        <button
-          className="icon"
-          aria-label="Personalizar atividade"
-          title="Personalizar atividade"
-          onClick={() => set(true)}
-        >
-          <SlidersHorizontal />
-        </button>
+        {metrics.includes('Meta de imersão')&&<div className="today-goal">
+          <progress aria-label="Meta de hoje" max={minutes} value={Math.min(minutes,today.minutes)}/>
+          <small>{today.minutes>=minutes?'Meta de hoje concluída':(minutes-today.minutes)+' min para completar a meta'}</small>
+        </div>}
       </section>
       {custom && (
         <Modal title="Atividade no Início" close={() => set(false)}>
@@ -189,11 +190,7 @@ function Rail({
       <div className="line spread">
         <h2>{title}</h2>
         <div className="line">
-          {!recent && (
-            <button className="textbtn" onClick={() => go('Biblioteca')}>
-              Ver biblioteca <ArrowRight />
-            </button>
-          )}
+
           {overflow && (
             <div className="rail-controls">
               <button className="icon" aria-label={'Voltar em ' + title} onClick={() => scroll(-1)}>
@@ -271,83 +268,53 @@ function Rail({
     </section>
   )
 }
-function Recents({ api, open, stage }: Omit<Actions, 'go'>) {
-  const { db } = api
-  const lists = useMemo(() => {
-    const groups = collections(db.works, db.settings)
-    const last = new Map<string, number>()
-    for (const s of db.sessions)
-      if (!s.manual || Number(s.seconds) > 0) last.set(s.work, Math.max(last.get(s.work) || 0, s.stamp))
-    return [(w: Work) => w.added || 0, (w: Work) => last.get(w.id) || 0].map((when) =>
-      groups
-        .map((g) => {
-          const work = g.items.reduce((a, b) => (when(b) > when(a) ? b : a))
-          return { work, title: g.items.length > 1 ? g.title : titleOf(work), stamp: when(work) }
-        })
-        .filter((row) => row.stamp)
-        .sort((a, b) => b.stamp - a.stamp)
-        .slice(0, 5),
-    )
-  }, [db])
-  return (
-    <div className="recent-pair">
-      {lists.map((list, i) => (
-        <section key={i}>
-          <h2>{i?<Clock3/>:<Sparkles/>}{i ? 'Sessões recentes' : 'Adicionadas recentemente'}</h2>
-          <div className="recent-list">
-            {list.map(({ work, title, stamp }) => (
-              <button
-                key={work.id}
-                data-work-id={work.id}
-                data-origin={(i ? 'session' : 'added') + work.id}
-                onClick={() => (i ? stage(work) : open(work))}
-                title={title}
-              >
-                <span>
-                  <Artwork work={work} />
-                </span>
-                <div>
-                  <b>{title}</b>
-                  <small>
-                    {[
-                      work.kind,
-                      i ? work.progress : partOf(work).number != null ? partOf(work).label : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </small>
-                </div>
-                <small>{dateLabel(stamp)}</small>
-                {i ? <Play /> : <ChevronRight />}
-              </button>
-            ))}
-            {!list.length && <p>{i ? 'Nenhuma sessão registrada.' : 'Nenhuma obra adicionada.'}</p>}
-          </div>
-        </section>
-      ))}
+
+function Spotlight({row,stage,open,go}:Omit<Actions,'api'>&{row?:ReturnType<typeof dashboardLists>['ongoing'][number]}) {
+  if(!row)return <section className="start-collection panel">
+    <BookOpen/><h2>Sua próxima leitura</h2><p>Adicione uma obra ou escolha um título da sua coleção.</p>
+    <button className="secondary" onClick={()=>go('Biblioteca')}>Ver biblioteca <ArrowRight/></button>
+    <button className="textbtn" onClick={()=>go('Configurações','components')}>Dicionários, áudios e motores</button>
+  </section>
+  const {series,current,newest,update}=row
+  const work=current??newest
+  const Icon=iconOf(work.kind)
+  const name=series.items.length>1?series.title:titleOf(work)
+  const cover=work.cover||work.autoCover?work:series.items.find(x=>x.cover||x.autoCover)??work
+  const part=partOf(work)
+  const position=[part.number!=null?part.label:null,work.progress||work.status].filter(Boolean).join(' · ')
+  return <section className="spotlight" data-work-id={work.id}>
+    <div className="spotlight-copy">
+      <span className="spotlight-type"><Icon/>{work.kind} {update&&<b>Nova parte</b>}</span>
+      <h2 lang="ja" title={name}>{name}</h2>
+      <p>{position}</p>
+      <div className="line wrap">
+        {!!work.path&&<button className="primary" data-origin={'play'+work.id} onClick={()=>stage(work)}>
+          <Play fill="currentColor"/>{current?'Continuar':'Começar'}
+        </button>}
+        <button className="textbtn" data-origin={work.id} onClick={()=>open(work)}>Ver obra <ChevronRight/></button>
+      </div>
     </div>
-  )
+    <button className="spotlight-cover" aria-label={'Abrir ficha de '+name} onClick={()=>open(work)}>
+      <Artwork work={cover}/>
+    </button>
+  </section>
 }
-export function Home({ api, go, open, stage, now }: Actions & { now: number }) {
-  const { ongoing, recent } = useMemo(() => dashboardLists(api.db), [api.db])
-  return (
-    <div className="home-sections">
-      <Summary api={api} go={go} now={now} />
-      <Rail title="Continuar" rows={ongoing} open={open} stage={stage} go={go} />
-      {!ongoing.length && !!recent.length && (
-        <Rail title="Começar" recent rows={recent} open={open} stage={stage} go={go} />
-      )}
-      {!!api.db.works.length && <Recents api={api} open={open} stage={stage} />}
-      {!api.db.works.length && (
-        <section className="panel">
-          <h2>Sua primeira obra</h2>
-          <p>Use Adicionar obra para importar um livro, mangá, vídeo ou audiobook.</p>
-          <button onClick={() => go('Biblioteca')}>
-            Minha biblioteca <ArrowRight />
-          </button>
-          <button className="textbtn" onClick={() => go('Configurações','components')}>Instalar dicionários, áudios e motores <ArrowRight /></button>
-        </section>
-      )}
+
+export function Home({api,go,open,stage,now}:Actions&{now:number}) {
+  const {ongoing,recent}=useMemo(()=>dashboardLists(api.db),[api.db.works,api.db.sessions,api.db.settings])
+  const first=ongoing[0]??recent[0]
+  const rest=ongoing.slice(1)
+  const added=recent.slice(ongoing.length?0:1)
+  return <div className="home-sections study-home">
+    <div className="home-today">
+      <Spotlight row={first} stage={stage} open={open} go={go}/>
+      <Summary api={api} go={go} now={now}/>
     </div>
-  )
+    {!!first&&<div className="home-shortcuts">
+      <button className="textbtn" onClick={()=>go('Biblioteca')}>Ver biblioteca <ArrowRight/></button>
+      <button className="textbtn" onClick={()=>go('Progresso')}><Clock3/>Progresso e histórico</button>
+    </div>}
+    <Rail title="Em andamento" rows={rest} open={open} stage={stage} go={go}/>
+    <Rail title="Adicionadas recentemente" recent rows={added} open={open} stage={stage} go={go}/>
+  </div>
 }

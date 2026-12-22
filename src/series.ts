@@ -1,3 +1,4 @@
+import { decision, identityFor } from './partPlan'
 import { identifyName, localInfo, partCounter, type Candidate } from './identity'
 import type { Work, Data } from './core'
 
@@ -9,6 +10,12 @@ const canon = (s: string) =>
     .replace(/[\p{P}\p{Z}\s]/gu, '')
 export const seriesSetting = (w: Work) => 'series:' + w.id
 export function partOf(w: Work) {
+  const reviewed = decision(w)
+  if (reviewed) {
+    const parsed = identityFor(reviewed, w.kind)
+    return {parsed, number:reviewed.number ?? undefined, season:parsed.season, chapter:parsed.chapter,
+      label:partCounter(parsed) || w.kind}
+  }
   const info = localInfo(w),
     parsed = identifyName({ ...w, path: w.path || w.title + '.file' }, {}, !!w.path)
   const season = info?.season ?? parsed.season
@@ -59,6 +66,7 @@ export function collections(works: Work[], settings: Settings) {
   const titles = new Map<string, string>()
   for (const w of works) {
     const manual = pref.get(seriesSetting(w))
+    const reviewed = decision(w)
     const { number, parsed } = parts.get(w)!
     const info = localInfo(w)
     const m = metadata.get(w)!
@@ -72,15 +80,18 @@ export function collections(works: Work[], settings: Settings) {
         ? w.series
         : ''
     let key = w.id
-    if (m.key) key = type + ':' + (aliases.get(type + ':' + (m.alias || m.key)) || m.alias || m.key)
+    if (reviewed?.customTitle) {
+      title = reviewed.title
+      key = type + ':name:' + canon(title)
+    } else if (m.key) key = type + ':' + (aliases.get(type + ':' + (m.alias || m.key)) || m.alias || m.key)
     else if (number != null && canon(title)) {
-      if (explicit && (!w.path || /^\d+$/.test(parsed.title) || (w.kind === 'Mangá' && w.part != null)))
+      if (!reviewed && explicit && (!w.path || /^\d+$/.test(parsed.title) || (w.kind === 'Mangá' && w.part != null)))
         title = explicit
       key = type + ':name:' + canon(title)
       const resolved = names.get(key)
       if (resolved?.size === 1) key = [...resolved][0]
     }
-    if (m.title && !manual) titles.set(key, m.title)
+    if (m.title && !manual && !reviewed?.customTitle) titles.set(key, m.title)
     if (w.linkedBook && ids.has(w.linkedBook)) key = 'pair:' + w.linkedBook
     if (manual && manual !== '-') {
       title = manual

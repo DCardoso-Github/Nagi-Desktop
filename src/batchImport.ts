@@ -1,7 +1,18 @@
 import { base, mediaKind } from './core'
-import { identifyName, libraryTitle } from './identity'
+import { suggestPart, plannedTitle, conflicts, normalizeTitle, type PartPlan } from './partPlan'
+
+export type Inspection = {
+  kind:string
+  digest:string
+  bytes:number
+  duplicate:''|'trash'|'library'
+  work?:string|null
+}
 
 export type ImportRow = {
+  plan:PartPlan
+  inspection?:Inspection
+  work?:string
   path:string
   kind:string
   title:string
@@ -21,9 +32,8 @@ export function newPaths(rows:ImportRow[], paths:string[]) {
   }).sort(order.compare)
 }
 export function importRow(path:string,kind:string=mediaKind(path)):ImportRow {
-  const raw=base(path).replace(/\.[^.]+$/,'')
-  const info=identifyName({path,kind,title:raw})
-  return {path,kind,title:libraryTitle(info)||raw,checked:true,state:'ready'}
+  const plan=suggestPart(path,kind)
+  return {path,kind,plan,title:plannedTitle(plan,kind),checked:true,state:'ready'}
 }
 export const pending=(r:ImportRow)=>r.state==='ready'||r.state==='error'
 export const queue=(rows:ImportRow[])=>rows.filter(r=>pending(r)&&r.checked)
@@ -35,10 +45,42 @@ export async function importQueue(rows:ImportRow[], add:(r:ImportRow)=>Promise<s
     let result: ImportRow
     try {
       const key=await add(row)
-      result={...row,state:key?'done':'exists',checked:false,error:undefined}
+      result={...row,state:key?'done':'exists',work:key||undefined,checked:false,error:undefined}
     } catch(e) {
       result={...row,state:'error',error:e instanceof Error?e.message:String(e)}
     }
     apply(result,++n)
   }
+}
+
+export function checkedRow(path:string,inspection:Inspection):ImportRow{
+  const row=importRow(path,inspection.kind)
+  return {...row,inspection,checked:!inspection.duplicate,state:inspection.duplicate?'exists':'ready'}
+}
+export function updatePlan(row:ImportRow, plan:PartPlan, kind=row.kind):ImportRow{
+  return {...row,plan,kind,title:plannedTitle(plan,kind)}
+}
+
+// Keep duplicate resolution derived from the checked rows. Unchecking the first copy
+// promotes the next one without a second disk read.
+export function reviewBatch(rows:ImportRow[]){
+  const duplicates=new Map<string,string>()
+  const digests=new Map<string,string>()
+  const selected:ImportRow[]=[]
+  for(const row of rows){
+    if(!row.inspection || !row.checked || !pending(row))continue
+    const previous=digests.get(row.inspection.digest)
+    if(previous){duplicates.set(row.path,previous);continue}
+    digests.set(row.inspection.digest,row.path)
+    selected.push(row)
+  }
+  const issues=conflicts(selected.map(r=>({id:r.path,kind:r.kind,plan:r.plan})))
+  const editions=new Set(selected.map(r=>JSON.stringify([r.kind,normalizeTitle(r.plan.title)])))
+  return {issues,duplicates,selected,editions:editions.size,
+    bytes:selected.reduce((sum,r)=>sum+(r.inspection?.bytes??0),0)}
+}
+export function compareRows(a:ImportRow,b:ImportRow){
+  return a.plan.title.localeCompare(b.plan.title,'ja',{numeric:true}) || a.kind.localeCompare(b.kind) ||
+    (a.plan.season??1)-(b.plan.season??1) || (a.plan.number??Infinity)-(b.plan.number??Infinity) ||
+    a.path.localeCompare(b.path,'ja',{numeric:true})
 }

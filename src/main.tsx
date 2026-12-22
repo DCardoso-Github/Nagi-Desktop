@@ -151,6 +151,11 @@ import './edition.css'
 import './update.css'
 import './desktop22.css'
 import './desktop23.css'
+import './collectionFlow.css'
+import { libraryIndex, queryLibrary, sectionCount } from './libraryIndex'
+import { Artwork } from './Artwork'
+import { PartEditor } from './PartEditor'
+import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
 import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
@@ -161,9 +166,9 @@ import { Trash2 } from 'lucide-react'
 // Keep keyboard shortcuts stable even when a section is put on hold.
 const primary = [
   ['Início', House, 'Ctrl 1'],
+  ['Biblioteca', LibraryBig, 'Ctrl 2'],
   ['Revisão', BookMarked, 'Ctrl 6'],
   ['Cartões', Layers3, 'Ctrl 5'],
-  ['Biblioteca', LibraryBig, 'Ctrl 2'],
   ['Progresso', TrendingUp, 'Ctrl 9'],
   ['Dicionários', BookOpenText, 'Ctrl 4'],
   ['Ferramentas', Wrench, 'Ctrl 3'],
@@ -175,7 +180,7 @@ const nav = [
   ['Buscar frases', SearchIcon, ''],
 ] as const
 type Nav = (typeof nav)[number][0]
-const labelOf = (n: Nav) => (n === 'Revisão' ? 'Revisar' : n === 'Biblioteca' ? 'Imersão' : n)
+const labelOf = (n: Nav) => (n === 'Revisão' ? 'Revisar' : n)
 const availablePin = (p: Pin) => nav.some(([tab]) => tab === p.tab)
 const tools: Nav[] = ['Biblioteca', 'Pastas', 'Buscar frases']
 const areaOf = (page: Nav) => (tools.includes(page) ? 'Biblioteca' : page)
@@ -1650,6 +1655,7 @@ function Detached({options}:{options:DetachedOptions}) {
 }
 
 function App() {
+  const [arranging, arrangeParts] = useState<Series>()
   const [groupEdit, editGroup] = useState<Work>()
   const [filters, showFilters] = useState(false)
   const [folderEdit, editFolder] = useState<{ one?: Work; folder?: string }>(),
@@ -1970,33 +1976,16 @@ function App() {
       msg(notifyError(e))
     }
   }
-  const items = db.works.filter(
-    (a) =>
-      matchesSection(a, section) &&
-      [
-        a.title,
-        titleOf(a),
-        setting(db, 'series:' + a.id, ''),
-        meta(a).english,
-        a.shelves,
-        a.series,
-        a.edition,
-        meta(a).alt,
-        identityLabel(a),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()) &&
-      (!filter || a.kind === filter) &&
-      (!folder || a.shelves?.split('\n').includes(folder)) &&
-      (folder ||
-        !shelf ||
-        shelf === a.status ||
-        (a.shelves?.split('\n').includes(shelf.slice(1)) && shelf.startsWith('@'))),
-  )
-  if (sort === 'Título') items.sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'pt-BR'))
-  if (sort === 'Nota') items.sort((a, b) => (b.rating || 0) - (a.rating || 0))
-  const grouped = collections(items, db.settings)
+  const showingCollection=!!ready&&!w&&!detail&&(tab==='Biblioteca'||!!folder)
+  const bookIndex=React.useMemo(()=>showingCollection?libraryIndex(db.works,db.settings,folder):[],
+    [showingCollection,db.works,db.settings,folder])
+  const totals=React.useMemo(()=>mediaSections.map(name=>sectionCount(bookIndex,name)),[bookIndex])
+  const grouped=React.useMemo(()=>queryLibrary(bookIndex,{section,filter,shelf:folder?'':shelf,sort,q}),
+    [bookIndex,section,filter,shelf,folder,sort,q])
+  function organizeParts(work:Work){
+    const series=collections(db.works,db.settings).find(g=>g.items.some(x=>x.id===work.id))
+    if(series)arrangeParts(series)
+  }
   async function trash(ids: string[], restore: boolean) {
     setMoving(true)
     try {
@@ -2025,6 +2014,7 @@ function App() {
             },
           ]
         : []),
+      ...(menu.path?[{name:'Organizar partes',Icon:ListChecks,run:()=>organizeParts(menu)}]:[]),
       { name: 'Agrupar por obra', Icon: Layers3, run: () => editGroup(menu) },
       { name: 'Organizar em pastas', Icon: FolderOpenDot, run: () => editFolder({ one: menu }) },
       { name: 'Registrar progresso', Icon: NotebookPen, run: () => record({ w: menu }) },
@@ -2073,7 +2063,7 @@ function App() {
               </button>
             </div>
           )}
-          <div className="line spread wrap">
+          <div className="collection-controls">
             <div className="switch" aria-label="Seções da biblioteca">
               {mediaSections.map((name, i) => {
                 const Icon = [LibraryBig, Tv, GalleryVerticalEnd, BookOpen, Headphones][i]
@@ -2089,21 +2079,16 @@ function App() {
                   >
                     <Icon />
                     {name} ·{' '}
-                    {
-                      collections(
-                        db.works.filter(
-                          (x) =>
-                            (!folder || x.shelves?.split('\n').includes(folder)) &&
-                            matchesSection(x, name),
-                        ),
-                        db.settings,
-                      ).length
-                    }
+                    {totals[i]}
                   </button>
                 )
               })}
             </div>
             <div className="rail-controls">
+              <label className="collection-search"><SearchIcon/>
+                <input type="search" placeholder="Buscar na biblioteca" aria-label="Buscar na biblioteca" value={q}
+                  onChange={e=>search(e.target.value)}/>
+              </label>
               <button
                 className="icon"
                 title="Lixeira da coleção"
@@ -2114,15 +2099,15 @@ function App() {
               </button>
               <button
                 className="icon"
-                title="Pesquisar e filtrar"
-                aria-label="Pesquisar e filtrar"
+                title="Filtros e ordenação"
+                aria-label="Filtros e ordenação"
                 aria-pressed={filters || fixed}
                 onClick={() => {
                   if (fixed) fix(false)
                   showFilters(!(filters || fixed))
                 }}
               >
-                <SearchIcon />
+                <SlidersHorizontal />
               </button>
               {[LayoutGrid, List].map((Icon, i) => (
                 <button
@@ -2139,13 +2124,16 @@ function App() {
               ))}
             </div>
           </div>
-          {(q || shelf || filter || sort !== 'Recentes') && (
+          <div className="collection-results">
+            <small role="status">{num(grouped.length)} {grouped.length===1?'obra':'obras'}</small>
+            {(shelf || filter || sort !== 'Recentes') && (
             <button className="textbtn" onClick={() => showFilters(true)}>
               <SlidersHorizontal />
-              {[q, shelf, filter, sort].filter(Boolean).join(' · ')}
+              {[shelf, filter, sort].filter(Boolean).join(' · ')}
             </button>
           )}
-          {!items.length ? (
+          </div>
+          {!grouped.length ? (
             <div className="panel empty">
               <LibraryBig />
               <div className="grow">
@@ -2190,12 +2178,13 @@ function App() {
                 ))}
             </div>
           ) : (
-            <div className="panel list">
+            <div className="panel list collection-list">
               {grouped
                 .map((series) => series.resume)
                 .map((a, index) => (
                   <div key={a.id} data-work-id={a.id} className="row">
                     <button data-origin={a.id} className="workbtn grow" onClick={() => openDetail(a)}>
+                      <span className="list-cover"><Artwork work={a}/></span>
                       <div className="grow">
                         <b>{grouped[index].items.length > 1 ? grouped[index].title : titleOf(a)}</b>
                         {grouped[index].items.length > 1 && (
@@ -2204,7 +2193,7 @@ function App() {
                         {!!a.chapterCount && <small>{a.chapterCount} capítulos · Audiobook</small>}
                         {a.chapterWarning && <small className="error">{a.chapterWarning}</small>}
                         <small>
-                          {identityLabel(a) || [a.series, a.edition, a.part].filter(Boolean).join(' · ')}
+                          {[a.kind,partOf(a).number!=null?partOf(a).label:'',a.progress||a.status].filter(Boolean).join(' · ')}
                         </small>
                         <WorkDetails work={a} db={db} />
                       </div>
@@ -2335,6 +2324,7 @@ function App() {
               (detail ? (
                 <>
                   <WorkPage
+                    organize={()=>organizeParts(detail)}
                     api={api}
                     w={detail}
                     stage={stage}
@@ -2401,7 +2391,7 @@ function App() {
               }}
             >
               <div className="line filters shelf-filters">
-                <SearchBox value={q} set={search} hint="Buscar na coleção" />
+
                 {!folder && (
                   <select aria-label="Estante" value={shelf} onChange={(e) => showShelf(e.target.value)}>
                     <option value="">Todas as estantes</option>
@@ -2418,7 +2408,7 @@ function App() {
                 <select aria-label="Tipo de obra" value={filter} onChange={(e) => group(e.target.value)}>
                   <option value="">Todos os tipos</option>
                   {kinds
-                    .filter((k) => section === 'Todas' || workSection(k) === section)
+                    .filter(k=>section==='Todas'||db.works.some(w=>w.kind===k&&matchesSection(w,section)))
                     .map((k) => (
                       <option key={k}>{k}</option>
                     ))}
@@ -2465,6 +2455,7 @@ function App() {
       {folderEdit && (
         <FolderEdit api={api} {...folderEdit} visit={visit} close={() => editFolder(undefined)} />
       )}
+      {arranging && <PartEditor api={api} series={arranging} close={()=>arrangeParts(undefined)}/>}
       {groupEdit && <GroupDialog api={api} w={groupEdit} close={() => editGroup(undefined)} />}
       {preparation && (
         <Modal wide title="Ferramentas" close={() => prepare(undefined)}>
