@@ -56,30 +56,66 @@ export function findPanel(w:number,h:number,ink:Uint8Array,box:Bounds):Bounds {
   return [Math.floor(l),Math.floor(t),Math.ceil(r),Math.ceil(b)]
 }
 
-export function panelImage(source:HTMLCanvasElement|HTMLImageElement,target:Target) {
+// The source is frozen because in two-page mode the reader can replace the
+// image element as soon as the user selects the second page.
+export type PanelDraft = {
+  source: HTMLCanvasElement
+  suggested: Bounds
+  bubble?: Bounds
+}
+
+export function cropBounds(a: number, b: number, x: number, y: number, width: number, height: number): Bounds {
+  const left = Math.max(0, Math.min(width - 1, Math.floor(Math.min(a,x))))
+  const top = Math.max(0, Math.min(height - 1, Math.floor(Math.min(b,y))))
+  return [left,top,Math.max(left+1,Math.min(width,Math.ceil(Math.max(a,x)))),
+    Math.max(top+1,Math.min(height,Math.ceil(Math.max(b,y))))]
+}
+
+export function preparePanel(source:HTMLCanvasElement|HTMLImageElement, target?:Target):PanelDraft | undefined {
   const sw=source instanceof HTMLImageElement?source.naturalWidth:source.width
   const sh=source instanceof HTMLImageElement?source.naturalHeight:source.height
-  const {box,width,height}=target
-  if(!sw||!sh||!width||!height||box.length!==4||!box.every(Number.isFinite))return ''
+  if(!sw||!sh)return
+  const frozen=document.createElement('canvas')
+  const scale=Math.min(1,2400/Math.max(sw,sh))
+  const width=frozen.width=Math.max(1,Math.round(sw*scale))
+  const height=frozen.height=Math.max(1,Math.round(sh*scale))
+  const ctx=frozen.getContext('2d')!
+  ctx.fillStyle='#fff'
+  ctx.fillRect(0,0,width,height)
+  ctx.drawImage(source,0,0,width,height)
+  const fallback:PanelDraft={source:frozen,suggested:cropBounds(width*.2,height*.25,width*.8,height*.75,width,height)}
+  if(!target || !target.width || !target.height || target.box.length!==4 || !target.box.every(Number.isFinite))return fallback
+  const [x,y,right,bottom]=target.box.map((v,i)=>i%2?v*height/target.height:v*width/target.width)
+  if(right<=x||bottom<=y||x>=width||y>=height||right<=0||bottom<=0)return fallback
+  const bubble=cropBounds(x,y,right,bottom,width,height)
   const sample=document.createElement('canvas')
-  const factor=Math.min(1,1080/Math.max(sw,sh))
-  const w=sample.width=Math.round(sw*factor), h=sample.height=Math.round(sh*factor)
-  const ctx=sample.getContext('2d')!
-  ctx.fillStyle='white'
-  ctx.fillRect(0,0,w,h)
-  ctx.drawImage(source,0,0,w,h)
-  const data=ctx.getImageData(0,0,w,h).data,ink=new Uint8Array(w*h)
+  const factor=Math.min(1,1080/Math.max(width,height))
+  const w=sample.width=Math.max(1,Math.round(width*factor))
+  const h=sample.height=Math.max(1,Math.round(height*factor))
+  const preview=sample.getContext('2d')!
+  preview.drawImage(frozen,0,0,w,h)
+  const data=preview.getImageData(0,0,w,h).data,ink=new Uint8Array(w*h)
   for(let i=0;i<ink.length;i++)ink[i]=(data[4*i]+data[4*i+1]*2+data[4*i+2])<892?1:0
-  const [x,y,right,bottom]=box.map((v,i)=>Math.max(0,i%2?Math.min(h,v*h/height):Math.min(w,v*w/width)))
-  if(right<=x||bottom<=y)return ''
-  const [l,t,r,b]=findPanel(w,h,ink,[x,y,right,bottom])
-  const dw=(r-l)*sw/w, dh=(b-t)*sh/h, ratio=Math.min(1,1280/Math.max(dw,dh))
-  const canvas=document.createElement('canvas')
-  canvas.width=Math.round(dw*ratio)
-  canvas.height=Math.round(dh*ratio)
-  const output=canvas.getContext('2d')!
-  output.fillStyle='white'
-  output.fillRect(0,0,canvas.width,canvas.height)
-  output.drawImage(source,l*sw/w,t*sh/h,dw,dh,0,0,canvas.width,canvas.height)
-  return canvas.toDataURL('image/jpeg',.93)
+  const rect=cropBounds(x*w/width,y*h/height,right*w/width,bottom*h/height,w,h)
+  const [l,t,r,b]=findPanel(w,h,ink,rect)
+  return {source:frozen,bubble,suggested:cropBounds(l*width/w,t*height/h,r*width/w,b*height/h,width,height)}
+}
+
+export function drawCrop(output:HTMLCanvasElement, draft:PanelDraft, rect:Bounds, limit=1280){
+  const [l,t,r,b]=rect
+  const ratio=Math.min(1,limit/Math.max(r-l,b-t))
+  output.width=Math.max(1,Math.round((r-l)*ratio))
+  output.height=Math.max(1,Math.round((b-t)*ratio))
+  const ctx=output.getContext('2d')!
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(draft.source,l,t,r-l,b-t,0,0,output.width,output.height)
+}
+export function renderPanel(draft:PanelDraft, rect=draft.suggested) {
+  const output=document.createElement('canvas')
+  drawCrop(output,draft,rect)
+  return output.toDataURL('image/jpeg',.93)
+}
+export function panelImage(source:HTMLCanvasElement|HTMLImageElement,target:Target) {
+  const draft=preparePanel(source,target)
+  return draft?.bubble?renderPanel(draft):''
 }

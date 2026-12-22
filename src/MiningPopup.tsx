@@ -32,6 +32,7 @@ import { Type } from 'lucide-react'
 import { LookPanel, styleLook, useLook } from './Appearance'
 
 type Props = {
+  mediaControl?: import('react').ReactNode
   refresh: () => Promise<void>
   cap: Capture
   anchor?: HTMLElement
@@ -130,6 +131,7 @@ export function MiningPopup(props: Props) {
   }, [anchor, reviewRange, at, length, wide])
   useEffect(() => {
     const outside = (e: PointerEvent) => {
+      if (document.querySelector('.panel-adjust')) return
       if (!box.current?.contains(e.target as Node)) {
         if (busy) {
           e.preventDefault()
@@ -199,6 +201,7 @@ export function MiningPopup(props: Props) {
 }
 
 function Pane({
+  mediaControl,
   reviewRange,
   cap,
   db,
@@ -328,6 +331,7 @@ function Pane({
   useEffect(() => {
     if (!active) return
     function key(e: KeyboardEvent) {
+      if (e.isComposing || document.querySelector('.panel-adjust')) return
       if (panel.current?.closest('.minipop')?.querySelector('.lex-look')) {
         if (e.key === 'Escape' && !document.querySelector('select:open')) {
           e.preventDefault()
@@ -560,6 +564,7 @@ function Pane({
             {label && <small title={text + ' → ' + word}>{label}</small>}
           </div>
         )}
+        {!nested&&mediaControl}
       </div>
       <div className="poplist" ref={list}>
         {article}

@@ -28,8 +28,19 @@ export function joinedCues(cues: Cue[], range?: Bounds) {
   return { first, last, offsets, cue: { body, s, e } }
 }
 
-export function clipWindow(c: Cue, delay: number, lead: number, tail: number) {
-  return { ...c, s: Math.max(0, c.s + delay - lead), e: c.e + delay + tail }
+export function clipWindow(c: Cue, delay: number, lead: number, tail: number, duration?:number) {
+  const end=c.e+delay+tail
+  return { ...c, s: Math.max(0, c.s + delay - lead), e: duration && duration>0 ? Math.min(duration,end) : end }
+}
+export function frameTime(clip:Cue, percent:number) {
+  // Avoid a seek past the last frame of the video.
+  const latest=Math.max(clip.s,clip.e-.05)
+  return Math.min(latest,clip.s+(clip.e-clip.s)*Math.max(0,Math.min(percent,100))/100)
+}
+export function preciseTime(seconds:number) {
+  const tenths=Math.max(0,Math.round(seconds*10))
+  const sec=String(Math.floor(tenths/10)%60).padStart(2,'0')
+  return Math.floor(tenths/600)+':'+sec+','+(tenths%10)
 }
 export function validClip(c: Cue) {
   return c.e > c.s && c.e - c.s <= 90

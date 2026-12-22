@@ -9,6 +9,8 @@ import { AnkiDetail } from './AnkiDetail'
 import { useEntry } from './DictionaryEntry'
 import { DictionaryFlow } from './GlossaryView'
 import { shortName } from './senseNavigation'
+import { PanelControl } from './PanelAdjust'
+import type { PanelDraft, Bounds } from './panelCrop'
 import { MiningPopup } from './MiningPopup'
 import { entryContext, destination, senses } from './mining'
 import { Frequency } from './Dictionaries'
@@ -520,6 +522,7 @@ export function Flash({
   )
 }
 export function CaptureDialog({
+  panelDraft,
   cap,
   close,
   api,
@@ -527,6 +530,7 @@ export function CaptureDialog({
   reviewRange,
 }: {
   reviewRange?: Range
+  panelDraft?: PanelDraft
   cap: Capture
   close: () => void
   api: Services
@@ -552,6 +556,10 @@ export function CaptureDialog({
     [saving, busy] = useState(false),
     [err, error] = useState('')
   const [labels, addLabels] = useState('')
+  const [crop,adjustCrop]=useState<{rect:Bounds;image:string}>()
+  const mediaControl=panelDraft?<PanelControl draft={panelDraft} image={crop?.image??cap.image??''}
+    bounds={crop?.rect??panelDraft.suggested} disabled={saving}
+    commit={(rect,image)=>{adjustCrop({rect,image});art('')}}/>:null
   const [ready, setReady] = useState(false)
   const [imageFile, art] = useState(''),
     [patterns, setPatterns] = useState<{ term: string }[]>([]),
@@ -667,6 +675,7 @@ export function CaptureDialog({
     try {
       const result = await call<{ created: boolean; missing: boolean; duplicate: boolean }>('capture', {
         ...cap,
+        image: imageFile?'':crop?.image??cap.image,
         work: cap.work.id,
         target,
         offset16: at,
@@ -712,6 +721,7 @@ export function CaptureDialog({
   if (quick)
     return (
       <MiningPopup
+        mediaControl={mediaControl}
         refresh={refresh}
         cap={cap}
         anchor={anchor}
@@ -763,6 +773,7 @@ export function CaptureDialog({
       <div className="context">
         <High ex={{ sentence, target: at < 0 ? '' : target, offset16: Math.max(0, at) }} />
       </div>
+      {mediaControl}
       <div className="formgrid">
         <div className="stack">
           <label>

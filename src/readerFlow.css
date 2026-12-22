@@ -1,0 +1,88 @@
+/* The cropped image is the artifact. Both previews preserve its full aspect ratio. */
+.modal.wide:has(.panel-adjust) {width:min(980px,96vw);padding:22px 24px;max-height:96dvh}
+.modal:has(.panel-adjust,.reader-search)>header {margin-bottom:16px}
+.veil:has(+.modal .panel-adjust) {z-index:301}
+.modal:has(.panel-adjust) {z-index:302}
+.panel-adjust {display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,32%);gap:18px;align-items:stretch}
+.panel-paper,.panel-sample {
+  display:grid;place-items:center;min-width:0;overflow:hidden;
+  background:color-mix(in srgb,var(--ink) 5%,var(--panel));border-radius:14px;border:1px solid var(--line)
+}
+.panel-paper {height:clamp(310px,64dvh,760px);padding:12px;background:#181923}
+.panel-adjust canvas {display:block;max-width:100%;width:auto;height:auto;margin:0}
+.panel-paper canvas {max-height:calc(clamp(310px,64dvh,760px) - 26px);cursor:crosshair;touch-action:none}
+.panel-adjust section {display:flex;flex-direction:column;gap:11px;min-width:0;align-self:center}
+.panel-adjust section header,.panel-adjust footer,.reader-search-meta,.reader-search-meta>span,
+.panel-trigger,.clip-selection header,.clip-selection footer {display:flex;align-items:center;gap:8px}
+.panel-adjust section header {justify-content:space-between;margin:0}
+.panel-adjust section p {font-size:13px;line-height:1.55;margin:0 0 5px;color:var(--dim)}
+.panel-adjust section label {display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:8px;font-size:13px}
+.panel-adjust input[type=range],.clip-frame input[type=range] {
+  width:100%;min-width:0;height:20px;min-height:0;accent-color:var(--brand);margin:0;padding:0;cursor:pointer
+}
+.panel-sample {padding:8px}
+.panel-sample canvas {max-height:clamp(80px,20dvh,200px)}
+.panel-adjust footer {border-top:1px solid var(--line);padding-top:14px;margin:0;grid-column:1/-1;flex-wrap:wrap}
+.minipop .panel-trigger,.modal .panel-trigger {
+  border:1px solid var(--line);border-radius:10px;width:100%;font-size:12px;font-weight:620;
+  padding:6px 10px;min-height:44px;margin:8px 0 0;color:var(--accent);background:var(--soft);text-align:left
+}
+.panel-trigger span {flex:1;color:var(--ink)}
+.panel-trigger img {object-fit:contain;width:56px;height:36px;border-radius:5px;background:#10131d}
+.panel-trigger svg,.reader-search svg,.clip-selection svg {width:16px;height:16px;flex:none}
+.panel-trigger:hover {box-shadow:inset 0 0 0 1px var(--accent)}
+.modal>.panel-trigger {margin-bottom:14px}
+.reader-search {display:grid;gap:12px;min-width:0}
+.reader-search strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--dim)}
+.reader-search input[type=search] {font-size:17px;min-height:46px;min-width:0;width:100%}
+.reader-search-meta {font-size:13px;font-weight:620;justify-content:space-between}
+.reader-search-meta svg {color:var(--accent)}
+.reader-results {max-height:46dvh;overflow:auto;overscroll-behavior:contain;border-radius:12px;border:1px solid var(--line)}
+.reader-results p {margin:18px;color:var(--dim);font-size:14px}
+.reader-results button {width:100%;padding:13px 16px;display:grid;text-align:left;grid-template-columns:minmax(0,1fr) auto;gap:4px 13px}
+.reader-results button+button {border-top:1px solid var(--line)}
+.reader-results button:is(:hover,:focus-visible) {background:var(--active)}
+.reader-results button>svg {grid-area:1/2/3/3;align-self:center;color:var(--accent)}
+.reader-results small,.reader-search>small {font-size:12px;color:var(--dim);line-height:1.6}
+.reader-results span {font-size:17px;line-height:1.65;overflow-wrap:anywhere}
+.reader .transcript:has(.clip-selection) {gap:10px}
+.reader .transcript .scroll {min-height:86px;overflow-y:auto;overscroll-behavior:contain}
+.reader .clip-selection {
+  display:flex;flex-direction:column;gap:10px;padding:11px 13px;max-height:min(55vh,62%);
+  flex:0 1 auto;overflow-y:auto;overscroll-behavior:contain;
+  border-radius:14px;border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);
+  background:color-mix(in srgb,var(--accent) 8%,transparent)
+}
+.clip-selection>* {flex:none}
+.clip-selection header {font-size:14px;flex-wrap:wrap;margin:0}
+.clip-selection header .icon {margin-left:auto;height:26px;width:26px}
+.clip-selection header small {font-variant-numeric:tabular-nums}
+.clip-selection .caption-phrase {line-height:1.65;max-height:92px}
+.clip-selection .caption-phrase .jtext {font-size:18px;line-height:1.65}
+.clip-frame {display:grid;grid-template-columns:minmax(86px,37%) minmax(0,1fr);align-items:center;gap:10px}
+.clip-frame>img {width:100%;height:78px;object-fit:contain;border-radius:7px;background:#12121b}
+.clip-frame>svg {width:100%;height:44px;opacity:.45}
+.clip-frame label,.clip-margins label {display:grid;gap:4px;font-size:12px;line-height:1.35;min-width:0}
+.clip-frame small {font-size:11px;line-height:1.4}
+.clip-margins {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.clip-margins input[type=number] {width:100%;padding:5px 10px;font-size:14px;height:33px;min-height:0;font-variant-numeric:tabular-nums}
+.clip-selection footer {margin:0;padding:0;flex-wrap:wrap}
+.clip-selection footer button {flex:1 0 auto;min-height:34px;font-size:13px;padding:6px 10px}
+.clip-selection .primary {background:#7051d1;color:white}
+.clip-selection small[role=alert] {color:var(--pink)}
+.reader .transcript .cue.marked-caption {box-shadow:inset 3px 0 var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.reader .transcript input.mark-caption {flex:0 0 17px;width:17px;height:17px;min-height:0;margin:0;align-self:center;cursor:pointer;accent-color:var(--accent)}
+:is(.panel-adjust,.reader-search,.clip-selection,.reader .transcript) :is(button,input):focus-visible,
+.panel-trigger:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:680px){
+  .panel-adjust {grid-template-columns:minmax(0,1fr);gap:12px}
+  .panel-paper {height:42dvh}
+  .panel-paper canvas {max-height:calc(42dvh - 26px)}
+  .panel-adjust section {gap:6px}
+  .panel-sample canvas {max-height:80px}
+  .reader.video-room .transcript {width:min(395px,92vw)}
+}
+@media(max-height:760px){
+  .reader.video-room .transcript:has(.clip-selection){height:calc(100% - 95px);padding:12px}
+  .clip-selection footer {position:sticky;bottom:-11px;background:var(--panel);border-radius:9px}
+}

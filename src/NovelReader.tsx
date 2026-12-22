@@ -1,5 +1,6 @@
 import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
-import { useEffect, useState, useRef, type RefObject, type ReactNode } from 'react'
+import { visibleParagraph } from './readerContext'
+import { useEffect, useLayoutEffect, useState, useRef, type RefObject, type ReactNode } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -16,6 +17,8 @@ type Props = {
   lines: string[]
   i: number
   page: (n: number) => void
+  track: (n:number)=>void
+  typography: string
   font: number
   vertical: boolean
   cover: string
@@ -34,6 +37,8 @@ export function NovelReader({
   lines,
   i,
   page,
+  track,
+  typography,
   font,
   vertical,
   cover,
@@ -52,6 +57,21 @@ export function NovelReader({
     first = Math.floor(i / chunk) * chunk
   const scroller = useRef<HTMLDivElement>(null)
   const paged = useRef<number | undefined>(undefined)
+  const resting = useRef(0)
+  const pending = useRef(0)
+  const offset=(el:HTMLDivElement)=>vertical?el.scrollLeft:el.scrollTop
+  function rememberVisible(){
+    const el=scroller.current
+    if(!el||Math.abs(offset(el)-resting.current)<1)return
+    resting.current=offset(el)
+    const rects=Array.from(el.children,c=>c.getBoundingClientRect())
+    const n=visibleParagraph(rects,el.getBoundingClientRect(),vertical)
+    if(n>=0&&first+n!==i){
+      paged.current=first+n
+      // Passive scrolling should never seek an attached audiobook.
+      track(first+n)
+    }
+  }
   function turn(direction: number) {
     const el = scroller.current
     if (!el) return
@@ -79,17 +99,20 @@ export function NovelReader({
     } else if (direction > 0 && first + chunk < lines.length) page(first + chunk)
     else if (direction < 0 && first) page(first - 1)
   }
-  useEffect(() => {
-    const keep = paged.current === i
-    paged.current = undefined
-    if (keep) return
-    const active = document.getElementById('seg-' + i)
-    active?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
-  }, [i, vertical, font, lines, furigana, padding])
+  useLayoutEffect(() => {
+    const el=scroller.current
+    if(!el)return
+    if(paged.current!==i){
+      document.getElementById('seg-'+i)?.scrollIntoView({block:'center',inline:'center',behavior:'instant'})
+    }
+    paged.current=undefined
+    resting.current=offset(el)
+    return ()=>cancelAnimationFrame(pending.current)
+  }, [i, vertical, font, lines, furigana, padding, typography])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
-        document.querySelector('[role=dialog],.minipop,.reader-look') ||
+        e.isComposing || e.defaultPrevented || document.querySelector('[role=dialog],.minipop,.reader-look') ||
         e.ctrlKey ||
         e.altKey ||
         e.target instanceof HTMLInputElement ||
@@ -121,6 +144,10 @@ export function NovelReader({
       {cover && <img ref={image} hidden src={cover} alt="Capa" />}
       <div
         ref={scroller}
+        onScroll={()=>{
+          cancelAnimationFrame(pending.current)
+          pending.current=requestAnimationFrame(rememberVisible)
+        }}
         className={'readingtext ' + (vertical ? 'vertical ' : '') + (focusLine ? 'spotline' : '')}
         style={{
           fontSize: font,
@@ -244,7 +271,7 @@ export function BookBar({
     }
     const keys = (e: KeyboardEvent) => {
       if (
-        e.defaultPrevented ||
+        e.defaultPrevented || e.isComposing ||
         document.querySelector('[role=dialog],.minipop,.reader-look') ||
         (e.target instanceof HTMLElement && e.target.matches('input,select,textarea,button')) ||
         e.ctrlKey ||

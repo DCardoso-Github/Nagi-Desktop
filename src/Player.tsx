@@ -123,7 +123,7 @@ export function Player({
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       if (
-        e.defaultPrevented ||
+        e.defaultPrevented || e.isComposing ||
         document.querySelector('[role=dialog]') ||
         e.ctrlKey ||
         e.metaKey ||

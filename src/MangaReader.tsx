@@ -179,6 +179,7 @@ export function MangaReader({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if(e.isComposing)return
       if (e.key === 'Escape' && side && !document.querySelector('[role=dialog]')) {
         e.preventDefault()
         e.stopImmediatePropagation()

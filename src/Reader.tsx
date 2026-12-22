@@ -2,7 +2,13 @@ import { clipWindow, joinedCues, selectLine, validClip, type Bounds } from './su
 import { finishCaptures } from './core'
 import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
 import { NovelReader, BookBar } from './NovelReader'
-import { panelImage, type Target as PanelTarget } from './panelCrop'
+import { preparePanel, renderPanel, type PanelDraft, type Target as PanelTarget } from './panelCrop'
+import { ClipMargins, ClipSelection, useClipFrame } from './ClipSelection'
+import { ReaderSearch } from './ReaderSearch'
+import { recapWindow, passageCursor } from './readerContext'
+import { Search } from 'lucide-react'
+import { decision, plannedTitle } from './partPlan'
+import './readerFlow.css'
 import { MangaReader } from './MangaReader'
 import { Mpv, type Transport } from './Mpv'
 import { Bookmark, ScanText, ChartNoAxesCombined, AudioLines, Pause } from 'lucide-react'
@@ -70,6 +76,8 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   const listening = w.kind === 'Escuta',
     timed = listening || w.kind === 'Vídeo',
     comic = w.kind === 'Mangá'
+  const plan=useMemo(()=>decision(w),[w])
+  const displayName=plan?plannedTitle(plan,w.kind):w.title
   const [bookLook, bookPatch] = useLook('book')
   const [subLook, subPatch] = useLook('captions')
   const [hidden, hideText] = useState(false)
@@ -134,8 +142,9 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     [switching, switchTrack] = useState(false)
   const loop = useRef<Cue | null>(null)
   const resumeAt = useRef(w.position)
-  const padded = (c: Cue) => clipWindow(c, delay, beforeMargin, afterMargin)
-  const [dialog, edit] = useState<{ cap: Capture; anchor?: HTMLElement; serial: number } | null>(null),
+  const padded = (c: Cue) => clipWindow(c, delay, beforeMargin, afterMargin,screen.current?.duration)
+  const margins={lead:beforeMargin,tail:afterMargin,before:setBefore,after:setAfter}
+  const [dialog, edit] = useState<{ cap: Capture; panelDraft?:PanelDraft; anchor?: HTMLElement; serial: number } | null>(null),
     [delay, setDelay] = useState(0),
     [audio, setAudio] = useState(0),
     [streams, setStreams] = useState<Stream[]>([])
@@ -153,11 +162,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (
-        e.defaultPrevented ||
+        e.defaultPrevented || e.isComposing ||
         document.querySelector('[role=dialog]') ||
         document.querySelector('select:open')
       )
         return
+      if(e.ctrlKey&&!e.altKey&&e.code==='KeyF'&&ready){
+        e.preventDefault()
+        closeDrawer()
+        selectTool('search')
+        return
+      }
       if (e.key === 'Escape' && (drawer || panel)) {
         e.preventDefault()
         closeDrawer()
@@ -184,7 +199,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', outside)
     }
-  }, [panel, drawer, timed])
+  }, [panel, drawer, timed, ready])
   const screen = useRef<Transport | null>(null),
     image = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null)
@@ -237,33 +252,6 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     const row = narration?.[n]
     if (follow && screen.current && row) screen.current.currentTime = row.s
   }
-  useEffect(() => {
-    if (timed || comic) return
-    let alive = true
-    const refresh = async (e: Event) => {
-      if ((e as CustomEvent).detail !== w.id) return
-      try {
-        const r = await call<{
-          audio?: string
-          chapters: Info['chapters']
-          items: { field: string; value: string }[]
-        }>('annotations', { work: w.id })
-        const sync = Object.fromEntries(
-          r.items
-            .filter((x) => ['sync', 'syncMeta', 'syncOrigin'].includes(x.field))
-            .map((x) => [x.field, JSON.parse(x.value)]),
-        )
-        if (alive) assign((prev) => ({ ...prev, ...sync, audio: r.audio, chapters: r.chapters }))
-      } catch (e) {
-        api.msg(notifyError(e))
-      }
-    }
-    window.addEventListener('nagi-jobs', refresh)
-    return () => {
-      alive = false
-      window.removeEventListener('nagi-jobs', refresh)
-    }
-  }, [w.id, comic, timed])
   useEffect(() => {
     if (timed || comic) return
     let alive = true
@@ -395,9 +383,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   const cue = cues[index]
   const [bounds, markLines] = useState<Bounds>()
   useEffect(() => { markLines(undefined) }, [cues, panel, w.id])
-  const excerpt = useMemo(() => panel && !listening ? joinedCues(cues, bounds) : undefined,
-    [panel, listening, cues, bounds])
+  const excerpt = useMemo(() => panel ? joinedCues(cues, bounds) : undefined,[panel, cues, bounds])
   const clip = excerpt && padded(excerpt.cue)
+  const frame=useClipFrame(w.id,listening?undefined:clip,excerpt?excerpt.first+'-'+excerpt.last:'')
+  const searchRows=useMemo(()=>{
+    if(tool!=='search')return []
+    if(timed)return cues.map((row,index)=>({index,body:row.body,time:Math.max(0,row.s+delay)}))
+    if(!comic)return lines.map((body,index)=>({index,body}))
+    return Array.from({length:numPages},(_,index)=>({index,body:info.ocr?.[index]||
+      (index===i?boxes?.bubbles.map(b=>b.text).join(' '):'')||
+      pages[index]?.text.join(' ')||autoText[index]||''}))
+  },[tool,timed,cues,delay,comic,lines,numPages,info.ocr,i,boxes,pages,autoText])
   function markCaption(row: number) {
     pauseMedia(screen.current)
     boundary.current = 0
@@ -486,7 +482,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     let before = Date.now()
     const tick = setInterval(() => {
       const now = Date.now()
-      const elapsed = Math.min(2, (now - before) / 1000)
+      const elapsed = Math.max(0,Math.min(2, (now - before) / 1000))
       before = now
       const reading = !timed && document.hasFocus() && !document.hidden && now - last.current < 120000
       const playing =
@@ -682,6 +678,10 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         c = excerpt.cue
         sentence = c.body
       }
+      if(c===excerpt.cue&&frame.loading){
+        api.msg('Aguarde a prévia do quadro selecionado.')
+        return
+      }
       if (c === excerpt.cue && !validClip(padded(c))) {
         api.msg('Ajuste o trecho para ficar entre 0 e 90 segundos, incluindo as margens.')
         return
@@ -691,20 +691,24 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       anchor = node
       selection?.removeAllRanges()
     }
-    let jpeg = ''
+    let jpeg = c&&c===excerpt?.cue?frame.image:''
+    let panelDraft:PanelDraft|undefined
     const im = image.current,
       can = canvas.current
     try {
       const pageSource = mangaImage ?? (pdf ? can : im)
       if(comic && pageSource) {
         const candidates=boxes?.bubbles||pages[line]?.bubbles||[]
-        const found=target?undefined:(bubble?.text===sentence?bubble:candidates.find(b=>b.text===sentence))
+        const found=target?undefined:(candidates.find(b=>b.text===sentence)??(sentence===body?bubble:undefined))
         if(!target && found)target={
           box:found.box,
           width:boxes?.width || im?.naturalWidth || can?.width || 0,
           height:boxes?.height || im?.naturalHeight || can?.height || 0,
         }
-        if(target) jpeg=panelImage(pageSource,target)
+        if(mangaImage||!cropped||sentence!==body){
+          panelDraft=preparePanel(pageSource,target)
+          if(panelDraft?.bubble)jpeg=renderPanel(panelDraft)
+        }
       } else if(im?.naturalWidth) jpeg=pic(im,im.naturalWidth,im.naturalHeight)
       else if(pdf && can) jpeg=pic(can,can.width,can.height)
     } catch {
@@ -712,6 +716,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     }
     edit({
       anchor,
+      panelDraft,
       serial: ++popSerial.current,
       cap: {
         session: key.current,
@@ -767,7 +772,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
-        event.key !== 'Shift' ||
+        event.isComposing || event.key !== 'Shift' ||
         event.repeat ||
         event.ctrlKey ||
         event.altKey ||
@@ -855,6 +860,9 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   }
   const seek = (s: number) => {
     if (screen.current) {
+      boundary.current=0
+      loop.current=null
+      repeat(false)
       screen.current.currentTime = Math.max(0, s + delay)
       pauseMedia(screen.current)
     }
@@ -945,6 +953,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         value: body,
       })
       setDetected({ page: i, layout })
+      setAutoText(old=>({...old,[i]:layout.bubbles.map(b=>b.text).join(' ')}))
       api.msg('Balão corrigido. A busca será atualizada.')
     } catch (e) {
       api.msg(notifyError(e))
@@ -1102,6 +1111,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       style={!timed ? styleLook(bookLook) : undefined}
       onPointerDown={() => (last.current = Date.now())}
       onWheel={() => (last.current = Date.now())}
+      onKeyDownCapture={e=>{if(!e.nativeEvent.isComposing)last.current=Date.now()}}
     >
       <div className="readtop" data-tauri-drag-region>
         <button className="icon" onClick={quit} aria-label="Voltar à biblioteca">
@@ -1109,7 +1119,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         </button>
         {listening ? <Headphones /> : timed ? <Clapperboard /> : <BookOpen />}
         <div className="grow" data-tauri-drag-region>
-          <b data-tauri-drag-region>{w.title}</b>
+          <b data-tauri-drag-region title={displayName}>{displayName}</b>
           <small>
             {timed || comic ? w.kind : 'Leitura'} ·{' '}
             {timed ? time(t) : comic ? 'Página ' + (i + 1) : 'Trecho ' + (i + 1)}
@@ -1165,6 +1175,8 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             ))}
           </select>
         )}
+        {ready&&!drill&&<button className="icon" title="Buscar na obra · Ctrl+F" aria-label="Buscar na obra"
+          onClick={()=>{closeDrawer();selectTool('search')}}><Search/></button>}
         <button
           className="icon"
           title="Marcadores"
@@ -1228,9 +1240,11 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             <button
               className={'secondary ' + (repeating ? 'on' : '')}
               onClick={() => {
-                if (!repeating && !cue) return api.msg('Selecione uma fala para repetir.')
-                if (cue && !repeating && screen.current) {
-                  loop.current = padded(cue)
+                const selectedCue=excerpt?.cue??cue
+                if (!repeating && !selectedCue) return api.msg('Selecione uma fala para repetir.')
+                if (selectedCue && !repeating && screen.current) {
+                  boundary.current=0
+                  loop.current = padded(selectedCue)
                   screen.current.currentTime = loop.current.s
                   void playMedia(screen.current).catch((e) => api.msg(notifyError(e)))
                 } else loop.current = null
@@ -1386,7 +1400,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
               listening={listening}
               track={audio}
               nativeError={error}
-              title={w.title}
+              title={displayName}
               t={t}
               src={src}
               start={resumeAt.current}
@@ -1494,30 +1508,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                 >
                   Pausar no fim da fala · {pauseOnEnd ? 'sim' : 'não'}
                 </button>
-                <div className="two">
-                  <label>
-                    Antes (s)
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      step="0.1"
-                      value={beforeMargin}
-                      onChange={(e) => setBefore(Math.max(0, Math.min(10, +e.target.value)))}
-                    />
-                  </label>
-                  <label>
-                    Depois (s)
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      step="0.1"
-                      value={afterMargin}
-                      onChange={(e) => setAfter(Math.max(0, Math.min(10, +e.target.value)))}
-                    />
-                  </label>
-                </div>
+                <ClipMargins {...margins}/>
                 <button
                   className="secondary"
                   disabled={!cue}
@@ -1588,30 +1579,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                 </button>
               </div>
               {excerpt && clip ? (
-                <section className="caption-selection" aria-label="Legendas para o cartão">
-                  <div className="line">
-                    <b>{excerpt.last - excerpt.first + 1} {excerpt.first === excerpt.last ? 'fala' : 'falas'}</b>
-                    <small>{time(clip.s)} – {time(clip.e)}</small>
-                    <button className="textbtn" onClick={() => markLines(undefined)}>Limpar</button>
-                  </div>
-                  <div className="caption-phrase" title="Clique em uma palavra para criar o cartão">
-                    {clickable(excerpt.cue.body, excerpt.first, excerpt.cue, true)}
-                  </div>
-                  {validClip(clip) ? (
-                    <>
-                      <small>Marque a última fala ou clique em uma palavra acima para criar o cartão.</small>
-                      <div className="line">
-                        <button className="secondary" onClick={() => {
-                          repeat(false)
-                          sample(clip.s, clip.e)
-                        }}><Volume2 /> Ouvir</button>
-                        <button className="primary" onClick={() =>
-                          capture(excerpt.cue.body, 0, excerpt.first, excerpt.cue)
-                        }>Criar cartão</button>
-                      </div>
-                    </>
-                  ) : <small role="alert">Ajuste o intervalo. O limite é 90 s, incluindo as margens.</small>}
-                </section>
+                <ClipSelection count={excerpt.last-excerpt.first+1} clip={clip} frame={frame} margins={margins}
+                  playing={!!boundary.current&&screen.current?.paused===false}
+                  clear={()=>{pauseMedia(screen.current);boundary.current=0;loop.current=null;repeat(false);markLines(undefined)}}
+                  listen={()=>{
+                    if(boundary.current&&screen.current?.paused===false){
+                      pauseMedia(screen.current);boundary.current=0
+                    }else{repeat(false);loop.current=null;sample(clip.s,clip.e)}
+                  }}
+                  create={()=>capture(excerpt.cue.body,0,excerpt.first,excerpt.cue)}>
+                  {clickable(excerpt.cue.body, excerpt.first, excerpt.cue, true)}
+                </ClipSelection>
               ) : cues.length > 0 && (
                 <button
                   className="secondary"
@@ -1638,7 +1616,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                   {textButton}
                 </>
               )}
-              {!listening && !drill && !excerpt && cues.length > 1 && (
+              {!drill && !excerpt && cues.length > 1 && (
                 <small>Para juntar legendas, marque a primeira e a última fala.</small>
               )}
               <div className="scroll">
@@ -1646,7 +1624,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                   <div className={'cue ' + (n === index ? 'current' : '') +
                     (excerpt && n >= excerpt.first && n <= excerpt.last ? ' marked-caption' : '')}
                     id={'cue-' + n} key={n}>
-                    {!listening && !drill && cues.length > 1 && (
+                    {!drill && cues.length > 1 && (
                       <input className="mark-caption" type="checkbox"
                         aria-label={'Marcar fala ' + (n + 1) + ' para o cartão'}
                         title={excerpt ? 'Definir outro limite do trecho' : 'Começar seleção aqui'}
@@ -1717,7 +1695,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             </button>
             <h3>Texto da página</h3>
             {boxes?.bubbles.length ? (
-              <small>Use Shift no balão para recortar o quadro. Para ajustar a área, use OCR do balão.</small>
+              <small>Use Shift sobre um balão. Em Ajustar, confira o quadro antes de criar o cartão.</small>
             ) : null}
             {boxes?.bubbles.map((b, k) => (
               <section key={k}>
@@ -1792,6 +1770,8 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           }}
           msg={api.msg}
           page={jumpBook}
+          track={page}
+          typography={JSON.stringify(bookLook)}
         />
       )}
       {!timed && !comic && activeAudio && (
@@ -1859,6 +1839,22 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           />
         </BookBar>
       )}
+      {tool==='search'&&<ReaderSearch title={displayName} rows={searchRows}
+        unit={timed?'Fala':comic?'Página':'Trecho'} close={close}
+        current={timed?passageCursor(cues,t-delay):i} position={timed?t:undefined}
+        jump={row=>{
+          close()
+          if(timed){markLines(undefined);seek(cues[row.index].s)}
+          else if(comic)page(row.index)
+          else jumpBook(row.index)
+        }}
+        replay={()=>{
+          const window=recapWindow(t)
+          close()
+          repeat(false)
+          loop.current=null
+          if(window.e>window.s)sample(window.s,window.e)
+        }}/>}
       {tool === 'sync' && (
         <SyncEditor
           chapters={info.chapters}
@@ -1958,6 +1954,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         <CaptureDialog
           key={dialog.serial}
           api={api}
+          panelDraft={dialog.panelDraft}
           cap={dialog.cap}
           anchor={dialog.anchor}
           close={() => edit((prev) => (prev?.serial === dialog.serial ? null : prev))}

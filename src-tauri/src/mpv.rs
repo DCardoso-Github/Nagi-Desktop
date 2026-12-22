@@ -222,22 +222,26 @@ fn start(app: &tauri::AppHandle, label: &str, p: &Value, key: String) -> Result<
 }
 pub fn handle(app: &tauri::AppHandle, label: &str, p: &Value) -> Result<Value> {
     let op = required(p, "op")?;
-    let key = required(p, "key")?;
     if op == "frame" {
         let root = app.state::<PathBuf>();
         let (path, kind, _) = data::work(&data::open(&root)?, required(p, "id")?)?;
         ensure!(kind == "Vídeo", "Vídeo indisponível");
-        let out = media::cmd("ffmpeg")
-            .args([
+        let frame_time = p["time"].as_f64().context("Instante ausente")?;
+        ensure!(frame_time.is_finite() && frame_time >= 0., "Instante inválido");
+        let mut extract = media::cmd("ffmpeg");
+        extract.args([
                 "-nostdin",
                 "-v",
                 "error",
                 "-ss",
-                &format!("{:.4}", p["time"].as_f64().unwrap_or_default().max(0.)),
+                &format!("{frame_time:.4}"),
                 "-i",
             ])
-            .arg(path)
-            .args([
+            .arg(path);
+        if p["preview"] == true {
+            extract.args(["-map", "0:v:0", "-vf", "scale=min(960\\,iw):-2"]);
+        }
+        let out = extract.args([
                 "-frames:v",
                 "1",
                 "-f",
@@ -259,6 +263,7 @@ pub fn handle(app: &tauri::AppHandle, label: &str, p: &Value) -> Result<Value> {
             base64::engine::general_purpose::STANDARD.encode(out.stdout)
         )));
     }
+    let key = required(p, "key")?;
     let slot = PLAYERS
         .lock()
         .unwrap()
