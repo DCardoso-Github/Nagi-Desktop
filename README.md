@@ -4,9 +4,11 @@
 
 Biblioteca pessoal de imersão em japonês para Windows. Leia ou assista a uma obra, consulte uma palavra com Shift e guarde a frase em um cartão de revisão.
 
-**[Baixar o instalador para Windows x64](https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.3/Nagi-Desktop-0.22.3-x64-setup.exe)** · [Android](https://github.com/DCardoso-Github/Nagi-Mobile) · [Extensão do Edge](https://github.com/DCardoso-Github/Nagi-Web)
+**[Baixar o instalador para Windows x64](https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.4/Nagi-Desktop-0.22.4-x64-setup.exe)** · [Android](https://github.com/DCardoso-Github/Nagi-Mobile) · [Extensão do Edge](https://github.com/DCardoso-Github/Nagi-Web)
 
-## Novidades da versão 0.22.3
+## Novidades da versão 0.22.4
+
+A correção 0.22.4 permite ao OCR e ao alinhador encontrar as bibliotecas CUDA do próprio Nagi no Windows. Se você instalou as bibliotecas na 0.22.3, use **Testar e ativar GPU**.
 
 - O menu fica no topo. **Cartões** (Ctrl+B) e **Dicionários** abrem em janelas próprias. Ctrl+K continua disponível para buscar comandos.
 - Em **Imersão → Adicionar obra → Importar em lote**, combine arquivos ou inclua pastas e subpastas. Revise os títulos e desmarque itens antes de copiar. A verificação de conteúdo evita duplicatas e preserva a lixeira. Em **Escuta**, uma seleção de capítulos continua criando um único audiobook.
@@ -83,4 +85,4 @@ npm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-O [release 0.22.3](https://github.com/DCardoso-Github/Nagi-Desktop/releases/tag/v0.22.3) inclui o instalador e os hashes SHA-256. O executável Windows desta versão é distribuído sem assinatura Authenticode. O pareamento Android exige que os dois dispositivos estejam na mesma rede. A disponibilidade de áudio e imagem de streaming depende das permissões de captura do navegador.
+O [release 0.22.4](https://github.com/DCardoso-Github/Nagi-Desktop/releases/tag/v0.22.4) inclui o instalador e os hashes SHA-256. O executável Windows desta versão é distribuído sem assinatura Authenticode. O pareamento Android exige que os dois dispositivos estejam na mesma rede. A disponibilidade de áudio e imagem de streaming depende das permissões de captura do navegador.

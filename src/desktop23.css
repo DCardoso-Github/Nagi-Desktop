@@ -112,6 +112,8 @@
 .card-storage {padding-top:18px;border-top:1px solid var(--line);margin-top:8px}
 .card-storage button {margin-top:12px}
 .extra-files {display:flex;flex-direction:row;align-items:flex-start;gap:12px;padding:14px;background:var(--soft);border-radius:12px}
+.extra-files > input[type=checkbox],.batch-view input[type=checkbox],.recycle input[type=checkbox] {flex:0 0 17px;width:17px;height:17px;min-width:17px;min-height:17px;padding:0;margin:1px 0;accent-color:var(--accent);cursor:pointer}
+.extra-files > span {flex:1;min-width:0}
 .extra-files small {display:block;margin-top:4px;font-size:12px}
 
 /* One typographic hierarchy in the lookup, editor and answer. */

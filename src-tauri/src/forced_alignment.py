@@ -9,7 +9,13 @@ import os
 if "NAGI_ALIGNMENT_CUDA" in os.environ:
     local = Path(os.environ["NAGI_ALIGNMENT_CUDA"])
     sys.path.insert(0, str(local))
-    dll_dirs = [os.add_dll_directory(str(d)) for d in {p.parent for p in (local / "nvidia").rglob("*.dll")}]
+    # Python extensions use AddDllDirectory. ONNX Runtime also uses the
+    # Windows loader directly, so expose package directories to this worker only.
+    nv = local / "nvidia"
+    cuda_bins = sorted({p.parent for p in nv.rglob("*.dll")})
+    dll_dirs = [os.add_dll_directory(str(d)) for d in cuda_bins]
+    if cuda_bins:
+        os.environ["PATH"] = os.pathsep.join([*(str(d) for d in cuda_bins), os.environ.get("PATH", "")])
 
 import numpy as np
 import onnxruntime as ort

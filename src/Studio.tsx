@@ -809,6 +809,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                     </small>
                   </div>
                 </div>
+                {problem}
                 {machine.name && <div className="accelerator-setup">
                   <b>{machine.local?'CUDA instalado':'Aceleração de OCR e alinhamento'}</b>
                   {!machine.local && <small>Baixa 1,29 GB de bibliotecas privadas do Nagi. O teste usa uma imagem local e verifica os dois modelos de OCR.</small>}
@@ -1254,7 +1255,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
               </>
             )}
             {wait}
-            {problem}
+            {modal !== 'hardware' && problem}
           </div>
         </Modal>
       )}
