@@ -23,6 +23,8 @@ export function Picker<T extends string | number>({ label, value, items, onChoos
   const search = useRef({ text: '', time: 0 })
   const { refs, floatingStyles, isPositioned } = useFloating({
     open: opened,
+    // Reduced-motion mode suppresses transforms globally. Anchor with top/left instead.
+    strategy: 'fixed', transform: false,
     placement: menu ? 'bottom-end' : 'bottom-start',
     whileElementsMounted: autoUpdate,
     middleware: [
@@ -37,7 +39,7 @@ export function Picker<T extends string | number>({ label, value, items, onChoos
   })
 
   useEffect(() => {
-    if (!opened) return
+    if (!opened) { search.current = { text: '', time: 0 }; return }
     function outside(event: Event) {
       const node = event.target as Node
       if (!trigger.current?.contains(node) && !refs.floating.current?.contains(node)) setActive(null)
@@ -108,6 +110,7 @@ export function Picker<T extends string | number>({ label, value, items, onChoos
         {items.map((o,i) => <div key={o.value} id={id + '-' + i}
           role={menu ? 'menuitem' : 'option'} aria-selected={menu ? undefined : i === selected}
           tabIndex={menu ? -1 : undefined} data-active={i === active}
+          onMouseMove={() => { if (i !== active) setActive(i) }}
           onMouseDown={e => e.preventDefault()} onClick={() => commit(i)}>
           {o.icon}<span>{o.label}</span>{o.sample}{selected === i && <Check aria-hidden/>}
         </div>)}

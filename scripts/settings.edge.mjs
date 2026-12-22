@@ -10,6 +10,20 @@ export async function exerciseSettings(page) {
     if (await page.locator('html').getAttribute('data-theme') !== value)
       await button(value === 'light' ? 'Tema claro' : 'Tema escuro').click()
   }
+  async function checkAnchor(trigger,role) {
+    const rect = await trigger.boundingBox()
+    const popup = page.getByRole(role)
+    await popup.waitFor()
+    const box = await popup.boundingBox()
+    const { height, width } = page.viewportSize()
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+    expect(box.y + box.height).toBeLessThanOrEqual(height)
+    expect(box.x).toBeLessThan(rect.x + rect.width)
+    expect(box.x + box.width).toBeGreaterThan(rect.x)
+    const gap = Math.min(Math.abs(box.y - rect.y - rect.height), Math.abs(rect.y - box.y - box.height))
+    expect(gap).toBeLessThan(10)
+  }
   async function capture(name) {
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({ path: '.test-output/prints/Nagi-2-' + name + '.png', animations:'disabled' })
@@ -21,6 +35,7 @@ export async function exerciseSettings(page) {
   await capture('Aparencia')
   await menu.click()
   await page.getByRole('menuitem',{ name:'Aparência' }).waitFor()
+  await checkAnchor(menu,'menu')
   await capture('Menu')
   await page.keyboard.press('End')
   await page.keyboard.press('Escape')
@@ -54,7 +69,7 @@ export async function exerciseSettings(page) {
   await button('Restaurar padrão').click()
   await light('dark')
   await font.click()
-  await page.getByRole('listbox').waitFor()
+  await checkAnchor(font,'listbox')
   await capture('Fontes')
   await font.press('Escape')
   await button('Legendas').click()
@@ -63,6 +78,9 @@ export async function exerciseSettings(page) {
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
     document.querySelector('.n-appearance').scrollWidth <= document.querySelector('.n-appearance').clientWidth + 1)
   expect(fits).toBe(true)
+  await font.click()
+  await checkAnchor(font,'listbox')
+  await font.press('Escape')
   await page.setViewportSize({width:1366,height:768})
   await light(theme)
   await button('Início').click()
