@@ -1,0 +1,88 @@
+/* Desktop shell. Keep the native drag area free of navigation targets. */
+.titlebar:has(.n-context) { padding-left: 17px; gap: 8px; justify-content: start }
+.titlebar:has(.n-context) .brand { padding-left: 0; padding-right: 12px }
+.titlebar:has(.n-context) .journey { display: flex; gap: 0; margin-left: 3px; padding-left: 9px; border-left: 1px solid var(--line) }
+.titlebar:has(.n-context) .journey .chrome { width: 30px; height: 30px }
+.n-context { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; height: 100%; color: var(--dim); font-size: 13px; font-weight: 550 }
+.n-context > * { pointer-events: none }
+.n-context b { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.n-context svg { width: 14px; height: 14px; opacity: .65 }
+.n-navigation {
+  --n-rail-width: clamp(202px,15.3vw,234px);
+  position: sticky;
+  top: var(--bar-h);
+  height: calc(100dvh - var(--bar-h));
+  align-self: flex-start;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: var(--n-rail-width);
+  padding: 21px 13px 16px;
+  gap: 22px;
+  background: var(--bar);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  z-index: 2;
+}
+.n-nav-section { display: grid; gap: 4px; grid-template-columns: minmax(0,1fr) }
+.n-nav-section + .n-nav-section { border-top: 1px solid var(--line); padding-top: 19px }
+.n-nav-system { margin-top: auto }
+.n-nav-section strong {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 13px 6px;
+}
+.n-navigation .n-destination, .n-navigation .n-menu-button {
+  position: relative;
+  height: 43px;
+  padding: 0 13px;
+  gap: 13px;
+  border-radius: 11px;
+  justify-content: start;
+  color: var(--dim);
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.n-navigation .n-destination svg { width: 19px; height: 19px; stroke-width: 1.8; flex: none }
+.n-navigation button:hover { background: var(--hover); color: var(--ink) }
+.n-navigation button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.n-navigation [aria-current], .n-navigation .n-menu-button[aria-expanded=true] {
+  background: var(--n-mark); color: var(--accent); font-weight: 690;
+}
+.n-navigation [aria-current]::before {
+  content: ''; width: 3px; border-radius: 3px; height: 18px; background: currentColor;
+  position: absolute; left: 0;
+}
+.n-navigation .n-split { position: relative; display: flex; width: 100%; gap: 0 }
+.n-navigation .n-split .n-destination { flex: 1; min-width: 0; border-radius: 11px 0 0 11px }
+.n-navigation .n-split .n-menu-button { width: 30px; padding: 0; justify-content: center; border-radius: 0 11px 11px 0 }
+.n-navigation .n-split:has([aria-current]) .n-menu-button { background: var(--n-mark) }
+.n-navigation .n-split .n-menu-button:hover { background: var(--active); color: var(--accent) }
+.n-navigation[data-compact=true] { width: 76px; padding-inline: 11px }
+.n-navigation[data-compact=true] strong, .n-navigation[data-compact=true] .n-destination span { display: none }
+.n-navigation[data-compact=true] .n-destination { justify-content: center; padding: 0 }
+.n-navigation[data-compact=true] .n-split .n-menu-button { width: 16px }
+.n-navigation[data-compact=true] .n-split .n-destination { padding-left: 9px }
+.n-navigation[data-compact=true] .n-split .n-menu-button svg { width: 12px }
+
+@media (max-height: 760px) {
+  .n-navigation { padding-block: 12px; gap: 12px }
+  .n-navigation .n-destination,.n-navigation .n-menu-button { height: 38px }
+  .n-nav-section { gap: 3px }
+  .n-nav-section + .n-nav-section { padding-top: 10px }
+  .n-nav-section strong { padding-bottom: 2px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .n-navigation { transition: width .19s cubic-bezier(.22,.85,.35,1) }
+  .n-navigation[data-compact=false] .n-destination span { animation: n-label-in .18s ease-out both }
+  @keyframes n-label-in { from { opacity: 0 } }
+}
+@media (forced-colors: active) {
+  .n-navigation [aria-current] { outline: 2px solid Highlight }
+}

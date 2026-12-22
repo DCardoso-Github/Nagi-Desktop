@@ -39,6 +39,7 @@ export function WindowBar({
   forward,
   sandbox,
   navigation,
+  toggleNavigation,
   palette,
   capture,
   reading,
@@ -49,6 +50,7 @@ export function WindowBar({
   forward?: () => void
   sandbox: boolean
   navigation?: ReactElement
+  toggleNavigation?: ReactElement
   capture?: () => void
   palette: () => void
   reading: boolean
@@ -154,6 +156,7 @@ export function WindowBar({
         <img src={logo} alt="" />
         Nagi
       </div>
+      {!reading && toggleNavigation}
       {!reading && (back || forward || capture) && (
         <div className="journey">
           <button title="Voltar" aria-label="Voltar" disabled={!back} className="chrome" onClick={back}>

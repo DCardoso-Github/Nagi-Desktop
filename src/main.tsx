@@ -154,6 +154,8 @@ import './desktop22.css'
 import './desktop23.css'
 import './collectionFlow.css'
 import './design/system.css'
+import { Navigation, NavigationToggle, useNavigationSize } from './design/Navigation'
+import './design/navigation.css'
 import { libraryIndex, queryLibrary, sectionCount } from './libraryIndex'
 import { Artwork } from './Artwork'
 import { PartEditor } from './PartEditor'
@@ -161,7 +163,7 @@ import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
 import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
-import { SettingsNav, SettingsMenu, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
+import { SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
 import { Trash2 } from 'lucide-react'
@@ -1483,7 +1485,7 @@ function Settings({ api, seed, update }: {
   }
   return (
     <div className="n-settings">
-      <div className="n-heading"><h1>Configurações</h1><span>Nagi 2 · Prévia 1</span></div>
+      <div className="n-heading"><h1>Configurações</h1><span>Nagi 2 · Prévia 2</span></div>
       <SettingsNav panel={panel} choose={to} />
       <div className="settings-content stack" key={panel}>
       {panel === 0 && <AppearanceSettings />}
@@ -1743,6 +1745,7 @@ function App() {
       window.removeEventListener('focus', check)
     }
   }, [edgeMarker, sandbox, focus, ready])
+  const [compactMenu, setCompactMenu] = useNavigationSize(db)
   const [grid, showGrid] = usePreference(db, 'grid', true)
   const [storedPins, storePins] = usePreference<Pin[]>(db, 'pins', [])
   const pins = storedPins.filter(availablePin)
@@ -1852,6 +1855,7 @@ function App() {
       enter(true)
   }
   const commands = [
+    { name: compactMenu ? 'Expandir menu' : 'Recolher menu', keys: 'Ctrl Shift B', run: () => setCompactMenu(!compactMenu) },
     { name: 'Lixeira', keys: '', run: () => showBin('all') },
     { name: 'Personalizar atalhos', keys: '', run: () => customize(true) },
     { name: 'Capturas da imersão', keys: 'Ctrl Shift C', run: () => toggleCapture(!capture) },
@@ -2265,23 +2269,20 @@ function App() {
         video={!!w && ['Vídeo', 'Mangá', 'Novel'].includes(w.kind)}
         msg={msg}
         palette={() => showFinder(true)}
-        navigation={<div role="navigation" aria-label="Menu principal" className="top-navigation">
-          {primary.map(([name,Icon,shortcut])=>{
-            const label=name==='Configurações'?'Ajustes':labelOf(name)
-            const item = <Tip key={name} title={label+' · '+shortcut}>
-              <button aria-label={label} aria-current={area===name?'page':undefined} onClick={()=>go(name)}>
-                <Icon/><span>{label}</span>
-              </button>
-            </Tip>
-            return name === 'Configurações'
-              ? <div key={name} className="n-split">{item}<SettingsMenu open={seed => go(name,seed)}/></div>
-              : item
-          })}
-          <Tip title="Lixeira"><button className="top-bin" aria-label="Lixeira" onClick={()=>showBin('all')}><Trash2/><span>Lixeira</span></button></Tip>
-          <Tip title="Atalhos de teclado · ?"><button className="top-help" aria-label="Atalhos de teclado" onClick={()=>shortcuts(true)}><Keyboard/></button></Tip>
+        toggleNavigation={<NavigationToggle compact={compactMenu} toggle={() => setCompactMenu(!compactMenu)}/>}
+        navigation={<div className="n-context" data-tauri-drag-region>
+          <span>{labelOf(area)}</span>
+          {(detail || area !== tab) && <><ChevronRight/><b>{detail?.title || labelOf(tab)}</b></>}
         </div>}
       />
       <div className={'shell top-shell ' + (w ? 'readingmode' : focus ? 'focus' : '')}>
+        {!w && !focus && <Navigation active={area} compact={compactMenu}
+          items={primary.map(([name,icon,shortcut]) => ({
+            name, icon, shortcut, label: name === 'Configurações' ? 'Ajustes' : labelOf(name),
+            select: () => go(name),
+          }))}
+          bin={() => showBin('all')} help={() => shortcuts(true)}
+          settings={seed => go('Configurações',seed)}/>}
         {err ? (
           <div className="page error">Não foi possível abrir o perfil. {err}</div>
         ) : !ready ? (
