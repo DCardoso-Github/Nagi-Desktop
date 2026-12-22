@@ -154,6 +154,61 @@ pub fn work(c: &Connection, key: &str) -> Result<(String, String, String)> {
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?)
 }
+// Editing a past record must never change the work's progress, shelves or
+// last-opened timestamp. Compare all editable fields before updating.
+pub fn correct_session(conn: &mut Connection, p: &Value) -> Result<Value> {
+    let sid = required(p, "id")?;
+    let key = required(p, "work")?;
+    let when = p["stamp"].as_i64().context("Informe a data da sessão.")?;
+    ensure!((0..=253402300799999).contains(&when), "Data inválida.");
+    let seconds = |v: &Value| -> Result<Option<i64>> {
+        if v.is_null() { return Ok(None); }
+        let n = v.as_i64().context("Informe os segundos inteiros.")?;
+        ensure!((0..=86400).contains(&n), "Duração inválida.");
+        Ok(Some(n))
+    };
+    let secs = seconds(&p["seconds"])?;
+    let note = p["note"].as_str().context("Observação inválida.")?;
+    let old = &p["before"];
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE sessions SET stamp=?1,seconds=?2,note=?3
+         WHERE id=?4 AND work=?5 AND stamp=?6 AND seconds IS ?7 AND note=?8
+         AND (manual=1 OR ?2 IS NOT NULL)",
+        params![when, secs, note, sid, key,
+            old["stamp"].as_i64().context("Data original ausente.")?,
+            seconds(&old["seconds"])?, old["note"].as_str().context("Observação original ausente.")?],
+    )?;
+    ensure!(changed == 1, "O registro mudou ou não existe mais. Atualize o histórico e tente novamente.");
+    // Keep measured metrics intact. The snapshot caps displayed listening at
+    // the edited duration, even after a second correction.
+    event(&tx, "session", sid, p)?;
+    tx.commit()?;
+    Ok(json!(sid))
+}
+
+#[cfg(test)]
+#[test]
+fn correcting_history_preserves_work_and_rejects_stale_edits() -> Result<()> {
+    let mut c = Connection::open_in_memory()?;
+    c.execute_batch(include_str!("schema.sql"))?;
+    c.execute("INSERT INTO works(id,title,kind,changed,position) VALUES('w','本','Novel',42,18)", [])?;
+    c.execute("INSERT INTO sessions VALUES('s','w',100,61,'a',0)", [])?;
+    let req = json!({"work":"w","id":"s","before":{"stamp":100,"seconds":61,"note":"a"},
+        "stamp": 150, "seconds": 47, "note":"b"});
+    let mut invalid = req.clone();
+    invalid["seconds"] = json!(86401);
+    assert!(correct_session(&mut c, &invalid).is_err());
+    correct_session(&mut c, &req)?;
+    assert!(correct_session(&mut c, &req).is_err());
+    let result: i64 = c.query_row(
+        "SELECT count(*) FROM sessions s JOIN works w ON w.id=s.work
+         WHERE s.stamp=150 AND s.seconds=47 AND s.note='b' AND s.manual=0
+         AND w.changed=42 AND w.position=18 AND w.title='本'", [], |r| r.get(0))?;
+    assert_eq!(result, 1);
+    Ok(())
+}
+
 pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
     let key = required(p, "work")?;
     let secs = p["seconds"].as_i64();

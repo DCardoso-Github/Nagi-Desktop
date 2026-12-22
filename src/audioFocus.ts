@@ -84,6 +84,6 @@ export async function playMedia(p: Player, preview = false, manualRelease = fals
     throw e
   }
 }
-export async function countsTime(reading: boolean) {
-  return isTauri() ? call<boolean>('audioFocus', { op: 'tick', reading }) : reading
+export async function creditedTime(reading: boolean, elapsed: number) {
+  return isTauri() ? call<number>('audioFocus', { op: 'tick', reading, elapsed }) : reading ? elapsed : 0
 }

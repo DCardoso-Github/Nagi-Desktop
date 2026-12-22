@@ -261,6 +261,12 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "instant" => review::queue(&c),
         "addWork" => data::add_work(&mut c, p)?,
         "session" => data::session(&mut c, p)?,
+        "correctSession" => {
+            let id = required(p, "id")?;
+            ensure!(!app.is_some_and(|a| a.state::<desktop::Audio>().in_use(id)),
+                "Esta sessão ainda está em andamento. Feche o leitor para corrigi-la.");
+            data::correct_session(&mut c, p)?
+        }
         "capture" => data::capture(root, &mut c, p)?,
         "preview" => review::next(&c, required(p, "card")?, stamp())?,
         "grade" => review::grade(&mut c, p)?,
@@ -411,6 +417,11 @@ async fn request(
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Emitter;
         let _access=storage::access(&app).map_err(|e|e.to_string())?;
+        if action == "session" && label.starts_with("reader-") && payload["manual"] != true {
+            if let Some(id) = payload["id"].as_str() {
+                app.state::<desktop::Audio>().recording(&label, id);
+            }
+        }
         let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
         if matches!(action.as_str(),"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
             let _ = app.emit("nagi-learning",json!({"window":label}));

@@ -1,3 +1,4 @@
+import {SessionCorrection} from './SessionCorrection'
 import { DesktopUpdate, useDesktopUpdate } from './DesktopUpdate'
 import { ComponentManager } from './ComponentManager'
 import { ImmersionHistory } from './ImmersionHistory'
@@ -481,7 +482,7 @@ function Add({
     </Modal>
   )
 }
-function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void; old?: Session }) {
+function Log({ w, api, close }: { w: Work; api: Services; close: () => void }) {
   const [units, setUnits] = useState(w.units || 0),
     [total, setTotal] = useState(w.total || meta(w).total || 0),
     [rating, setRating] = useState(w.rating || 0),
@@ -492,8 +493,8 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
     )
   const [progress, update] = useState(w.progress),
     [status, set] = useState(w.status),
-    [note, write] = useState(old?.note || ''),
-    [mins, m] = useState(old?.seconds ? String(Math.round(old.seconds / 6) / 10) : '')
+    [note, write] = useState(''),
+    [mins, m] = useState('')
   const [date, day] = useState(''),
     [title, rename] = useState(w.title)
   async function save() {
@@ -506,7 +507,6 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
         rating,
         unit,
         notes,
-        id: old?.id,
         stamp: date ? new Date(date + 'T12:00:00').getTime() : undefined,
         progress,
         status,
@@ -523,7 +523,7 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
     }
   }
   return (
-    <Modal title={old ? 'Corrigir sessão' : 'Registrar progresso'} close={close}>
+    <Modal title="Registrar progresso" close={close}>
       <div className="stack">
         <label>
           Obra
@@ -586,12 +586,10 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
           <textarea value={notes} onChange={(e) => writeNotes(e.target.value)} />
         </label>
         <div className="two">
-          {!old && (
-            <label>
-              Data
-              <input type="date" value={date} onChange={(e) => day(e.target.value)} />
-            </label>
-          )}
+          <label>
+            Data
+            <input type="date" value={date} onChange={(e) => day(e.target.value)} />
+          </label>
           <label>
             Duração em minutos
             <input
@@ -2603,7 +2601,9 @@ function App() {
           read={stage}
         />
       )}
-      {log && <Log w={log.w} old={log.old} api={api} close={() => record(null)} />}
+      {log && (log.old
+        ? <SessionCorrection w={log.w} old={log.old} api={api} close={() => record(null)} />
+        : <Log w={log.w} api={api} close={() => record(null)} />)}
       {toast && (
         <div className="toast" role="status">
           {toast}

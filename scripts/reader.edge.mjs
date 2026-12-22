@@ -16,6 +16,7 @@ export async function exerciseReader(browser,base){
       transformCallback:()=>1,unregisterCallback:()=>{},
       invoke:async(cmd,{action,payload:p}={})=>{
         if(cmd==='plugin:event|listen')return 1
+        if(action==='correctSession'){window.correction=p;return p.id}
         if(action==='openWork')return {path:'D:/book.txt',content:'最初の行。\nスケートの練習。\n最後の行。'}
         if(action==='annotations')return {chapters:[],pages:[],items:[]}
         if(action==='patterns'||action==='lookup')return []
@@ -90,6 +91,16 @@ export async function exerciseReader(browser,base){
     await page.setViewportSize({width:800,height:680})
     await fits()
 
+    await go('session')
+    expect(await page.getByLabel('Segundos',{exact:true}).inputValue()).toBe('1')
+    expect(await button('Salvar correção').isDisabled()).toBe(true)
+    await page.getByLabel('Data da sessão').fill('2026-12-20')
+    await page.getByLabel('Observação').fill('teste')
+    await button('Salvar correção').click()
+    const change=await page.evaluate(()=>window.correction)
+    expect(change).toMatchObject({id:'session-id',work:'book',seconds:61,note:'teste',before:{seconds:61,note:'a'}})
+    expect(change.stamp-change.before.stamp).toBe(2*86400000)
+    expect(change).not.toHaveProperty('position')
     await go('novel')
     await page.locator('#seg-0').waitFor()
     await page.keyboard.press('Control+f')

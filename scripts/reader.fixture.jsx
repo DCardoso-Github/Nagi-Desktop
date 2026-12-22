@@ -1,6 +1,7 @@
 // Component fixture served by Vite only during the Edge integration test.
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { SessionCorrection } from '../src/SessionCorrection'
 import { Reader } from '../src/Reader'
 import { initial } from '../src/core'
 import { PanelControl } from '../src/PanelAdjust'
@@ -72,6 +73,8 @@ const work={id:'book',kind:'Novel',title:'本',path:'D:/book.txt',position:0,sta
 const api={db:{...initial,works:[work]},refresh:async()=>{},msg:s=>{window.notice=s}}
 const mode=location.search.slice(1)
 createRoot(document.getElementById('root')).render(
+  mode==='session'?<SessionCorrection w={work} api={api} close={()=>{}}
+    old={{id:'session-id',work:'book',stamp:new Date(2026,11,18,11,30).getTime(),note:'a',seconds:61,manual:0}}/>:
   mode==='panel'?<Panel/>:mode==='clip'?<div style={{maxWidth:430}}><Clip/></div>:
     mode==='queue'?<Queue/>:<Reader work={work} api={api} exit={()=>{}}/>
 )

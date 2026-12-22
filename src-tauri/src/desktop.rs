@@ -1,7 +1,7 @@
 //! A window owns its player. Audio handoff is serialized across all webviews.
 use super::*;
 use std::sync::{Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::Emitter;
 
 pub fn tool(app: &tauri::AppHandle, p: &Value) -> Result<Value> {
@@ -82,8 +82,23 @@ struct Owner {
 struct Playback {
     active: Option<Owner>,
     resume: Option<Owner>,
+    last_credit: Option<Instant>,
 }
 impl Playback {
+    // Two readers may tick at different offsets in the same second. Never
+    // credit the overlap twice, including when playback changes windows.
+    fn credit(&mut self, label: &str, reading: bool, elapsed: f64, now: Instant) -> f64 {
+        let owns_time = self.active.as_ref().map_or(reading, |a| !a.preview && a.label == label);
+        if !owns_time || !elapsed.is_finite() || elapsed <= 0.0 {
+            return 0.0;
+        }
+        let mut seconds = elapsed.min(2.0);
+        if let Some(last) = self.last_credit {
+            seconds = seconds.min(now.saturating_duration_since(last).as_secs_f64());
+        }
+        self.last_credit = Some(now);
+        seconds
+    }
     fn grant(&mut self, next: Owner, interrupted: bool) {
         if !next.preview {
             self.resume = None;
@@ -108,10 +123,20 @@ type Pending = (String, String, mpsc::Sender<bool>);
 #[derive(Default)]
 pub struct Audio {
     lane: Mutex<Playback>,
+    recording: Mutex<std::collections::HashMap<String,String>>,
     ack: Mutex<Option<Pending>>,
 }
 impl Audio {
+    pub fn recording(&self, label: &str, id: &str) {
+        self.recording.lock().unwrap().insert(label.into(), id.into());
+    }
+    pub fn in_use(&self, id: &str) -> bool {
+        self.recording.lock().unwrap().values().any(|s| s == id)
+    }
     pub fn release(&self, app: &tauri::AppHandle, label: &str, key: Option<&str>) {
+        if key.is_none() {
+            self.recording.lock().unwrap().remove(label);
+        }
         let mut lane = self.lane.lock().unwrap();
         if let Some(target) = lane.release(label, key) {
             if app.get_webview_window(&target.label).is_none()
@@ -137,12 +162,9 @@ impl Audio {
             }
             "release" => self.release(app, label, Some(key)),
             "tick" => {
-                let lane = self.lane.lock().unwrap();
-                return Ok(json!(
-                    lane.active
-                        .as_ref()
-                        .map_or(p["reading"] == true, |a| !a.preview && a.label == label)
-                ));
+                let mut lane = self.lane.lock().unwrap();
+                return Ok(json!(lane.credit(label, p["reading"] == true,
+                    p["elapsed"].as_f64().unwrap_or(0.0), Instant::now())));
             }
             "claim" => {
                 let mut lane = self.lane.lock().unwrap();
@@ -185,6 +207,19 @@ mod tests {
             key: key.into(),
             preview,
         }
+    }
+    #[test]
+    fn overlapping_ticks_only_count_the_unclaimed_time() {
+        let mut p = Playback::default();
+        let at = Instant::now();
+        assert_eq!(p.credit("book", true, 1.0, at), 1.0);
+        p.grant(source("video", "1", false), false);
+        assert_eq!(p.credit("book", true, 1.0, at + Duration::from_millis(200)), 0.0);
+        assert_eq!(p.credit("video", false, 1.0, at + Duration::from_millis(250)), 0.25);
+        p.grant(source("main", "2", true), true);
+        assert_eq!(p.credit("main", true, 1.0, at + Duration::from_secs(1)), 0.0);
+        p.release("main", Some("2"));
+        assert_eq!(p.credit("video", false, 40.0, at + Duration::from_secs(50)), 2.0);
     }
     #[test]
     fn only_the_last_preview_resumes_the_interrupted_reader() {

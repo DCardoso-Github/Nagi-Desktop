@@ -1,6 +1,6 @@
 import { clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
 import { finishCaptures } from './core'
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia, creditedTime, finished } from './audioFocus'
 import { NovelReader, BookBar } from './NovelReader'
 import { preparePanel, renderPanel, type PanelDraft, type Target as PanelTarget } from './panelCrop'
 import { ClipMargins, ClipSelection, useClipFrame } from './ClipSelection'
@@ -491,11 +491,11 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         (!(screen.current instanceof HTMLMediaElement) ||
           (!screen.current.ended && screen.current.readyState >= 2))
       if (!dialog && !tool && (reading || playing)) {
-        void countsTime(reading)
+        void creditedTime(reading,elapsed)
           .then((count) => {
             if (count && !busy.current) {
-              active.current += elapsed
-              if (playing) meter.current.listening += elapsed
+              active.current += count
+              if (playing) meter.current.listening += count
               if (reading) trackPage.current()
             }
           })
