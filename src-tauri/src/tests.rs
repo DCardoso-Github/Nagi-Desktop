@@ -102,6 +102,40 @@ fn image_spine_and_old_omf_imports_reach_ocr_without_changing_work_ids() -> Resu
 }
 
 #[test]
+fn replacing_a_definition_preserves_study_and_imported_fields() -> Result<()> {
+    let root = sandbox()?;
+    let mut db = data::open(&root)?;
+    let first = data::capture(&root, &mut db, &capture())?;
+    let card = required(&first, "card")?;
+    let example = required(&first, "example")?;
+    db.execute("UPDATE cards SET reps=17, due=555, word_audio='word.wav' WHERE id=?", [card])?;
+    db.execute("UPDATE examples SET voice='sample.wav' WHERE id=?", [example])?;
+    let style = r#"[["b","",["mar"]]]"#;
+    data::modify(&mut db, &json!({"card": card, "definition":"mar", "definitionRich":style,
+        "related":"波", "memo":"oceano", "memoRich":style,
+        "exampleEdits":[{"id":example, "sentence":"🌊海に行く。","offset16":2,"target":"海",
+            "translation":"vou ao mar","prompt":"pergunta","focus":"海"}]}))?;
+    data::modify(&mut db, &json!({"card":card,"definition":"大きな水の広がり。","definitionRich":"",
+        "source":"国語辞典","exampleEdits":[{"id":example,"sentence":"海に行く。","target":"海","offset16":0}]}))?;
+    drop(db);
+    let mut db = data::open(&root)?;
+    assert!(db.prepare("SELECT 1 FROM cards c JOIN card_format f ON f.card=c.id
+        JOIN card_extras x ON x.card=c.id JOIN examples e ON e.card=c.id
+        JOIN anki_context a ON a.example=e.id WHERE c.id=?1 AND e.id=?2 AND c.reps=17
+        AND c.due=555 AND c.word_audio='word.wav' AND c.definition='大きな水の広がり。'
+        AND c.source='国語辞典' AND f.definition='' AND f.memo=?3 AND x.memo='oceano' AND x.related='波'
+        AND e.voice='sample.wav' AND e.sentence='海に行く。' AND a.translation='vou ao mar'
+        AND a.prompt='pergunta' AND a.focus='海'")?.exists(params![card,example,style])?);
+    let mut new_capture = capture();
+    new_capture["definition"] = json!("大きな水の広がり。");
+    new_capture["source"] = json!("国語辞典");
+    new_capture["ref"] = json!("new");
+    assert_eq!(data::capture(&root, &mut db, &new_capture)?["card"],card);
+    assert_ne!(data::capture(&root, &mut db, &capture())?["card"],card);
+    Ok(())
+}
+
+#[test]
 fn one_sense_multiple_contexts() -> Result<()> {
     let dir = sandbox()?;
     let mut c = data::open(&dir)?;
@@ -1287,5 +1321,101 @@ fn audio_keeps_existing_tracks_and_rich_text_keeps_plain_search() -> Result<()> 
     db.execute("INSERT INTO generated_voice VALUES(?,3)",[example])?;
     db.execute("UPDATE examples SET sentence='海だ。' WHERE id=?",[example])?;
     assert!(db.query_row("SELECT voice='' FROM examples WHERE id=?",[example],|r|r.get::<_,bool>(0))?);
+    Ok(())
+}
+
+#[test]
+fn jlpt_grammar_keeps_reference_for_complete_dictionary_article() -> Result<()> {
+    let root = sandbox()?;
+    let text = format!("【JLPT N1】\n[意味]\n{}\n[例文]\n仕事のかたわら、本を書く。", "あ".repeat(600));
+    dict::db(&root)?.execute(
+        "INSERT INTO terms VALUES('かたわら','かたわら',?1,'テスト','g-full',1,'grammar')",
+        [&text],
+    )?;
+    let index = execute(&root, "jlpt", &json!({}), None)?;
+    let item = &index["grammar"][0];
+    assert_eq!(item["definition"].as_str().unwrap().chars().count(), 520);
+    assert_eq!(item["more"], "g-full");
+    let result = execute(&root, "lookup", &json!({"query":item["term"],"prefix":false}), None)?;
+    assert_eq!(result[0]["ref"], item["more"]);
+    assert_eq!(result[0]["definition"], text);
+    Ok(())
+}
+
+#[test]
+fn narrated_novel_keeps_line_index_and_extracts_continuous_audio() -> Result<()> {
+    if media::cmd("ffmpeg").arg("-version").output().is_err() {
+        return Ok(());
+    }
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.wav");
+    let original = std::fs::read(&file)?;
+    c.execute("INSERT INTO narration(work,path) VALUES('fixture',?)", [file.to_string_lossy().as_ref()])?;
+    let mut input = capture();
+    input["pos"] = json!(42);
+    input["audioStart"] = json!(0.3);
+    input["end"] = json!(1.1);
+    let row = data::capture(&root, &mut c, &input)?;
+    let (pos,path):(f64,String) = c.query_row("SELECT pos,voice FROM examples WHERE id=?",
+        [required(&row, "example")?],|r| Ok((r.get(0)?,r.get(1)?)))?;
+    assert_eq!(pos,42.);
+    let sound = std::fs::read(path)?;
+    assert_eq!(&sound[..4],b"RIFF");
+    // 800 ms of speech, 280 ms of context, 150 ms for device start/stop.
+    assert!(((sound.len()-44) as f64/48000. - 1.23).abs() < 0.005);
+    let manual = speech::extract(&root,&file,0.3,1.1,0,true)?;
+    assert!(((std::fs::metadata(manual)?.len()-44) as f64/48000. - 0.95).abs() < 0.005);
+    assert_eq!(original,std::fs::read(file)?);
+    Ok(())
+}
+
+#[test]
+fn joined_clip_survives_rollback_replay_and_checks_track() -> Result<()> {
+    if media::cmd("ffmpeg").arg("-version").output().is_err() { return Ok(()); }
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let file = root.join("tracks.mkv");
+    assert!(media::cmd("ffmpeg").args(["-v","error","-f","lavfi","-i","sine=frequency=440:duration=18",
+        "-f","lavfi","-i","sine=frequency=880:duration=18","-map","0:a","-map","1:a","-c:a","pcm_s16le"])
+        .arg(&file).status()?.success());
+    c.execute("UPDATE works SET kind='Escuta',path=? WHERE id='fixture'", [file.to_string_lossy().as_ref()])?;
+    c.execute("INSERT INTO files(id,work,digest,signature) VALUES('file','fixture','test',?)",[library::signature(&file)?])?;
+    let mut p=capture();
+    p["captureId"]=json!(uuid::Uuid::new_v4().to_string());
+    p["fileRevision"]=json!("test");
+    p["audio"]=json!(1);
+    p["pos"]=json!(10.3);
+    p["end"]=json!(16.9);
+    p["cue"]=json!({"s":10.,"e":16.,"body":"🌊海に行く。","before":"","after":""});
+    p["clip"]=json!({"first":2,"lines":[{"s":10.,"e":12.,"body":"🌊"},{"s":12.,"e":14.,"body":"海に"},{"s":14.,"e":16.,"body":"行く。"}],"track":1,"subtitle":"auto","delay":0.5,"lead":0.2,"tail":0.4,"start":10.3,"end":16.9,"duration":18.});
+    c.execute_batch("CREATE TEMP TRIGGER interrupt_capture BEFORE INSERT ON capture_receipts BEGIN SELECT RAISE(ABORT,'simulated failure'); END;")?;
+    assert!(data::capture(&root,&mut c,&p).is_err());
+    assert!(!c.prepare("SELECT 1 FROM examples")?.exists([])?);
+    assert!(std::fs::read_dir(root.join("media"))?.next().is_none());
+    c.execute_batch("DROP TRIGGER interrupt_capture;")?;
+    let row=data::capture(&root,&mut c,&p)?;
+    let path:String=c.query_row("SELECT voice FROM examples",[],|r|r.get(0))?;
+    let sound=std::fs::read(path)?;
+    assert!(((sound.len()-44) as f64 / 48000. - 6.75).abs() < 0.005);
+    let samples:Vec<_>=sound[48044..96044].chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
+    let hz=samples.windows(2).filter(|p|p[0]<0 && p[1]>=0).count();
+    assert!((875..=885).contains(&hz),"{hz} Hz");
+    drop(c);
+    let mut c=data::open(&root)?;
+    let again=data::capture(&root,&mut c,&p)?;
+    assert_eq!(again["replayed"],true);
+    assert_eq!(again["example"],row["example"]);
+    assert_eq!(c.query_row("SELECT count(*) FROM examples",[],|r|r.get::<_,i32>(0))?,1);
+    let origin=crate::capture::details(&c,&json!({"example":row["example"]}))?;
+    assert_eq!(origin["lines"],p["clip"]["lines"]);
+    p["definition"]=json!("praia");
+    assert!(data::capture(&root,&mut c,&p).is_err());
+    p["captureId"]=json!(uuid::Uuid::new_v4().to_string());
+    p["clip"]["end"]=json!(16.);
+    assert!(data::capture(&root,&mut c,&p).is_err());
+    p["clip"]["end"]=json!(16.9);
+    p["fileRevision"]=json!("other");
+    assert!(data::capture(&root,&mut c,&p).is_err());
     Ok(())
 }

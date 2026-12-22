@@ -1,0 +1,56 @@
+.clip-origin {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.clip-origin .clip-summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 12px;
+  color: var(--accent);
+  font-weight: 600;
+  width: 100%;
+  background: var(--soft);
+  font-size: 13px;
+}
+.clip-summary svg {
+  width: 16px;
+  height: 16px;
+}
+.clip-summary svg:last-child {
+  margin-left: auto;
+}
+.clip-summary[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.clip-origin .clip-info {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.clip-info b {
+  font-size: 14px;
+  color: var(--ink);
+}
+.clip-info > div {
+  margin-block: 5px;
+  border-block: 1px solid var(--line);
+  padding: 8px 0;
+}
+.clip-info > div > div {
+  display: grid;
+  grid-template-columns: 5.75em 1fr;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+.clip-info [lang='ja'] {
+  font: 15px/1.6 var(--jp);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

@@ -35,7 +35,7 @@ function decode(html) {
   }
   return pack
 }
-function storePack(mode, pack) {
+function storePack(mode, pack, name = 'current') {
   return new Promise((ok, fail) => {
     const open = indexedDB.open('nagi-session', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('offline')
@@ -44,12 +44,7 @@ function storePack(mode, pack) {
       const db = open.result,
         tx = db.transaction('offline', mode === 'load' ? 'readonly' : 'readwrite'),
         s = tx.objectStore('offline')
-      const r =
-        mode === 'load'
-          ? s.get('current')
-          : mode === 'clear'
-            ? s.delete('current')
-            : s.put(pack, 'current')
+      const r = mode === 'load' ? s.get(name) : mode === 'clear' ? s.delete(name) : s.put(pack, name)
       tx.oncomplete = () => {
         db.close()
         ok(r.result)
@@ -61,7 +56,7 @@ function storePack(mode, pack) {
     }
   })
 }
-function begin(pack) {
+function begin(pack, manual = false) {
   // Older HTML sessions may already contain embedded speech synthesis.
   for (const card of pack.cards) {
     if (card.synthetic) delete card.word
@@ -73,14 +68,28 @@ function begin(pack) {
   }
   session.hidden = false
   chooser.hidden = true
-  review(pack)
-  document.querySelector('#change').onclick = () => location.replace('./')
+  review(pack, manual)
+  if (manual) {
+    document.querySelector('#out').textContent = 'Exportar cartões e respostas'
+    document.querySelector('#end p').textContent =
+      'Exporte os cartões e as respostas para continuar no computador.'
+    document.querySelector('#remove').textContent = 'Apagar baralho local'
+    document.querySelector('#change').textContent = 'Voltar ao início'
+  }
+  document.querySelector('#change').onclick = () => location.reload()
   document.querySelector('#remove').onclick = async () => {
-    if (!confirm('Remover a sessão e as respostas deste aparelho? Salve as respostas primeiro.')) return
+    if (
+      !confirm(
+        manual
+          ? 'Apagar todos os cartões e respostas do baralho Nagi Mobile deste aparelho? Exporte os cartões primeiro.'
+          : 'Remover a sessão e as respostas deste aparelho? Salve as respostas primeiro.',
+      )
+    )
+      return
     try {
-      await storePack('clear')
+      await storePack('clear', null, manual ? 'created' : 'current')
       localStorage.removeItem('nagi-' + pack.id)
-      location.replace('./')
+      location.reload()
     } catch {
       document.querySelector('#message').textContent = 'Não foi possível remover a sessão local.'
     }
@@ -108,6 +117,8 @@ storePack('load')
   .then((pack) => {
     if (!pack || session.hidden === false) return
     const resume = document.querySelector('#resume')
+    document.querySelector('#resume-info').textContent =
+      pack.cards.length + (pack.cards.length === 1 ? ' cartão disponível.' : ' cartões disponíveis.')
     resume.hidden = false
     resume.onclick = () => begin(pack)
   })

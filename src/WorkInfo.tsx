@@ -5,6 +5,7 @@ import { Artwork } from './Artwork'
 import { type Work, call, url, num, time, notifyError } from './core'
 import { libraryTitle, localInfo } from './identity'
 import { partOf } from './series'
+import { decision, plannedTitle } from './partPlan'
 const labels: Record<string, string> = {
   FINISHED: 'Concluída',
   RELEASING: 'Em lançamento',
@@ -19,13 +20,15 @@ const labels: Record<string, string> = {
   MOVIE: 'Filme',
   MANGA: 'Mangá',
 }
+export function workAuthor(m: ReturnType<typeof meta>, local: ReturnType<typeof localInfo>) {
+  return m.staff?.find((x) => /Original|Story|Author|Director/i.test(x.role))?.node?.name?.full ||
+    local?.author || ('author' in m && typeof m.author === 'string' ? m.author : undefined)
+}
 export function WorkInfo({ work, count, seconds }: { work: Work; count: number; seconds: number }) {
   const m = meta(work),
     local = localInfo(work)
   const [full, toggle] = useState(false)
-  const author =
-    m.staff?.find((x) => /Original|Story|Author|Director/i.test(x.role))?.node?.name?.full ||
-    local?.author
+  const author = workAuthor(m,local)
   const about = m.synopsis
     ?.replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]*>/g, '')
@@ -130,7 +133,8 @@ export function PartCards({
           const part = partOf(x)
           const available = !!x.path
           const info = localInfo(x)
-          const displayTitle = info && x.metadata ? libraryTitle(info, meta(x)) : x.title
+          const reviewed = decision(x)
+          const displayTitle = reviewed ? plannedTitle(reviewed,x.kind) : info && x.metadata ? libraryTitle(info, meta(x)) : x.title
           const label =
             part.number != null
               ? part.label
@@ -149,7 +153,8 @@ export function PartCards({
                   {available && <Play fill="currentColor" />}
                 </span>
                 <strong>{label}</strong>
-                <span>{displayTitle}</span>
+                <span>{reviewed?.title || displayTitle}</span>
+                {x.edition && <small>{x.edition}</small>}
                 <small>{x.progress || x.status}</small>
               </button>
               {items.length > 1 && (

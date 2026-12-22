@@ -1,6 +1,22 @@
 import { Exchange, ExchangeButton } from './Exchange'
 import { useCardTrash } from './CardTrash'
-import { Trash2, CalendarRange, ListOrdered, PanelTop, SlidersVertical, Copy, Save, RotateCcw } from 'lucide-react'
+import {
+  Plus,
+  PencilLine,
+  CheckCheck,
+  BookOpenCheck,
+  Sparkles,
+  Brain,
+  CalendarClock,
+  Trash2,
+  CalendarRange,
+  ListOrdered,
+  PanelTop,
+  SlidersVertical,
+  Copy,
+  Save,
+  RotateCcw,
+} from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import {
   Archive,
@@ -33,6 +49,35 @@ export function counts(cards: Iterable<Card>, db: Data, now: number) {
   }
   return [fresh, learning, due]
 }
+export function QueueSummary({ total }: { total: number[] }) {
+  return (
+    <>
+      <div className="review-bar">
+        {total.map((n, i) => (
+          <i key={i} hidden={!n} style={{ flex: n }} />
+        ))}
+      </div>
+      <div className="review-figures">
+        {(
+          [
+            ['Novos', Sparkles],
+            ['Aprendendo', Brain],
+            ['A revisar', CalendarClock],
+          ] as const
+        ).map(([label, Icon], i) => (
+          <div key={label}>
+            <span>
+              <Icon />
+              {label}
+            </span>
+            <b>{num(total[i])}</b>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
 type Nav = (route: 'Revisão' | 'Cartões' | 'Configurações', seed?: string) => void
 function Options({
   db,
@@ -47,20 +92,46 @@ function Options({
   close: () => void
   go: Nav
 }) {
+  const [pane, choose] = useState(0)
+  const [copied, setCopied] = useState('')
+  const panels = [
+    [CalendarRange, 'Limites', 'Dia e sessão'],
+    [ListOrdered, 'Ordem de estudo', 'Fila e prioridade'],
+    [PanelTop, 'Apresentação', 'Frente e áudio'],
+    [SlidersVertical, 'Gerenciar', deck ? 'Baralho e opções' : 'Cartões e agenda'],
+  ] as const
   const [, save] = usePreference<DeckOptions | null>(db, 'deck-options.' + deck, null)
   const [options, change] = useState(() => optionsFor(db, deck))
   return (
-    <Modal wide title={deck || 'Todos os baralhos'} close={close}>
+    <Modal wide title={deck ? 'Opções de ' + deck : 'Opções de todos os baralhos'} close={close}>
       <form
-        className="stack deck-tuning"
+        className="stack deck-tuning deck-preferences"
         onSubmit={(e) => {
           e.preventDefault()
           save(options)
           close()
         }}
       >
-        <section className="deck-limits">
-          <h3><CalendarRange/> Limites diários e sessão</h3>
+        <nav aria-label="Configurações do baralho">
+          {panels.map(([Icon, title, detail], i) => (
+            <button type="button" key={title} aria-pressed={i === pane} onClick={() => choose(i)}>
+              <Icon />
+              <span>
+                {title}
+                <small>{detail}</small>
+              </span>
+            </button>
+          ))}
+        </nav>
+        <section hidden={pane !== 0} className="deck-limits">
+          <h3>
+            <CalendarRange /> Limites diários e sessão
+          </h3>
+          <p>
+            {deck
+              ? 'Ajuste o ritmo de estudo deste baralho.'
+              : 'Estes limites valem para cada baralho que usa as opções padrão.'}
+          </p>
           <div>
             {(
               [
@@ -75,6 +146,7 @@ function Options({
                   type="number"
                   min={0}
                   max={99999}
+                  onInvalid={() => choose(0)}
                   value={options[key] ?? 0}
                   onFocus={(e) => e.target.select()}
                   onChange={(e) => change({ ...options, [key]: +e.target.value })}
@@ -83,117 +155,142 @@ function Options({
             ))}
           </div>
           <small>
-            Zero libera todos. Os limites diários valem por baralho e reiniciam à meia-noite.
+            Use zero para deixar um limite em aberto. A contagem diária de cada baralho recomeça à
+            meia-noite.
           </small>
         </section>
-        <section><h3><ListOrdered/> Ordem de estudo</h3>
-        <div className="deck-pair">
-          <label>
-            Ordem da fila
-            <select
-              value={options.order || 'due'}
-              onChange={(e) => change({ ...options, order: e.target.value as DeckOptions['order'] })}
-            >
-              <option value="due">Revisões primeiro</option>
-              <option value="new">Novos primeiro</option>
-              <option value="mix">Intercalar</option>
-            </select>
+        <section hidden={pane !== 1}>
+          <h3>
+            <ListOrdered /> Ordem de estudo
+          </h3>
+          <div className="deck-pair">
+            <label>
+              Ordem da fila
+              <select
+                value={options.order || 'due'}
+                onChange={(e) => change({ ...options, order: e.target.value as DeckOptions['order'] })}
+              >
+                <option value="due">Revisões primeiro</option>
+                <option value="new">Novos primeiro</option>
+                <option value="mix">Intercalar</option>
+              </select>
+            </label>
+            <label>
+              Cartões novos
+              <select
+                value={options.newOrder || 'old'}
+                onChange={(e) =>
+                  change({ ...options, newOrder: e.target.value as DeckOptions['newOrder'] })
+                }
+              >
+                <option value="old">Mais antigos primeiro</option>
+                <option value="recent">Mais recentes primeiro</option>
+                <option value="shuffle">Aleatória por dia</option>
+              </select>
+            </label>
+          </div>
+          <div className="deck-pair">
+            <label>
+              Prioridade das revisões
+              <select
+                value={options.reviewOrder || 'risk'}
+                onChange={(e) =>
+                  change({ ...options, reviewOrder: e.target.value as DeckOptions['reviewOrder'] })
+                }
+              >
+                <option value="risk">Risco de esquecimento</option>
+                <option value="oldest">Maior atraso</option>
+                <option value="weak">Menor estabilidade</option>
+              </select>
+            </label>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={!!options.burySiblings}
+                onChange={(e) => change({ ...options, burySiblings: e.target.checked })}
+              />
+              Adiar cartões do mesmo termo e leitura para outro dia
+            </label>
+          </div>
+        </section>
+        <section hidden={pane !== 2}>
+          <h3>
+            <PanelTop /> Apresentação do cartão
+          </h3>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={options.autoplay !== false}
+              onChange={(e) => change({ ...options, autoplay: e.target.checked })}
+            />
+            Reproduzir palavra e frase ao revelar o verso
           </label>
           <label>
-            Cartões novos
+            Frente do cartão
             <select
-              value={options.newOrder || 'old'}
+              value={options.writing == null ? 'auto' : String(options.writing)}
               onChange={(e) =>
-                change({ ...options, newOrder: e.target.value as DeckOptions['newOrder'] })
+                change({
+                  ...options,
+                  writing: e.target.value === 'auto' ? undefined : e.target.value === 'true',
+                })
               }
             >
-              <option value="old">Mais antigos primeiro</option>
-              <option value="recent">Mais recentes primeiro</option>
-              <option value="shuffle">Aleatória por dia</option>
+              <option value="auto">Conforme o modelo</option>
+              <option value="false">Palavra em japonês</option>
+              <option value="true">Leitura para treinar a escrita</option>
             </select>
           </label>
-        </div>
-        <div className="deck-pair">
-          <label>Prioridade das revisões
-            <select value={options.reviewOrder||'risk'} onChange={e=>change({...options,reviewOrder:e.target.value as DeckOptions['reviewOrder']})}>
-              <option value="risk">Risco de esquecimento</option>
-              <option value="oldest">Maior atraso</option>
-              <option value="weak">Menor estabilidade</option>
-            </select>
-          </label>
-          <label className="toggle">
-            <input type="checkbox" checked={!!options.burySiblings} onChange={e=>change({...options,burySiblings:e.target.checked})}/>
-            Adiar cartões do mesmo termo e leitura para outro dia
-          </label>
-        </div>
         </section>
-        <section><h3><PanelTop/> Apresentação do cartão</h3>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={options.autoplay !== false}
-            onChange={(e) => change({ ...options, autoplay: e.target.checked })}
-          />
-          Reproduzir palavra e frase ao revelar o verso
-        </label>
-        <label>
-          Frente do cartão
-          <select
-            value={options.writing == null ? 'auto' : String(options.writing)}
-            onChange={(e) =>
-              change({
-                ...options,
-                writing: e.target.value === 'auto' ? undefined : e.target.value === 'true',
-              })
-            }
-          >
-            <option value="auto">Conforme o modelo</option>
-            <option value="false">Palavra em japonês</option>
-            <option value="true">Leitura para treinar a escrita</option>
-          </select>
-        </label>
-        </section>
-        <section>
-        <h3><SlidersVertical/> Gerenciar baralho</h3>
-        <div className="deck-more">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => go('Cartões', deck ? 'deck:' + deck : '')}
-          >
-            <Search />
-            Explorar cartões
-          </button>
-          <button type="button" className="secondary" onClick={() => go('Configurações', 'review')}>
-            <Settings2 />
-            Agendamento
-          </button>
-          {deck && (
-            <button type="button" className="secondary" onClick={() => rename(deck)}>
-              Renomear ou mover
-            </button>
-          )}
-        </div>
-        {deck && (
-          <label>
-            <span><Copy/> Copiar opções de</span>
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) change(optionsFor(db, e.target.value))
-              }}
+        <section hidden={pane !== 3}>
+          <h3>
+            <SlidersVertical /> Gerenciar baralho
+          </h3>
+          <div className="deck-more">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => go('Cartões', deck ? 'deck:' + deck : '')}
             >
-              <option value="">Selecionar baralho…</option>
-              {deckGroups(db)
-                .names.filter((n) => n !== deck)
-                .map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-            </select>
-          </label>
-        )}
+              <Search />
+              Explorar cartões
+            </button>
+            <button type="button" className="secondary" onClick={() => go('Configurações', 'review')}>
+              <Settings2 />
+              Agendamento
+            </button>
+            {deck && (
+              <button type="button" className="secondary" onClick={() => rename(deck)}>
+                <PencilLine /> Renomear ou mover
+              </button>
+            )}
+          </div>
+          {deck && deckGroups(db).names.some((n) => n !== deck) && (
+            <label>
+              <span>
+                <Copy /> Copiar opções de
+              </span>
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) {
+                    change(optionsFor(db, e.target.value))
+                    setCopied(e.target.value)
+                  }
+                }}
+              >
+                <option value="">Selecionar baralho…</option>
+                {deckGroups(db)
+                  .names.filter((n) => n !== deck)
+                  .map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+              </select>
+            </label>
+          )}
         </section>
         <footer>
+          {copied && <small role="status">Opções de {copied} copiadas para edição</small>}
           <button
             className="textbtn"
             type="button"
@@ -201,13 +298,17 @@ function Options({
               if (deck) {
                 save(null)
                 close()
-              } else change({ limit: 0 })
+              } else {
+                change({ limit: 0 })
+                setCopied('')
+              }
             }}
           >
-            <RotateCcw/>{deck ? 'Herdar opções padrão' : 'Restaurar padrão'}
+            <RotateCcw />
+            {deck ? 'Herdar opções padrão' : 'Restaurar padrão'}
           </button>
           <button className="primary" type="submit">
-            <Save/> Salvar
+            <Save /> Salvar
           </button>
         </footer>
       </form>
@@ -216,6 +317,7 @@ function Options({
 }
 export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Nav }) {
   const { db } = api
+  const [importing, showImport] = useState(false)
   const [outgoing, exportDeck] = useState<string>()
   const { openTrash, removeDeck, modal } = useCardTrash(api)
   const [rename, setRename] = useState<string>()
@@ -253,6 +355,9 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
   const visible = rows.filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()))
   const [collapsed, toggle] = useState<string[]>([])
   const total = statsFor(db.cards)
+  const pending = total.reduce((a, b) => a + b, 0)
+  const midnight = new Date(now).setHours(0, 0, 0, 0)
+  const answers = db.reviews.filter((r) => r.stamp >= midnight && r.stamp <= now).length
   const folders = new Map<string, typeof visible>()
   for (const row of visible) {
     const root = row.name.split('::')[0]
@@ -263,45 +368,104 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
     <section className="deck-home">
       {modal}
       {outgoing && <Exchange api={api} initial={outgoing} close={() => exportDeck(undefined)} />}
-      <div className="line spread wrap">
-        <div className="line wrap">
-          <button className="secondary" onClick={() => go('Cartões')}>
-            <SquareStack />
-            Explorar cartões
-          </button>
-          <button className="textbtn" onClick={() => go('Cartões', 'anki')}>
-            <ArrowDownToLine />
-            Importar
-          </button>
-          <button className="textbtn" onClick={() => go('Cartões', 'packs')}>
-            <Archive />
-            Baralhos prontos
-          </button>
-          <button className="textbtn" onClick={() => go('Cartões', 'web')}>
-            <Search />
-            Buscar cartões
-          </button>
-          <button className="textbtn" onClick={() => edit('')}>
-            <Settings2 />
-            Opções
-          </button>
-          <ExchangeButton api={api} />
-          <button onClick={openTrash} className="textbtn">
-            <Trash2 />
-            Lixeira
-          </button>
-        </div>
-        <button className="primary" onClick={() => go('Revisão', 'all')}>
-          <ListFilter />
-          Revisão personalizada
-        </button>
+      {importing && (
+        <Modal title="Importar cartões" close={() => showImport(false)}>
+          <div className="deck-sources">
+            {(
+              [
+                [
+                  'anki',
+                  ArrowDownToLine,
+                  'Importar do Anki',
+                  'Abra um arquivo .apkg e confira os campos e as mídias.',
+                ],
+                [
+                  'packs',
+                  Archive,
+                  'Baralhos prontos',
+                  'Escolha um conjunto de vocabulário ou gramática.',
+                ],
+                ['web', Search, 'Buscar cartões', 'Encontre cartões para complementar o baralho.'],
+              ] as const
+            ).map(([id, Icon, title, description]) => (
+              <button
+                key={id}
+                aria-label={title}
+                onClick={() => {
+                  showImport(false)
+                  go('Cartões', id)
+                }}
+              >
+                <Icon />
+                <span>
+                  <b>{title}</b>
+                  <small>{description}</small>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+            <ExchangeButton api={api} />
+          </div>
+        </Modal>
+      )}
+      <div className="review-day">
+        <section>
+          <div className="review-today">
+            <BookOpenCheck /> Sessão de hoje
+          </div>
+          <h2>
+            {pending
+              ? num(pending) + (pending === 1 ? ' cartão disponível' : ' cartões disponíveis')
+              : db.cards.length
+                ? 'Revisão em dia'
+                : 'Comece seu primeiro baralho'}
+          </h2>
+          <div className="line wrap">
+            {db.cards.length ? (
+              <button className="primary" onClick={() => go('Revisão', 'all')}>
+                <ListFilter /> Revisão personalizada
+              </button>
+            ) : (
+              <button className="primary" onClick={() => showImport(true)}>
+                <ArrowDownToLine />
+                Importar cartões
+              </button>
+            )}
+            <button className="secondary" onClick={() => go('Cartões')}>
+              <SquareStack /> Explorar cartões
+            </button>
+          </div>
+        </section>
+        <section className="review-breakdown">
+          <div className="line spread wrap">
+            <b>Fila de estudo</b>
+            <small>
+              <CheckCheck /> {num(answers)} {answers === 1 ? 'resposta' : 'respostas'} hoje
+            </small>
+          </div>
+          <QueueSummary total={total} />
+        </section>
       </div>
-      <div className="line spread wrap deck-caption">
+      <div className="line wrap deck-caption">
         <h2>
           Baralhos <small>{names.length}</small>
         </h2>
         <button className="textbtn" onClick={() => changeName('')}>
-          Criar baralho
+          <Plus /> Criar baralho
+        </button>
+        <button className="textbtn" onClick={() => showImport(true)}>
+          <ArrowDownToLine /> Importar
+        </button>
+        <button className="textbtn" onClick={() => edit('')}>
+          <Settings2 /> Opções
+        </button>
+        <button
+          onClick={openTrash}
+          className="icon"
+          aria-label="Lixeira dos cartões"
+          title="Lixeira dos cartões"
+        >
+          <Trash2 />
         </button>
         <label className="deck-search">
           <Search />
@@ -404,7 +568,9 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
                             ? name
                             : name.slice(folder.length + 2).replaceAll('::', ' › ')}
                         </b>
-                        <small>{num(size)} cartões</small>
+                        <small>
+                          {num(size)} {size === 1 ? 'cartão' : 'cartões'}
+                        </small>
                       </span>
                       <ChevronRight />
                     </button>
@@ -478,7 +644,12 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            <small>Use dois sinais de dois-pontos para criar um sub-baralho.</small>
+            <small>Use :: entre os nomes para criar um sub-baralho.</small>
+            {!!name.trim() && (
+              <div className="review-path">
+                <Layers3 /> {name.trim().split('::').join(' › ')}
+              </div>
+            )}
             {error && <p role="alert">{error}</p>}
             <button className="primary" disabled={saving || !name.trim() || name === rename}>
               Salvar

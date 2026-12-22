@@ -12,7 +12,9 @@ function build(db: Data) {
   for (const item of db.settings)
     if (item.key.startsWith('learn:deck:')) groups.set(item.key.slice(11), new Set())
   const membership = new Map<string, string[]>()
+  const linked = new Set<string>()
   for (const card of db.cards) {
+    for (const example of examplesByCard.get(card.id) ?? []) linked.add(example.work)
     const names = [card.deck]
     membership.set(card.id, names)
     for (const name of names) {
@@ -24,6 +26,7 @@ function build(db: Data) {
   }
   return {
     groups,
+    works: db.works.filter(work => linked.has(work.id)),
     names: [...groups.keys()].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })),
     membership,
     examples(card: Card, deck: string, work: string) {

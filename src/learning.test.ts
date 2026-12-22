@@ -112,3 +112,16 @@ it('une duas falas em uma frase e rejeita contagem igual com texto diferente', (
   expect(matchBook(['山', '空'], ref).anchored).toBe(0)
   expect(matchBook(['海', '海'], [{ body: '海', s: 1, e: 2 }]).anchored).toBe(0)
 })
+
+it('lista cada obra com cartões uma vez e ignora exemplos órfãos e obras vazias', () => {
+  const db = {
+    ...initial,
+    works: ['a','b','c','d'].map(id=>({id})) as typeof initial.works,
+    cards: [{id:'k',deck:'Imersão'}] as Card[],
+    examples: [
+      {card:'k',work:'a'}, {card:'k',work:'b'}, {card:'k',work:'a'}, {card:'ausente',work:'c'}
+    ] as typeof initial.examples,
+  }
+  expect(deckGroups(db).works.map(w=>w.id)).toEqual(['a','b'])
+  expect(deckGroups({...db,cards:[]}).works).toEqual([])
+})

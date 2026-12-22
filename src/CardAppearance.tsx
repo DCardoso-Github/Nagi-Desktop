@@ -1,3 +1,4 @@
+import {dictionaryText} from './glossary'
 import { useState, useLayoutEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import { Check, SlidersHorizontal, RotateCcw, X } from 'lucide-react'
 import { visibleArticle } from './mining'
@@ -318,7 +319,7 @@ function marker(line: string) {
 }
 
 export function glossRows(value: string) {
-  return visibleArticle(value)
+  return visibleArticle(dictionaryText(value) || value)
     .split(/\r\n?|\n|(?<=[。！？）」])\s*(?=[①-⑳❶-❿])/u)
     .map((s) => s.trim())
     .filter(Boolean)

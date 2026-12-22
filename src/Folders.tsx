@@ -72,19 +72,21 @@ export function Folders({
 export function FolderEdit({
   api,
   one,
+  ids,
   folder,
   close,
   visit,
 }: {
   api: Services
   one?: Work
+  ids?: string[]
   folder?: string
   close: () => void
   visit: (s: string) => void
 }) {
   const [name, rename] = useState(folder || ''),
     [q, search] = useState(''),
-    [selected, pick] = useState(one ? [one.id] : []),
+    [selected, pick] = useState(one ? [one.id] : ids ?? []),
     [busy, lock] = useState(false),
     [error, fail] = useState('')
   const works = api.db.works,
@@ -109,7 +111,7 @@ export function FolderEdit({
   }
   return (
     <Modal
-      title={one ? 'Organizar em pastas' : folder ? 'Adicionar à pasta' : 'Nova pasta'}
+      title={one ? 'Organizar em pastas' : folder || ids ? 'Adicionar à pasta' : 'Nova pasta'}
       close={close}
     >
       <div className="stack studio-form">
@@ -119,11 +121,13 @@ export function FolderEdit({
             Nome da pasta
             <input
               autoFocus
+              list={ids?'hy-existing-folders':undefined}
               value={name}
               maxLength={100}
               onChange={(e) => rename(e.target.value)}
               placeholder="Ex. Leituras para o N3"
             />
+            {ids&&<datalist id="hy-existing-folders">{all.map(n=><option value={n} key={n}/>)}</datalist>}
           </label>
         ) : (
           <b>{folder}</b>
@@ -158,7 +162,7 @@ export function FolderEdit({
               <input value={q} placeholder="Buscar obras" onChange={(e) => search(e.target.value)} />
             </div>
             <div className="scroll-items">
-              {list.map((w) => {
+              {list.filter(w=>!ids||ids.includes(w.id)).map((w) => {
                 const has = !!folder && shelvesOf(w).includes(folder)
                 return (
                   <button
@@ -178,7 +182,7 @@ export function FolderEdit({
                     <span className="mini-cover">
                       <Artwork work={w} />
                     </span>
-                    <b className="grow">{titleOf(w)}</b>
+                    <b className="grow">{titleOf(w)}{ids&&<small> · {w.kind} · {w.title}</small>}</b>
                     {(has || selected.includes(w.id)) && <Check />}
                   </button>
                 )

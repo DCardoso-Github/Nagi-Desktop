@@ -1,3 +1,9 @@
+import {CloudSync,useCloudSync} from './CloudSync'
+import { cardCitation } from './partPlan'
+import { AddChoices } from './AddChoices'
+import { AudioLevels } from './AudioLevels'
+import { installLeveling } from './leveling'
+import {SessionCorrection} from './SessionCorrection'
 import { DesktopUpdate, useDesktopUpdate } from './DesktopUpdate'
 import { ComponentManager } from './ComponentManager'
 import { ImmersionHistory } from './ImmersionHistory'
@@ -10,7 +16,7 @@ import { CardBrowser } from './CardBrowser'
 import { ReviewLookup } from './ReviewLookup'
 import { optionsFor, scheduled } from './deckOptions'
 import { collections, groupSummary } from './series'
-import { GroupDialog } from './GroupDialog'
+import { GroupDialog, type GroupTarget } from './GroupDialog'
 import { SlidersHorizontal, Search as SearchIcon } from 'lucide-react'
 import { Anki } from './Anki'
 import { PackShelf, WebCards } from './Packs'
@@ -33,7 +39,7 @@ import { DictionaryFlow, WordStats } from './GlossaryView'
 import { usePronunciation } from './usePronunciation'
 import { useEntry, VoicePicker } from './DictionaryEntry'
 import { Offline } from './Offline'
-import { Explorer, WorkDetails, meta, sourceInfo } from './Catalog'
+import { Explorer, meta, sourceInfo } from './Catalog'
 import { SavedRules, Activity, Pronunciation, filtered, type Rules } from './StudyTools'
 import { deckGroups } from './deckGroups'
 import { Studio } from './Studio'
@@ -109,8 +115,6 @@ import { Provider } from '@radix-ui/react-tooltip'
 import { WindowBar, Finder, Tip } from './Window'
 import {
   ArrowLeft,
-  Headphones,
-  Tv,
   BookMarked,
   RotateCcw,
   MoveRight,
@@ -133,37 +137,50 @@ import './cardWeb.css'
 import { AppearanceSettings } from './Appearance'
 import { LayoutGrid, List, PanelsTopLeft, DoorOpen, FolderSync } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { WorkPage, Tile, StudyCalendar, Decks, titleOf } from './Shelves'
+import { WorkPage, StudyCalendar, Decks, titleOf } from './Shelves'
 import { Goals } from './StudyPath'
 import { JlptProgress } from './JlptProgress'
 import { activity, setting } from './jlpt'
 
 import { createPortal } from 'react-dom'
 import { Home } from './Home'
-import { Dock, Shortcuts, Captures, mediaSections } from './Workspace'
+import { loadDashboard } from './homeSummary'
+import { Dock, Shortcuts, Captures } from './Workspace'
 import { usePreference } from './preferences'
-import { matchesSection, lateral, reviewTotals, type Pin } from './navigation'
+import { lateral, reviewTotals, type Pin } from './navigation'
 import { PanelRight } from 'lucide-react'
 import './layout.css'
-import { ReviewHub } from './ReviewHub'
+import { ReviewHub, QueueSummary, counts as queueCounts } from './ReviewHub'
 import './collection.css'
 import './edition.css'
 import './update.css'
 import './desktop22.css'
 import './desktop23.css'
+import './collectionFlow.css'
+import './design/system.css'
+import { Navigation, NavigationToggle, useNavigationSize } from './design/Navigation'
+import './design/navigation.css'
+import './design/home.css'
+import { libraryDefaults } from './libraryIndex'
+import { HybridLibrary } from './HybridLibrary'
+import './design/library.css'
+import './design/study.css'
+import { Artwork } from './Artwork'
+import { PartEditor } from './PartEditor'
+import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
 import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
-import { SettingsNav, SchedulePanel, StoragePanel } from './ControlCenter'
+import { SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
 import { Trash2 } from 'lucide-react'
 // Keep keyboard shortcuts stable even when a section is put on hold.
 const primary = [
   ['Início', House, 'Ctrl 1'],
+  ['Biblioteca', LibraryBig, 'Ctrl 2'],
   ['Revisão', BookMarked, 'Ctrl 6'],
   ['Cartões', Layers3, 'Ctrl 5'],
-  ['Biblioteca', LibraryBig, 'Ctrl 2'],
   ['Progresso', TrendingUp, 'Ctrl 9'],
   ['Dicionários', BookOpenText, 'Ctrl 4'],
   ['Ferramentas', Wrench, 'Ctrl 3'],
@@ -175,11 +192,12 @@ const nav = [
   ['Buscar frases', SearchIcon, ''],
 ] as const
 type Nav = (typeof nav)[number][0]
-const labelOf = (n: Nav) => (n === 'Revisão' ? 'Revisar' : n === 'Biblioteca' ? 'Imersão' : n)
+const labelOf = (n: Nav) => (n === 'Revisão' ? 'Revisar' : n)
 const availablePin = (p: Pin) => nav.some(([tab]) => tab === p.tab)
 const tools: Nav[] = ['Biblioteca', 'Pastas', 'Buscar frases']
 const areaOf = (page: Nav) => (tools.includes(page) ? 'Biblioteca' : page)
 function Add({
+  view,
   api,
   close,
   read,
@@ -189,6 +207,7 @@ function Add({
   close: () => void
   read: (w: Work) => void
   volumes: (section: string) => void
+    view: (id:string, action?: 'ocr') => void
 }) {
   const [preview, identify] = useState<Preview>()
   const [match, setMatch] = useState(() => online(api))
@@ -293,90 +312,32 @@ function Add({
       loading(false)
     }
   }
-  if (batch) return <BatchImport api={api} paths={batch} close={close} back={() => setBatch(undefined)} />
+  if (batch) return <BatchImport view={view} api={api} paths={batch} close={close} back={() => setBatch(undefined)} />
+  if (!manual && !file) return (
+    <Modal wide title="Adicionar obra" close={() => { if (!busy) close() }}>
+      <AddChoices pick={pick} voices={[...voices]} tools={volumes} batch={() => setBatch([])}
+        busy={busy} manual={() => { mode(true); error(''); setTitle('') }} />
+      {err && <p role="alert">{err}</p>}
+    </Modal>
+  )
   return (
-    <Modal
-      title="Adicionar obra"
-      close={() => {
-        if (!busy) close()
-      }}
-    >
-      <fieldset disabled={busy} style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }}>
-        <div className="switch">
-          <button
-            className={!manual ? 'active' : ''}
-            onClick={() => {
-              mode(false)
-              arrange(undefined)
-              setFile('')
-              setTitle('')
-              setSub('')
-              setProgress('')
-              setStatus(statuses[0])
-            }}
-          >
-            Abrir arquivo
-          </button>
-          <button
-            className={manual ? 'active' : ''}
-            onClick={() => {
-              mode(true)
-              arrange(undefined)
-              setTitle('')
-            }}
-          >
-            Registro manual
-          </button>
-        </div>
+    <Modal title={manual ? 'Registro manual' : 'Adicionar obra'} close={() => { if (!busy) close() }}>
+      <fieldset disabled={busy} style={{margin:0,padding:0,border:0,minWidth:0}}>
         <div className="stack">
-          {!manual && !file && (
-            <div className="modes">
-              {(
-                [
-                  ['Vídeo', Tv, ['mp4', 'mkv', 'webm']],
-                  [
-                    'Leitura',
-                    BookOpen,
-                    ['txt', 'epub', 'pdf', 'cbz', 'zip', 'jpg', 'jpeg', 'webp', 'png'],
-                  ],
-                  ['Escuta', Headphones, voices],
-                ] as const
-              ).map(([label, Icon, formats]) => (
-                <button key={label} disabled={busy} onClick={() => pick([...formats])}>
-                  <Icon />
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          {!manual && !file && (
-            <button className="batch-entry" disabled={busy} onClick={() => setBatch([])}>
-              <FolderPlus /><span><b>Importar em lote</b><small>Várias obras, episódios ou pastas</small></span>
-              <ArrowRight />
-            </button>
-          )}
-          {!manual && !file && (
-            <div className="prepare-links">
-              {[
-                ['mangas', 'Volumes e OCR'],
-                ['audio', 'Livros e áudio'],
-                ['fila', 'Fila e pastas'],
-                ['online', 'Fontes externas'],
-              ].map(([id, label]) => (
-                <button key={id} className="secondary" onClick={() => volumes(id)}>
-                  <Wrench />
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          {!manual && !chapters && (
-            <button className="drop" disabled={busy} onClick={() => pick()}>
-              <FolderOpen />
-              <b>{file ? base(file) : 'Selecionar arquivos'}</b>
-              <small>Para vários capítulos, use Escuta e selecione os arquivos juntos.</small>
-            </button>
-          )}
+          <button className="textbtn" style={{justifySelf:'start'}} onClick={() => {
+            mode(false)
+            arrange(undefined)
+            setFile('')
+            setTitle('')
+            setSub('')
+            setProgress('')
+            setStatus(statuses[0])
+            error('')
+            identify(undefined)
+          }}><ArrowRight style={{transform:'rotate(180deg)'}}/> Voltar às opções</button>
+          {!manual && !chapters && <button className="secondary" onClick={() => pick()}>
+            <FolderOpen />{base(file)}
+          </button>}
           {manual && (
             <div className="two">
               <label>
@@ -474,7 +435,7 @@ function Add({
     </Modal>
   )
 }
-function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void; old?: Session }) {
+function Log({ w, api, close }: { w: Work; api: Services; close: () => void }) {
   const [units, setUnits] = useState(w.units || 0),
     [total, setTotal] = useState(w.total || meta(w).total || 0),
     [rating, setRating] = useState(w.rating || 0),
@@ -485,8 +446,8 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
     )
   const [progress, update] = useState(w.progress),
     [status, set] = useState(w.status),
-    [note, write] = useState(old?.note || ''),
-    [mins, m] = useState(old?.seconds ? String(Math.round(old.seconds / 6) / 10) : '')
+    [note, write] = useState(''),
+    [mins, m] = useState('')
   const [date, day] = useState(''),
     [title, rename] = useState(w.title)
   async function save() {
@@ -499,7 +460,6 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
         rating,
         unit,
         notes,
-        id: old?.id,
         stamp: date ? new Date(date + 'T12:00:00').getTime() : undefined,
         progress,
         status,
@@ -516,7 +476,7 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
     }
   }
   return (
-    <Modal title={old ? 'Corrigir sessão' : 'Registrar progresso'} close={close}>
+    <Modal title="Registrar progresso" close={close}>
       <div className="stack">
         <label>
           Obra
@@ -579,12 +539,10 @@ function Log({ w, api, close, old }: { w: Work; api: Services; close: () => void
           <textarea value={notes} onChange={(e) => writeNotes(e.target.value)} />
         </label>
         <div className="two">
-          {!old && (
-            <label>
-              Data
-              <input type="date" value={date} onChange={(e) => day(e.target.value)} />
-            </label>
-          )}
+          <label>
+            Data
+            <input type="date" value={date} onChange={(e) => day(e.target.value)} />
+          </label>
           <label>
             Duração em minutos
             <input
@@ -865,7 +823,6 @@ function Browse({
   applyGrade,
   review,
   seed,
-  openSource,
   focus,
   enter,
 }: {
@@ -873,7 +830,6 @@ function Browse({
   applyGrade: (r: SavedGrade) => void
   review: boolean
   seed: string
-  openSource: (w: Work) => void
   focus: boolean
   enter: (on: boolean) => void
 }) {
@@ -933,7 +889,7 @@ function Browse({
   const item = queue[0]
   const groups = deckGroups(db)
   const examples = item ? groups.examples(item, deck, work) : []
-  const ex = item && examples[item.reps % examples.length]
+  const ex = item && examples.length ? examples[item.reps % examples.length] : undefined
   const byReading =
     writing ??
     (item && optionsFor(db, item.deck).writing) ??
@@ -1108,9 +1064,9 @@ function Browse({
                         onChange={(e) => origin(e.target.value)}
                       >
                         <option value="">Todas as obras</option>
-                        {db.works.map((w) => (
+                        {groups.works.map((w) => (
                           <option key={w.id} value={w.id}>
-                            {w.title}
+                            {cardCitation(w)}
                           </option>
                         ))}
                       </select>
@@ -1172,22 +1128,15 @@ function Browse({
       )}
       {review && !focus && q && <p>Filtro de texto · {q}</p>}
       {review && !focus && (
-        <div className="panel setup">
-          <span className="study-icon">
-            <BookMarked />
-          </span>
+        <div className="panel setup session-start">
+          <div className="session-name"><BookMarked /> {deck.replaceAll('::', ' › ') || 'Todos os baralhos'}</div>
           <h2>
             {queue.length
               ? num(queue.length) + (queue.length === 1 ? ' cartão disponível' : ' cartões disponíveis')
               : 'Revisão em dia'}
           </h2>
-          <p>
-            {queue.length
-              ? num(queue.filter((c) => c.reps > 0).length) +
-                ' revisões · ' +
-                num(queue.filter((c) => !c.reps).length) +
-                ' novos'
-              : db.instant && list.length
+          {queue.length ? <div className="session-numbers"><QueueSummary total={queueCounts(queue,db,timeNow)}/></div> : <p>
+            {db.instant && list.length
                 ? 'A fila é recalculada conforme a probabilidade de lembrar cada cartão.'
                 : list.some((c) => c.due > timeNow)
                   ? 'Próxima revisão em ' +
@@ -1198,7 +1147,7 @@ function Browse({
                       minute: '2-digit',
                     })
                   : 'Nenhum cartão pendente nesta seleção.'}
-          </p>
+          </p>}
           {queue.length > 0 && (
             <button
               className="primary"
@@ -1227,8 +1176,7 @@ function Browse({
           )}
           <Offline api={api} queue={queue} />
           <small>
-            {db.instant ? 'RWKV-Instant + FSRS-7' : 'Somente FSRS-7 · RWKV indisponível'} · Retenção de
-            90%
+            {db.instant ? 'RWKV-Instant + FSRS-7' : 'FSRS-7'}{db.instant?.retention && ' · Retenção de ' + Math.round(100 * db.instant.retention) + '%'}
           </small>
         </div>
       )}
@@ -1239,7 +1187,7 @@ function Browse({
               <div className="review-scroll" key={item?.id}>
                 {item ? (
                   <div key={item.id} className="review panel" style={{ zoom: zoom / 100 }}>
-                    <ReviewLookup api={api} example={ex} onOpen={showLookup} />
+                    {ex && <ReviewLookup api={api} example={ex} onOpen={showLookup} />}
                     {back ? (
                       <>
                         <Flash
@@ -1248,7 +1196,6 @@ function Browse({
                           start={item.reps}
                           card={item}
                           db={db}
-                          openSource={openSource}
                           subset={examples}
                           browse={(card, tab) => pick({ card, tab })}
                           msg={msg}
@@ -1281,7 +1228,7 @@ function Browse({
                           <div className={'front' + (item.kind === 'grammar' ? ' grammar-front' : '')}>
                             <span className="over">{item.deck.replaceAll('::', ' · ')}</span>
                             <div className="question">
-                              {byReading && ex.prompt ? (
+                              {!ex ? <span lang="ja">{byReading && item.reading ? item.reading : item.term}</span> : byReading && ex.prompt ? (
                                 <High
                                   ex={{
                                     sentence: ex.prompt,
@@ -1358,11 +1305,11 @@ function Browse({
                     +
                   </button>
                 </div>
-                <div className="meter">
+                <div className="meter" role="progressbar" aria-label="Andamento da revisão" aria-valuenow={done} aria-valuemin={0} aria-valuemax={Math.max(1,done+queue.length)}>
                   <i style={{ width: (100 * done) / Math.max(1, done + queue.length) + '%' }} />
                 </div>
                 <small>
-                  {queue.length} {queue.length === 1 ? 'restante' : 'restantes'}
+                  {done} {done===1?'resposta':'respostas'} · {queue.length} {queue.length === 1 ? 'restante' : 'restantes'}
                 </small>
               </div>
             </div>
@@ -1378,7 +1325,6 @@ function Browse({
           api={api}
           grouped={grouped}
           close={() => pick(null)}
-          source={review ? undefined : openSource}
         />
       )}
     </>
@@ -1461,7 +1407,7 @@ function Settings({ api, seed, update }: {
       installingNow(false)
     }
   }
-  const [panel, to] = useState(seed === 'review' ? 4 : seed === 'components' ? 6 : seed === 'updates' ? 5 : 0)
+  const [panel, to] = useState<number>(() => initialPanel(seed))
   async function backup() {
     try {
       const folder = await open({ directory: true })
@@ -1476,12 +1422,14 @@ function Settings({ api, seed, update }: {
     }
   }
   return (
-    <div className="settings-frame">
+    <div className="n-settings">
+      <div className="n-heading"><h1>Configurações</h1><span>Nagi 2 · Prévia 2</span></div>
       <SettingsNav panel={panel} choose={to} />
       <div className="settings-content stack" key={panel}>
       {panel === 0 && <AppearanceSettings />}
-      {panel === 1 && <><VoicePanel api={api}/><Pronunciation api={api} /></>}
+      {panel === 1 && <><AudioLevels/><VoicePanel api={api}/><Pronunciation api={api} /></>}
       {panel === 2 && <IdentitySettings api={api} />}
+      {panel === 8 && <CloudSync api={api} />}
       {panel === 3 && <StoragePanel api={api} />}
       {panel === 3 && (
         <section className="panel">
@@ -1594,7 +1542,7 @@ function Settings({ api, seed, update }: {
     </div>
   )
 }
-type DetachedOptions = { label: 'cards'|'dictionary'; seed:string; title:string }
+type DetachedOptions = { label: 'cards'|'dictionary'|'captures'; seed:string; title:string }
 const detached = (window as Window & { __NAGI_TOOL__?: DetachedOptions }).__NAGI_TOOL__
 
 // This surface shares the collection but never starts another queue, updater or scanner.
@@ -1630,17 +1578,18 @@ function Detached({options}:{options:DetachedOptions}) {
   const api=db && {db,msg,refresh}
   const run=(task:Promise<unknown>)=>void task.catch(e=>msg(notifyError(e)))
   const cards=options.label==='cards'
-  const Icon=cards?Layers3:BookOpenText
+  const captures=options.label==='captures'
+  const Icon=cards||captures?Layers3:BookOpenText
   return <>
     <WindowBar reading={false} video={false} sandbox={!!db && setting(db,'showcase')==='1'} msg={msg}
-      navigation={<span className="detached-name" data-tauri-drag-region><Icon/>{options.title}</span>}
+      navigation={<span className="detached-name" data-tauri-drag-region><Icon/>{captures ? <span>Capturas<span className="capture-qualifier"> da imersão</span></span> : options.title}</span>}
       palette={()=>document.querySelector<HTMLInputElement>('main input:not([type=checkbox])')?.focus()}/>
     <div className="shell top-shell detached-shell">
-      <main className="page" data-space={cards?'Cartões':'Dicionários'}>
+      <main className="page" data-space={cards?'Cartões':captures?'Capturas':'Dicionários'}>
         {!api ? error || 'Abrindo a coleção…' : cards ?
           <CardBrowser api={api} seed={seed}
-            openSource={w=>run(call('readerWindow',{id:w.id,position:w.jumpTo}))}
             review={card=>run(call('toolWindow',{page:'Revisão',card}))}/>
+          : captures ? <Captures api={api} filter={seed} select={search} />
           : <Dictionary key={seed} api={api} seed={seed}/>}
       </main>
     </div>
@@ -1650,33 +1599,27 @@ function Detached({options}:{options:DetachedOptions}) {
 }
 
 function App() {
-  const [groupEdit, editGroup] = useState<Work>()
-  const [filters, showFilters] = useState(false)
-  const [folderEdit, editFolder] = useState<{ one?: Work; folder?: string }>(),
+  const [arranging, arrangeParts] = useState<Series>()
+  const [detailEdition, selectDetailEdition] = useState('')
+  const [groupEdit, editGroup] = useState<GroupTarget>()
+  const [folderEdit, editFolder] = useState<{ one?: Work; folder?: string; ids?: string[] }>(),
     [preparation, prepare] = useState<{ section: string; work?: Work }>(),
     [removal, removeWork] = useState<{ work: Work; series: string[]; all: boolean }>(),
     [bin, showBin] = useState<'all'|'work'>(),
     [moving, setMoving] = useState(false),
     [help, shortcuts] = useState(false)
   const scroll = useRef<number[]>([])
-  const [explore, discover] = useState(false),
-    [shelf, showShelf] = useState('')
+  const [explore, discover] = useState(false)
   const [focus, enter] = useState(false)
-  const [section, sectionTo] = useState('Todas')
-
-  const [sort, order] = useState('Recentes')
-
   const [finder, showFinder] = useState(false),
     [seed, setSeed] = useState(''),
     [nonce, version] = useState(0)
   const [db, set] = useState<Data>(initial),
     [tab, navigate] = useState<Nav>('Início'),
-    [add, adding] = useState(false),
+    [add, adding] = useState<boolean|'batch'>(false),
     [w, read] = useState<Work | null>(null),
     [log, record] = useState<{ w: Work; old?: Session } | null>(null),
-    [toast, say] = useState(''),
-    [q, search] = useState(''),
-    [filter, group] = useState('')
+    [toast, say] = useState('')
   const [err, error] = useState(''),
     [ready, started] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1686,18 +1629,24 @@ function App() {
     timer.current = setTimeout(() => say(''), 5700)
   }
   const revision = useRef(0)
+  const fullCollection = useRef(false)
+  const requestNumber = useRef(0)
   const applyGrade = (answer: SavedGrade) => {
     revision.current++
     set((old) => recordAnswer(old, answer))
   }
   const refresh = async () => {
     // A background import may have started reading before the last answer.
+    const request = ++requestNumber.current
     let data: Data, current: number
     do {
       current = revision.current
-      data = await call<Data>('snapshot')
+      data = fullCollection.current ? await call<Data>('snapshot') : await loadDashboard()
+      if (request !== requestNumber.current) return
     } while (revision.current !== current)
+    if (!data.homeTotals) fullCollection.current = true
     set(data)
+    error('')
     started(true)
   }
   const api = { db, refresh, msg }
@@ -1728,16 +1677,18 @@ function App() {
       window.removeEventListener('focus', check)
     }
   }, [edgeMarker, sandbox, focus, ready])
-  const [grid, showGrid] = usePreference(db, 'grid', true)
+  const [compactMenu, setCompactMenu] = useNavigationSize(db)
+  const [libraryQuery, setLibraryQuery] = usePreference(db, 'library-filters-v2', libraryDefaults)
   const [storedPins, storePins] = usePreference<Pin[]>(db, 'pins', [])
   const pins = storedPins.filter(availablePin)
   // Keep pins for inactive sections on disk without exposing invalid routes.
   const savePins = (items: Pin[]) => storePins([...items, ...storedPins.filter((p) => !availablePin(p))])
   const [shortcutsOpen, customize] = useState(false)
   const [pinned, pin] = usePreference(db, 'capture-pin', false)
+  const [captureFilter, filterCaptures] = useState('')
   const [capture, toggleCapture] = usePreference(db, 'capture-visible', false)
-  const [fixed, fix] = usePreference(db, 'library-pin', false)
   const origins = useRef<string[]>([])
+  const originRows = useRef<number[]>([])
   const area = areaOf(tab)
   const PageIcon = nav.find(([name])=>name===tab)?.[1] ?? House
   const peers = area === 'Biblioteca' ? tools : []
@@ -1750,6 +1701,17 @@ function App() {
   const subsection = tab === 'Pastas' ? 'pastas' : tab === 'Buscar frases' ? 'frases' : ''
   const [history, move] = useState<{ tab: Nav; seed: string }[]>([{ tab: 'Início', seed: '' }])
   const [index, point] = useState(0)
+  // Home and collection browsing use the same read-only projection. Detail
+  // pages, editors and exports must receive the full collection.
+  const overview = tab === 'Início' || (tab === 'Biblioteca' && !detail)
+  const waitingForCollection = !!db.homeTotals && !!(!overview || explore || w || add || bin || preparation ||
+    capture || finder || shortcutsOpen || log || moving || arranging || removal)
+  useEffect(() => {
+    if (!waitingForCollection) return
+    fullCollection.current = true
+    refresh().catch((e) => error(notifyError(e)))
+  }, [waitingForCollection])
+  useCloudSync(api,ready && !sandbox && isTauri() && overview && !focus && !w && !explore)
   useProcessing(api, focus)
   useIdentifications(api)
   useEffect(() => {
@@ -1772,39 +1734,46 @@ function App() {
     }
     const replace =
       lateral({ tab, seed }, { tab: n, seed: query }) ||
-      (areaOf(n) === area && peers.includes(tab) && peers.includes(n))
+      (n !== tab && areaOf(n) === area && peers.includes(tab) && peers.includes(n)
+        && !seed.startsWith('pasta:') && !/^(id|pasta|franchise):/.test(query))
     if (at == null && n === 'Biblioteca' && query.startsWith('tipo:')) {
-      sectionTo(query.slice(5))
-      group('')
-      search('')
-      showShelf('')
+      setLibraryQuery({ ...libraryDefaults, section: query.slice(5) })
     }
     scroll.current[index] = window.scrollY
     origins.current[index] = (document.activeElement as HTMLElement)?.dataset?.origin ?? ''
+    const currentRow = document.activeElement?.closest('.hy-item')
+    originRows.current[index] = currentRow ? Array.from(document.querySelectorAll('.hy-item')).indexOf(currentRow) : -1
     if (at == null && (tab !== n || query !== seed)) {
       const next = replace ? index : index + 1
       move([...history.slice(0, next), { tab: n, seed: query }])
       scroll.current.length = next
       origins.current.length = next
+      originRows.current.length = next
       point(next)
     } else if (at != null) point(at)
     if (!pinned && capture) toggleCapture(false)
-    if (!fixed) showFilters(false)
     say('')
     enter(false)
     setSeed(query)
+    // A change of volume remounts the detail page. Keep its edition until
+    // the user leaves the detail route or starts a different search.
+    if (n !== 'Biblioteca' || !query.startsWith('id:') || !seed.startsWith('id:')) selectDetailEdition('')
     version((v) => v + 1)
     navigate(n)
     showFinder(false)
   }
   useEffect(() => {
     const origin = origins.current[index]
-    if (origin && !focus && !w)
-      document
-        .querySelector<HTMLElement>('[data-origin="' + CSS.escape(origin) + '"]')
-        ?.focus({ preventScroll: true })
+    if (origin && !focus && !w && !waitingForCollection) {
+      let target = document.querySelector<HTMLElement>('[data-origin="' + CSS.escape(origin) + '"]')
+      if (!target && originRows.current[index] >= 0) {
+        const rows = document.querySelectorAll<HTMLElement>('.hy-main')
+        target = rows[Math.min(rows.length - 1, originRows.current[index])] ?? document.querySelector('.hy-search input')
+      }
+      target?.focus({ preventScroll: true })
+    }
     window.scrollTo(0, w || focus ? 0 : scroll.current[index] || 0)
-  }, [w?.id, tab, nonce, focus])
+  }, [w?.id, tab, nonce, focus, waitingForCollection])
   const jump = (i: number) => {
     if (history[i]) go(history[i].tab, history[i].seed, i)
   }
@@ -1814,10 +1783,7 @@ function App() {
     return ()=>{void off.then(fn=>fn())}
   },[tab,seed,index,history])
   const visit = (name: string) => {
-    sectionTo('Todas')
-    group('')
-    search('')
-    showShelf('')
+    setLibraryQuery(libraryDefaults)
     go('Biblioteca', 'pasta:' + name)
   }
   const launch = (p: Pin) => {
@@ -1837,11 +1803,13 @@ function App() {
       enter(true)
   }
   const commands = [
+    { name: compactMenu ? 'Expandir menu' : 'Recolher menu', keys: 'Ctrl Shift B', run: () => setCompactMenu(!compactMenu) },
     { name: 'Lixeira', keys: '', run: () => showBin('all') },
     { name: 'Personalizar atalhos', keys: '', run: () => customize(true) },
     { name: 'Capturas da imersão', keys: 'Ctrl Shift C', run: () => toggleCapture(!capture) },
     ...pins.map((p) => ({ name: 'Atalho · ' + p.label, keys: '', run: () => launch(p) })),
     { name: 'Adicionar obra', keys: 'Ctrl O', run: () => adding(true) },
+    { name: 'Importar em lote', keys: '', run: () => adding('batch') },
     { name: 'Preparar mangás · OCR', keys: 'Ctrl Shift M', run: () => prepare({ section: 'mangas' }) },
     {
       name: 'Sincronizar audiobook · SubThx',
@@ -1914,6 +1882,7 @@ function App() {
       position: number
       progress: string
     }>('nagi-progress', ({ payload: p }) => {
+      revision.current++
       set((db) => {
         const old = db.sessions.find((x) => x.id === p.id)
         const session = {
@@ -1945,6 +1914,12 @@ function App() {
     }
   }, [])
   const minute = Math.floor(clock / 60_000)
+  const lastMinute = useRef(minute)
+  useEffect(() => {
+    if (minute !== lastMinute.current && db.homeTotals && !fullCollection.current)
+      void refresh().catch((e) => msg(notifyError(e)))
+    lastMinute.current = minute
+  }, [minute])
   useEffect(() => {
     if (!ready || focus || !db.reviews.length || (tab !== 'Início' && tab !== 'Revisão')) return
     if (db.instant && Math.floor(db.instant.asOf / 60_000) === minute) return
@@ -1963,6 +1938,17 @@ function App() {
   const stage = async (item: Work) => {
     showFinder(false)
     if (!item.path) return openDetail(item)
+    if (item.fileOnline===0) {
+      try {
+        const file=await choose(mediaFiles,'Reconectar · '+item.title)
+        if(!file)return
+        await manageLibrary('reconnect',{work:item.id,previous:item.path,path:file})
+        await refresh()
+        wake()
+        msg('Arquivo reconectado. A posição foi preservada.')
+      } catch(e){msg(notifyError(e))}
+      return
+    }
     if (!isTauri()) return read(item)
     try {
       await call('readerWindow', { id: item.id, position: item.jumpTo })
@@ -1970,33 +1956,29 @@ function App() {
       msg(notifyError(e))
     }
   }
-  const items = db.works.filter(
-    (a) =>
-      matchesSection(a, section) &&
-      [
-        a.title,
-        titleOf(a),
-        setting(db, 'series:' + a.id, ''),
-        meta(a).english,
-        a.shelves,
-        a.series,
-        a.edition,
-        meta(a).alt,
-        identityLabel(a),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()) &&
-      (!filter || a.kind === filter) &&
-      (!folder || a.shelves?.split('\n').includes(folder)) &&
-      (folder ||
-        !shelf ||
-        shelf === a.status ||
-        (a.shelves?.split('\n').includes(shelf.slice(1)) && shelf.startsWith('@'))),
-  )
-  if (sort === 'Título') items.sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'pt-BR'))
-  if (sort === 'Nota') items.sort((a, b) => (b.rating || 0) - (a.rating || 0))
-  const grouped = collections(items, db.settings)
+  function viewImported(id:string, action?: 'ocr'){
+    const work=db.works.find(w=>w.id===id)
+    if(!work)return msg('A obra não está disponível. Atualize a biblioteca.')
+    adding(false)
+    if (action === 'ocr' && work.kind === 'Mangá') prepareMedia(work)
+    else openDetail(work)
+  }
+  useEffect(() => {
+    if (tab !== 'Biblioteca' || !ready || !isTauri()) return
+    let active = true
+    const check = async () => {
+      try {
+        const current = await manageLibrary<number>('editorialRevision')
+        if (active && current !== db.libraryRevision) await refresh()
+      } catch (e) { if (active) msg(notifyError(e)) }
+    }
+    window.addEventListener('focus',check)
+    return () => { active=false; window.removeEventListener('focus',check) }
+  }, [tab,ready,db.libraryRevision])
+  function organizeParts(work:Work){
+    const series=collections(db.works,db.settings).find(g=>g.items.some(x=>x.id===work.id))
+    if(series)arrangeParts(series)
+  }
   async function trash(ids: string[], restore: boolean) {
     setMoving(true)
     try {
@@ -2012,20 +1994,25 @@ function App() {
       setMoving(false)
     }
   }
+  function prepareMedia(work:Work) {
+      prepare({section:work.kind==='Mangá'?'mangas':work.kind==='Vídeo'?'legendas':'audio',work})
+  }
   function options(menu: Work, e?: MouseEvent) {
     openMenu(e, [
       { name: 'Abrir ficha', Icon: BookOpen, run: () => openDetail(menu) },
-      ...(menu.path ? [{ name: 'Continuar', Icon: BookMarked, run: () => stage(menu) }] : []),
+      ...(menu.path ? [{ name: menu.fileOnline===0?'Reconectar':'Continuar', Icon: BookMarked, run: () => stage(menu) }] : []),
       ...(menu.path
         ? [
             {
-              name: menu.kind === 'Mangá' ? 'Preparar mangá e OCR' : 'Preparar áudio e legendas',
+              name: menu.kind === 'Mangá' ? 'Processar OCR' : 'Preparar áudio e legendas',
               Icon: Wrench,
-              run: () => prepare({ section: menu.kind === 'Mangá' ? 'mangas' : 'audio', work: menu }),
+              run: () => prepareMedia(menu),
             },
           ]
         : []),
-      { name: 'Agrupar por obra', Icon: Layers3, run: () => editGroup(menu) },
+      ...(menu.path?[{name:'Organizar partes',Icon:ListChecks,run:()=>organizeParts(menu)}]:[]),
+      { name: 'Organizar franquia', Icon: LibraryBig, run: () => editGroup({ work:menu, scope:'franchise' }) },
+      { name: 'Agrupar por obra', Icon: Layers3, run: () => editGroup({ work:menu, scope:'adaptation' }) },
       { name: 'Organizar em pastas', Icon: FolderOpenDot, run: () => editFolder({ one: menu }) },
       { name: 'Registrar progresso', Icon: NotebookPen, run: () => record({ w: menu }) },
       { name: 'Revisar cartões da obra', Icon: BookMarked, run: () => go('Revisão', 'work:' + menu.id) },
@@ -2073,164 +2060,13 @@ function App() {
               </button>
             </div>
           )}
-          <div className="line spread wrap">
-            <div className="switch" aria-label="Seções da biblioteca">
-              {mediaSections.map((name, i) => {
-                const Icon = [LibraryBig, Tv, GalleryVerticalEnd, BookOpen, Headphones][i]
-                return (
-                  <button
-                    key={name}
-                    aria-pressed={section === name}
-                    className={section === name ? 'active' : ''}
-                    onClick={() => {
-                      sectionTo(name)
-                      group('')
-                    }}
-                  >
-                    <Icon />
-                    {name} ·{' '}
-                    {
-                      collections(
-                        db.works.filter(
-                          (x) =>
-                            (!folder || x.shelves?.split('\n').includes(folder)) &&
-                            matchesSection(x, name),
-                        ),
-                        db.settings,
-                      ).length
-                    }
-                  </button>
-                )
-              })}
-            </div>
-            <div className="rail-controls">
-              <button
-                className="icon"
-                title="Lixeira da coleção"
-                aria-label="Lixeira da coleção"
-                onClick={() => showBin('work')}
-              >
-                <Trash2 />
-              </button>
-              <button
-                className="icon"
-                title="Pesquisar e filtrar"
-                aria-label="Pesquisar e filtrar"
-                aria-pressed={filters || fixed}
-                onClick={() => {
-                  if (fixed) fix(false)
-                  showFilters(!(filters || fixed))
-                }}
-              >
-                <SearchIcon />
-              </button>
-              {[LayoutGrid, List].map((Icon, i) => (
-                <button
-                  className="icon"
-                  aria-pressed={grid === !i}
-                  title={i ? 'Lista' : 'Capas'}
-                  key={i}
-                  onClick={() => {
-                    showGrid(!i)
-                  }}
-                >
-                  <Icon />
-                </button>
-              ))}
-            </div>
-          </div>
-          {(q || shelf || filter || sort !== 'Recentes') && (
-            <button className="textbtn" onClick={() => showFilters(true)}>
-              <SlidersHorizontal />
-              {[q, shelf, filter, sort].filter(Boolean).join(' · ')}
-            </button>
-          )}
-          {!items.length ? (
-            <div className="panel empty">
-              <LibraryBig />
-              <div className="grow">
-                <b>{db.works.length ? 'Nenhuma obra encontrada' : 'Sua biblioteca começa aqui'}</b>
-                <small>
-                  {db.works.length
-                    ? 'Mude os filtros ou tente outra busca.'
-                    : 'Adicione um livro, mangá, vídeo ou audiobook.'}
-                </small>
-              </div>
-              {db.works.length > 0 ? (
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    search('')
-                    group('')
-                    showShelf('')
-                    sectionTo('Todas')
-                  }}
-                >
-                  Limpar filtros
-                </button>
-              ) : (
-                <button className="secondary" onClick={() => adding(true)}>
-                  Adicionar
-                </button>
-              )}
-            </div>
-          ) : grid ? (
-            <div className="tile-grid">
-              {grouped
-                .map((series) => series.resume)
-                .map((a, index) => (
-                  <Tile
-                    series={grouped[index]}
-                    menu={options}
-                    key={a.id}
-                    w={a}
-                    open={openDetail}
-                    quick={stage}
-                  />
-                ))}
-            </div>
-          ) : (
-            <div className="panel list">
-              {grouped
-                .map((series) => series.resume)
-                .map((a, index) => (
-                  <div key={a.id} data-work-id={a.id} className="row">
-                    <button data-origin={a.id} className="workbtn grow" onClick={() => openDetail(a)}>
-                      <div className="grow">
-                        <b>{grouped[index].items.length > 1 ? grouped[index].title : titleOf(a)}</b>
-                        {grouped[index].items.length > 1 && (
-                          <small>{groupSummary(grouped[index].items)}</small>
-                        )}
-                        {!!a.chapterCount && <small>{a.chapterCount} capítulos · Audiobook</small>}
-                        {a.chapterWarning && <small className="error">{a.chapterWarning}</small>}
-                        <small>
-                          {identityLabel(a) || [a.series, a.edition, a.part].filter(Boolean).join(' · ')}
-                        </small>
-                        <WorkDetails work={a} db={db} />
-                      </div>
-                    </button>
-                    <button
-                      className="icon"
-                      aria-label={'Opções de ' + a.title}
-                      onClick={() => options(a)}
-                    >
-                      <Ellipsis />
-                    </button>
-                    <IdentityButton api={api} w={a} />
-                    <button
-                      className="icon"
-                      title="Registrar progresso"
-                      onClick={() => record({ w: a })}
-                    >
-                      <NotebookPen />
-                    </button>
-                    <button className="icon" title="Abrir" onClick={() => stage(a)}>
-                      <ChevronRight />
-                    </button>
-                  </div>
-                ))}
-            </div>
-          )}
+          <HybridLibrary key={seed} api={api} query={libraryQuery} change={setLibraryQuery} folder={folder}
+            organize={ids=>editFolder({ids})}
+            family={seed.startsWith('franchise:')?seed.slice(10):''}
+            visit={id=>go('Biblioteca','franchise:'+id)}
+            back={()=>index?jump(index-1):go('Biblioteca')}
+            menu={options} detail={openDetail} stage={stage} group={editGroup}
+            trash={()=>showBin('work')} add={adding} log={item=>record({w:item})}/>
         </>
       )}
     </>
@@ -2246,36 +2082,37 @@ function App() {
         video={!!w && ['Vídeo', 'Mangá', 'Novel'].includes(w.kind)}
         msg={msg}
         palette={() => showFinder(true)}
-        navigation={<div role="navigation" aria-label="Menu principal" className="top-navigation">
-          {primary.map(([name,Icon,shortcut])=>{
-            const label=name==='Configurações'?'Ajustes':labelOf(name)
-            return <Tip key={name} title={label+' · '+shortcut}>
-              <button aria-label={label} aria-current={area===name?'page':undefined} onClick={()=>go(name)}>
-                <Icon/><span>{label}</span>
-              </button>
-            </Tip>
-          })}
-          <Tip title="Lixeira"><button className="top-bin" aria-label="Lixeira" onClick={()=>showBin('all')}><Trash2/><span>Lixeira</span></button></Tip>
-          <Tip title="Atalhos de teclado · ?"><button className="top-help" aria-label="Atalhos de teclado" onClick={()=>shortcuts(true)}><Keyboard/></button></Tip>
+        toggleNavigation={<NavigationToggle compact={compactMenu} toggle={() => setCompactMenu(!compactMenu)}/>}
+        navigation={<div className="n-context" data-tauri-drag-region>
+          <span>{labelOf(area)}</span>
+          {(detail || area !== tab) && <><ChevronRight/><b>{detail?.title || labelOf(tab)}</b></>}
         </div>}
       />
       <div className={'shell top-shell ' + (w ? 'readingmode' : focus ? 'focus' : '')}>
+        {!w && !focus && <Navigation active={area} compact={compactMenu}
+          items={primary.map(([name,icon,shortcut]) => ({
+            name, icon, shortcut, label: name === 'Configurações' ? 'Ajustes' : labelOf(name),
+            select: () => go(name),
+          }))}
+          bin={() => showBin('all')} help={() => shortcuts(true)}/>}
         {err ? (
-          <div className="page error">Não foi possível abrir o perfil. {err}</div>
-        ) : !ready ? (
-          <div className="page">Abrindo a coleção…</div>
+          <div className="page error" role="alert">Não foi possível abrir o perfil. {err}
+            <button className="secondary" onClick={()=>void refresh().catch(e=>error(notifyError(e)))}>Tentar novamente</button>
+          </div>
+        ) : !ready || waitingForCollection ? (
+          <div className="page" role="status">Abrindo a coleção…</div>
         ) : w ? (
           <Reader key={w.id} work={w} api={api} exit={() => read(null)} />
         ) : (
           <main className="page" data-space={tab} key={tab + nonce}>
-            {!focus && !detail && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
+            {!focus && !detail && tab !== 'Configurações' && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
               <header className="heading">
                 <div>
                   <span className="page-emblem"><PageIcon /></span>
                   <h1>
                     {tab === 'Cartões'
                       ? seed === 'anki'
-                        ? 'Importar Anki'
+                        ? 'Importar baralho'
                         : seed === 'packs'
                           ? 'Baralhos prontos'
                           : 'Buscar cartões'
@@ -2311,7 +2148,7 @@ function App() {
                     Baralhos
                   </button>
                 )}
-                {['Início', 'Biblioteca'].includes(tab) && (
+                {(tab==='Biblioteca'||(home&&db.works.length>0)) && (
                   <button className="primary" onClick={() => adding(true)}>
                     <Plus />
                     Adicionar obra
@@ -2330,11 +2167,16 @@ function App() {
                 </button>
               </div>
             )}
-            {home && <Home api={api} go={go} open={openDetail} stage={stage} now={clock} />}
+            {home && <Home api={api} go={go} open={openDetail} stage={stage} now={clock} add={adding} />}
             {(tab === 'Biblioteca' || !!subsection) &&
               (detail ? (
                 <>
                   <WorkPage
+                    reviewFranchise={suggested=>editGroup({work:detail,scope:'franchise',suggested})}
+                    processMedia={prepareMedia}
+                    edition={detailEdition}
+                    selectEdition={selectDetailEdition}
+                    organize={selection=>selection?arrangeParts(selection):organizeParts(detail)}
                     api={api}
                     w={detail}
                     stage={stage}
@@ -2359,14 +2201,12 @@ function App() {
                 key={seed}
                 api={api}
                 seed={seed}
-                openSource={stage}
                 review={(id) => go('Revisão', 'card:' + id)}
               />
             )}
             {tab === 'Revisão' && !!seed && (
               <Browse
                 applyGrade={applyGrade}
-                openSource={stage}
                 api={api}
                 focus={focus}
                 enter={enter}
@@ -2380,82 +2220,22 @@ function App() {
           </main>
         )}
         <div id="study-panel" style={{ display: 'contents' }} />
-        {!focus &&
-          !w &&
-          (tab === 'Biblioteca' || !!folder) &&
-          !detail &&
-          (!subsection || folder) &&
-          (filters || fixed) && (
-            <Dock
-              db={db}
-              name="Filtros"
-              area="library"
-              pinned={fixed}
-              onPin={(v) => {
-                fix(v)
-                showFilters(true)
-              }}
-              close={() => {
-                showFilters(false)
-                fix(false)
-              }}
-            >
-              <div className="line filters shelf-filters">
-                <SearchBox value={q} set={search} hint="Buscar na coleção" />
-                {!folder && (
-                  <select aria-label="Estante" value={shelf} onChange={(e) => showShelf(e.target.value)}>
-                    <option value="">Todas as estantes</option>
-                    {[...new Set(db.works.flatMap((w) => w.shelves?.split('\n') || []))].map((s) => (
-                      <option value={'@' + s} key={s}>
-                        {s}
-                      </option>
-                    ))}
-                    {statuses.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                )}
-                <select aria-label="Tipo de obra" value={filter} onChange={(e) => group(e.target.value)}>
-                  <option value="">Todos os tipos</option>
-                  {kinds
-                    .filter((k) => section === 'Todas' || workSection(k) === section)
-                    .map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                </select>
-                <select aria-label="Ordenar por" value={sort} onChange={(e) => order(e.target.value)}>
-                  {['Recentes', 'Título', 'Nota'].map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-                <button
-                  className="textbtn"
-                  onClick={() => {
-                    search('')
-                    group('')
-                    showShelf('')
-                    order('Recentes')
-                    showFilters(false)
-                  }}
-                >
-                  Limpar
-                </button>
-              </div>
-            </Dock>
-          )}
-        {ready && !focus && !w && capture && (
+        {ready && !waitingForCollection && !focus && !w && capture && (
           <Dock
             db={db}
             name="Capturas"
+            detach={() => void call('toolWindow',{page:'Capturas', seed:captureFilter})
+              .then(()=>toggleCapture(false)).catch(e=>msg(notifyError(e)))}
             area="capture"
             pinned={pinned}
             onPin={pin}
             close={() => toggleCapture(false)}
           >
-            <Captures api={api} stage={stage} />
+            <Captures api={api} filter={captureFilter} select={filterCaptures} />
           </Dock>
         )}
       </div>
+      {!waitingForCollection && <>
       {shortcutsOpen && <Shortcuts db={db} pins={pins} save={savePins} close={() => customize(false)} />}
       <datalist id="decknames">
         {Array.from(new Set(db.cards.map((c) => c.deck))).map((d) => (
@@ -2465,7 +2245,8 @@ function App() {
       {folderEdit && (
         <FolderEdit api={api} {...folderEdit} visit={visit} close={() => editFolder(undefined)} />
       )}
-      {groupEdit && <GroupDialog api={api} w={groupEdit} close={() => editGroup(undefined)} />}
+      {arranging && <PartEditor api={api} series={arranging} close={()=>arrangeParts(undefined)}/>}
+      {groupEdit && <GroupDialog api={api} target={groupEdit} close={() => editGroup(undefined)} />}
       {preparation && (
         <Modal wide title="Ferramentas" close={() => prepare(undefined)}>
           <Studio
@@ -2565,8 +2346,9 @@ function App() {
           find={go}
         />
       )}
-      {add && (
+      {add==='batch'?<BatchImport view={viewImported} api={api} paths={[]} close={()=>adding(false)} back={()=>adding(true)}/>:add && (
         <Add
+          view={viewImported}
           volumes={(section) => {
             adding(false)
             prepare({ section })
@@ -2576,7 +2358,10 @@ function App() {
           read={stage}
         />
       )}
-      {log && <Log w={log.w} old={log.old} api={api} close={() => record(null)} />}
+      {log && (log.old
+        ? <SessionCorrection w={log.w} old={log.old} api={api} close={() => record(null)} />
+        : <Log w={log.w} api={api} close={() => record(null)} />)}
+      </>}
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -2588,6 +2373,7 @@ function App() {
     </>
   )
 }
+installLeveling()
 createRoot(document.getElementById('root')!).render(
   <MotionConfig reducedMotion="user">
     <Provider delayDuration={400}>

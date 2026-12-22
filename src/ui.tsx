@@ -1,14 +1,18 @@
+import { cardCitation } from './partPlan'
+import { normalizePlayback, prepareSpeech } from './leveling'
 import { GrammarInfo, standardVocabulary } from './GrammarInfo'
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia } from './audioFocus'
 import { Connections, LinkedTerm, type Browse } from './CardLinks'
 import { renderRich } from './RichText'
 import { CardFrame, GlossText } from './CardAppearance'
-import { ChevronLeft, ChevronRight, ArrowUpRight, Maximize2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import { Artwork } from './Artwork'
 import { AnkiDetail } from './AnkiDetail'
 import { useEntry } from './DictionaryEntry'
 import { DictionaryFlow } from './GlossaryView'
 import { shortName } from './senseNavigation'
+import { PanelControl } from './PanelAdjust'
+import type { PanelDraft, Bounds } from './panelCrop'
 import { MiningPopup } from './MiningPopup'
 import { entryContext, destination, senses } from './mining'
 import { Frequency } from './Dictionaries'
@@ -26,7 +30,6 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import {
-  type Work,
   type Data,
   type Capture,
   type Entry,
@@ -57,6 +60,9 @@ export function Modal({
   children: ReactNode
   wide?: boolean
 }) {
+  // This controlled dialog has no Radix Trigger. Preserve its real opener,
+  // without taking focus away from a replacement dialog or a new screen.
+  const opener = useRef<HTMLElement | null>(null)
   return (
     <Dialog.Root
       open
@@ -66,7 +72,24 @@ export function Modal({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="veil" />
-        <Dialog.Content aria-describedby={undefined} className={'modal ' + (wide ? 'wide' : '')}>
+        <Dialog.Content
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault()
+          }}
+          aria-describedby={undefined}
+          className={'modal ' + (wide ? 'wide' : '')}
+          onOpenAutoFocus={() => {
+            const active = document.activeElement
+            if (active instanceof HTMLElement && active !== document.body) opener.current = active
+          }}
+          onCloseAutoFocus={(event) => {
+            const target = opener.current
+            if (target?.isConnected && document.activeElement === document.body) {
+              event.preventDefault()
+              target.focus({ preventScroll: true })
+            }
+          }}
+        >
           <header>
             <Dialog.Title>{heading ?? title}</Dialog.Title>
             <Dialog.Close className="icon" aria-label="Fechar">
@@ -208,7 +231,10 @@ export function Listen({
         return
       }
       if (term) setOrigin('Gravação')
-      const audio = new Audio(url(path))
+      const audio = new Audio()
+      audio.crossOrigin='anonymous'
+      audio.src=url(path)
+      normalizePlayback(audio)
       playing = audio
       audio.onpause = audio.onended = () => {
         if (own.current === request) update('idle')
@@ -216,6 +242,8 @@ export function Listen({
       audio.onplaying = () => {
         if (request === attempt) update('playing')
       }
+      await prepareSpeech(audio)
+      if (request !== attempt) return
       await playMedia(audio, true)
     } catch (e) {
       if (own.current !== request) return
@@ -274,6 +302,8 @@ function useAnswerAudio(enabled: boolean, card: Card, ex?: Example) {
     const request = ++attempt
     pauseMedia(playing)
     const audio = new Audio()
+    audio.crossOrigin='anonymous'
+    normalizePlayback(audio)
     playing = audio
     const original = (!ex?.synth || ex?.tts) && ex?.voice
     const synthetic = !original && ex?.sentence && localStorage.getItem('nagi.autoVoice')==='yes'
@@ -319,6 +349,8 @@ function useAnswerAudio(enabled: boolean, card: Card, ex?: Example) {
         setTrack(kind)
         try {
           audio.src = url(path)
+          await prepareSpeech(audio)
+          if (!current() || advanced) return
           if (claimed) await audio.play()
           else {
             await playMedia(audio, true, true)
@@ -341,7 +373,6 @@ export function Flash({
   card,
   db,
   msg,
-  openSource,
   start = 0,
   browse,
   sequence,
@@ -351,7 +382,6 @@ export function Flash({
   card: Card
   db: Data
   msg: (s: string) => void
-  openSource?: (w: Work) => void
   start?: number
   browse: Browse
   autoplay?: boolean
@@ -379,7 +409,6 @@ export function Flash({
   const grammar = card.kind === 'grammar'
   const vocabulary = standardVocabulary(card)
   const automatic = useAnswerAudio(autoplay && !grammar && card.anki !== 'writing', card, ex)
-  const open = work && openSource && work.path
   return (
     <CardFrame key={card.deck} deck={card.deck}>
       {(look) => {
@@ -446,23 +475,9 @@ export function Flash({
                 {look.translation && ex.translation && <p>{ex.translation}</p>}
                 {((look.source && work && !grammar && !vocabulary) || total > 1) && (
                   <div className="card-citation">
-                    {look.source &&
-                      !grammar &&
-                      !vocabulary &&
-                      work &&
-                      (open ? (
-                        <button
-                          title={'Abrir trecho · ' + work.title}
-                          className="source-link"
-                          onClick={() => openSource?.({ ...work, position: ex.pos, jumpTo: ex.pos })}
-                        >
-                          <BookOpen />
-                          <span>{work.title}</span>
-                          <ArrowUpRight />
-                        </button>
-                      ) : (
-                        <span>{work.title}</span>
-                      ))}
+                    {look.source && !grammar && !vocabulary && work && (
+                      <span className="card-source" dir="auto">{cardCitation(work)}</span>
+                    )}
                     {total > 1 && (
                       <div className="card-paging">
                         <button
@@ -492,7 +507,7 @@ export function Flash({
               {!grammar && (
                 <>
                   <div className="gloss-labels">
-                    <span>{vocabulary ? 'Nagi · Vocabulário' : card.source || 'Pessoal'}</span>
+                    <span>{vocabulary && (!card.source || card.source==='Anki · Ankidrone Essentials V9') ? 'Nagi · Vocabulário' : card.source || 'Pessoal'}</span>
                     {card.level && <b>{card.level}</b>}
                     <small>{mastery(card)}</small>
                   </div>
@@ -520,6 +535,7 @@ export function Flash({
   )
 }
 export function CaptureDialog({
+  panelDraft,
   cap,
   close,
   api,
@@ -527,6 +543,7 @@ export function CaptureDialog({
   reviewRange,
 }: {
   reviewRange?: Range
+  panelDraft?: PanelDraft
   cap: Capture
   close: () => void
   api: Services
@@ -534,7 +551,9 @@ export function CaptureDialog({
 }) {
   const [quick, showQuick] = useState(true)
   const savingRef = useRef(false)
-  const { db, refresh, msg } = api
+  const { refresh, msg } = api
+  const [matching, setMatching] = useState<Pick<Data,'cards'|'examples'|'deckNames'>>()
+  const db = matching ? { ...api.db, ...matching } : api.db
   const [sentence, setSentence] = useState(cap.sentence),
     [q, query] = useState(cap.lookup || cap.target),
     [results, found] = useState<Entry[]>([]),
@@ -552,6 +571,10 @@ export function CaptureDialog({
     [saving, busy] = useState(false),
     [err, error] = useState('')
   const [labels, addLabels] = useState('')
+  const [crop,adjustCrop]=useState<{rect:Bounds;image:string}>()
+  const mediaControl=panelDraft?<PanelControl draft={panelDraft} image={crop?.image??cap.image??''}
+    bounds={crop?.rect??panelDraft.suggested} disabled={saving}
+    commit={(rect,image)=>{adjustCrop({rect,image});art('')}}/>:null
   const [ready, setReady] = useState(false)
   const [imageFile, art] = useState(''),
     [patterns, setPatterns] = useState<{ term: string }[]>([]),
@@ -617,7 +640,15 @@ export function CaptureDialog({
           sentence.startsWith(q, offset)
         const s = prefix ? Array.from(sentence.slice(offset)).slice(0, 22).join('') : q
         call<Entry[]>('lookup', { query: s, prefix })
-          .then((list) => {
+          .then(async (list) => {
+            if (!alive) return
+            if (api.db.readerSession) {
+              const terms = [...new Set([q, term, ...list.map(row=>row.term)].filter(Boolean))]
+              const result = await call<{cards:Data['cards'];examples:Data['examples'];decks:{deck:string}[]}>(
+                'readerTerms', {work:cap.work.id,terms})
+              if (!alive) return
+              setMatching({cards:result.cards,examples:result.examples,deckNames:result.decks.map(d=>d.deck)})
+            }
             if (alive) {
               found(senses(list))
               setReady(true)
@@ -637,7 +668,7 @@ export function CaptureDialog({
       alive = false
       clearTimeout(t)
     }
-  }, [q, sentence, grammar])
+  }, [q, sentence, grammar, api.db.readerSession ? api.db : undefined, api.db.readerSession ? term : ''])
   const matches = db.cards.filter(
     (c) => c.deck === deck && c.term === term && c.reading === reading && c.kind === kind,
   )
@@ -665,8 +696,9 @@ export function CaptureDialog({
     busy(true)
     savingRef.current = true
     try {
-      const result = await call<{ created: boolean; missing: boolean; duplicate: boolean }>('capture', {
+      const result = await call<{ created: boolean; missing: boolean; duplicate: boolean; replayed?: boolean }>('capture', {
         ...cap,
+        image: imageFile?'':crop?.image??cap.image,
         work: cap.work.id,
         target,
         offset16: at,
@@ -696,7 +728,7 @@ export function CaptureDialog({
       })
       await refresh()
       msg(
-        result.duplicate
+        result.replayed ? 'Captura confirmada. O exemplo já foi salvo.' : result.duplicate
           ? 'Este exemplo já está no cartão.'
           : (result.created ? 'Cartão criado' : 'Exemplo adicionado') +
               (result.missing ? ' · Áudio pendente' : ''),
@@ -712,6 +744,7 @@ export function CaptureDialog({
   if (quick)
     return (
       <MiningPopup
+        mediaControl={mediaControl}
         refresh={refresh}
         cap={cap}
         anchor={anchor}
@@ -763,6 +796,7 @@ export function CaptureDialog({
       <div className="context">
         <High ex={{ sentence, target: at < 0 ? '' : target, offset16: Math.max(0, at) }} />
       </div>
+      {mediaControl}
       <div className="formgrid">
         <div className="stack">
           <label>

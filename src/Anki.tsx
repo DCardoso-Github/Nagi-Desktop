@@ -338,15 +338,20 @@ export function Anki({ api, view }: { api: Services; view: () => void }) {
     <div className="anki-import stack">
       {!pkg && (
         <>
-          <section className="panel anki-start line spread wrap">
-            <div>
+          <section className="panel anki-start guided-import">
+            <div className="anki-intro"><span><Archive/></span><div>
               <h2>Importar do Anki</h2>
               <p>Converta suas notas para o Nagi com os exemplos e as gravações originais.</p>
-            </div>
+            </div></div>
             <button className="primary" disabled={!!busy} onClick={() => inspect()}>
               <FileUp />
               Abrir .apkg
             </button>
+            <ol>
+              <li><b>Selecione o pacote</b><small>Use um arquivo exportado pelo Anki.</small></li>
+              <li><b>Confira os modelos</b><small>Associe os campos e veja uma prévia.</small></li>
+              <li><b>Confirme a importação</b><small>Consulte o resumo de cartões e mídias.</small></li>
+            </ol>
           </section>
           {result && (
             <section className="panel stack" role="status">

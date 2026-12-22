@@ -10,7 +10,7 @@ export function Offline({ api, queue }: { api: Services; queue: Card[] }) {
     [media, attach] = useState(true),
     [busy, wait] = useState(false),
     [message, report] = useState('')
-  async function transfer(out: boolean) {
+  async function transfer(out: boolean, newCards = false) {
     wait(true)
     report('')
     try {
@@ -30,12 +30,23 @@ export function Offline({ api, queue }: { api: Services; queue: Card[] }) {
       } else {
         const path = await open({
           multiple: false,
-          filters: [{ name: 'Respostas do Nagi', extensions: ['json'] }],
+          filters: [
+            { name: newCards ? 'Cartões do Nagi Mobile' : 'Respostas do Nagi', extensions: ['json'] },
+          ],
         })
         if (!path) return
-        const r = await call<{ applied: number; repeated: number }>('mobileVotes', { path })
+        const r = await call<{ applied: number; repeated: number; created?: number }>('mobileVotes', {
+          path,
+          newCards,
+        })
         await api.refresh()
-        report('Respostas aplicadas · ' + r.applied + '  |  Já recebidas · ' + r.repeated)
+        report(
+          (newCards ? 'Cartões criados · ' + r.created + '  |  ' : '') +
+            'Respostas aplicadas · ' +
+            r.applied +
+            '  |  Já recebidas · ' +
+            r.repeated,
+        )
       }
     } catch (e) {
       report(notifyError(e))
@@ -92,6 +103,11 @@ export function Offline({ api, queue }: { api: Services; queue: Card[] }) {
             <button className="secondary" disabled={busy} onClick={() => transfer(false)}>
               <ArrowDownToLine />
               Importar respostas JSON
+            </button>
+            <p>Os cartões criados no celular entram no baralho Nagi Mobile com as respostas salvas.</p>
+            <button className="secondary" disabled={busy} onClick={() => transfer(false, true)}>
+              <Smartphone />
+              Importar cartões do celular
             </button>
             <small role="status">{busy ? 'Aguarde…' : message}</small>
           </div>

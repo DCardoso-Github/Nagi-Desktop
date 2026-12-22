@@ -34,10 +34,33 @@ export function rubyParts(term: string, reading: string): RubyPart[] {
   return start === reading.length ? result : group
 }
 
+// Older dictionary archives store markup as plain text. Never interpret imported HTML.
+export function dictionaryText(value: string) {
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/&lt;(?=\/?[a-z])/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/<(script|style|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<rp\b[^>]*>[^<]*<\/rp>/gi, '')
+    .replace(/<rt\b[^>]*>\s*([^<>]+?)\s*<\/rt>/gi, '（$1）')
+    .replace(/<br\b[^>]*>|<\/(?:p|div|li|tr|h[1-6])\s*>/gi, '\n')
+    .replace(/<\/?[a-z][\w:-]*(?:\s[^<>]*)?\/?>/gi, '')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    // A few grammar archives also include site navigation and ad placeholders.
+    .replace(/^[ \t]*\(adsbygoogle\s*=\s*window\.adsbygoogle\b.*$/gim, '')
+    .replace(/^[ \t]*(?:·[ \t]*)?(?:nihongo kyoushi|edewakaru) link[ \t·]*$/gim, '')
+    .replace(/^[ \t]*(?:https?:\/\/)?(?:www\.)?google\.com\/search\?.*$/gim, '')
+    .replace(/^[ \t]*(?:https?:\/\/|www\.|(?:[\w-]+\.)+[\w-]+\/)\S+[ \t]*$/gim, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 // Keep the raw entry and its reference untouched. These transformations are
 // for presentation only, including old indexes with flattened inline tags.
 export function glossary(e: Entry) {
-  let text = e.definition.trim()
+  let text = dictionaryText(e.definition) || e.definition.trim()
   if (/[\p{Script=Han}\p{Script=Hiragana}]/u.test(text)) {
     if (e.source.startsWith('Pixiv')) {
       const bits = text.split(' · ')

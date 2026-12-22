@@ -1,4 +1,5 @@
 import { finished } from './audioFocus'
+import { levelingEnabled } from './leveling'
 import { listen } from '@tauri-apps/api/event'
 import { call, notifyError } from './core'
 export type Transport = Pick<
@@ -65,7 +66,7 @@ export class Mpv implements Transport {
       this.off()
       return
     }
-    await this.send('start', null, { id: this.id, time, track, filter })
+    await this.send('start', null, { id: this.id, time, track, filter, normalize:levelingEnabled() })
     this.volume = level
   }
   close() {

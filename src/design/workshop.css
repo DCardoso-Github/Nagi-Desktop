@@ -1,0 +1,403 @@
+.workshop.studio {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  container: workshop/inline-size;
+  --wk-tone: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  --wk-border: color-mix(in srgb, var(--ink) 11%, transparent);
+  --wk-good: #0f967b;
+  --wk-attention: #cd7329;
+}
+[data-theme='light'] .workshop {
+  --wk-good: #087765;
+  --wk-attention: #ae5513;
+}
+.workshop.studio > .subtabs {
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--wk-border);
+  background: var(--panel);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-self: flex-start;
+  border-radius: 14px;
+  overflow: visible;
+  max-width: 100%;
+}
+.workshop.studio > .subtabs button {
+  padding: 10px 15px;
+  font-size: 13px;
+  border: none;
+  border-radius: 10px;
+  color: var(--dim);
+  font-weight: 600;
+  min-height: 38px;
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workshop.studio > .subtabs button[aria-pressed='true'] {
+  background: var(--wk-tone);
+  color: var(--accent);
+  box-shadow: none;
+}
+.workshop.studio > .subtabs button svg {
+  width: 17px;
+  height: 17px;
+}
+.workshop.studio > .subtabs button:hover {
+  background: var(--hover);
+}
+.wk-intake,
+.workshop .studio-list.panel,
+.workshop .queue-panel.panel,
+.workshop .online-sources .panel {
+  border: 1px solid var(--wk-border);
+  box-shadow: 0 3px 12px #120c3004;
+  background: var(--panel);
+  border-radius: 18px;
+}
+.wk-intake {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(310px, 1fr);
+  padding: clamp(18px, 2.2cqw, 30px);
+  gap: 28px;
+  align-items: center;
+}
+.wk-intake.dropping {
+  outline: 2px dashed var(--accent);
+  background: var(--wk-tone);
+}
+.wk-primary {
+  display: flex;
+  gap: 16px;
+}
+.wk-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--wk-tone);
+  color: var(--accent);
+  border-radius: 14px;
+  width: 48px;
+  height: 48px;
+}
+.wk-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.workshop .wk-primary h2 {
+  font-size: clamp(20px, 2cqw, 25px);
+  letter-spacing: -0.035em;
+  margin: 0 0 6px;
+}
+.workshop .wk-primary p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dim);
+  margin: 0 0 18px;
+  max-width: 56ch;
+}
+.wk-primary .line {
+  gap: 9px;
+}
+.workshop .wk-intake button,
+.workshop .studio-head button,
+.workshop .queue-top button,
+.workshop .queue-device button {
+  font-size: 13px;
+}
+.wk-status {
+  border-left: 1px solid var(--wk-border);
+  padding-inline-start: 28px;
+}
+.wk-status header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wk-status header b {
+  font-size: 14px;
+}
+.wk-status header button.textbtn {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--wk-tone);
+  gap: 8px;
+}
+.wk-status button svg {
+  width: 15px;
+  height: 15px;
+}
+.wk-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+.wk-stats button {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: var(--soft);
+  padding: 11px 12px;
+  border-radius: 12px;
+}
+.wk-stats button:hover,
+.wk-stats button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.wk-stats button span {
+  color: var(--dim);
+  font-weight: 500;
+  font-size: 12px;
+}
+.wk-stats button b {
+  color: var(--accent);
+  font-size: 23px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+.wk-stats button:first-child b {
+  color: var(--wk-good);
+}
+.wk-stats button:last-child b {
+  color: var(--wk-attention);
+}
+.workshop .studio-head {
+  margin: 4px 0 -7px;
+}
+.workshop .studio-head h3 {
+  font-size: 18px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.workshop .studio-head h3 small {
+  padding: 3px 8px;
+  background: var(--wk-tone);
+  color: var(--accent);
+  font-size: 12px;
+  border-radius: 7px;
+}
+.workshop .studio-list.panel {
+  padding: 0;
+  overflow: clip;
+}
+.workshop .studio-list .tools {
+  padding: 13px 18px;
+  margin: 0;
+  gap: 14px;
+  border-bottom: 1px solid var(--wk-border);
+  font-size: 13px;
+}
+.workshop .studio-list .tools > .search {
+  flex: 1 1 230px;
+  max-width: 490px;
+}
+.workshop .studio-list .tools > small:last-child {
+  margin-left: auto;
+}
+.workshop .studio-list .tools > small button {
+  font-size: 13px;
+}
+.workshop .studio-row {
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: 0;
+  min-width: 0;
+}
+.workshop .studio-row:hover {
+  background: var(--soft);
+}
+.workshop .studio-row.marked {
+  background: var(--wk-tone);
+}
+.workshop .studio-entry span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 4px;
+}
+.workshop .studio-entry small {
+  font-size: 13px;
+  white-space: normal;
+  line-height: 1.55;
+}
+.workshop .studio-entry progress {
+  accent-color: var(--brand);
+  max-width: 100%;
+  height: 6px;
+}
+.workshop .state-tag {
+  font-size: 12px;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.workshop .queue-top {
+  gap: 12px;
+}
+.workshop .queue-heading {
+  font-size: 17px !important;
+}
+.workshop .queue-panel .queue-stats button {
+  border: 1px solid var(--wk-border);
+  border-radius: 13px;
+  box-shadow: none;
+}
+.workshop .queue-stats button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--wk-tone);
+}
+.workshop .queue-items {
+  max-height: none;
+  overflow: visible;
+}
+.workshop .online-sources h2 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.workshop .online-sources h2:before {
+  display: inline-block;
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--brand);
+  border-radius: 50%;
+  margin-right: 10px;
+  vertical-align: middle;
+}
+.workshop .online-sources .zone-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.workshop .online-sources .panel {
+  padding: 22px;
+  min-width: 0;
+}
+.workshop .online-sources .panel small {
+  line-height: 1.6;
+}
+@container workshop (max-width:850px) {
+  .wk-intake {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .wk-status {
+    border: 0;
+    border-top: 1px solid var(--wk-border);
+    padding: 14px 0 0;
+  }
+  .wk-status header {
+    margin-bottom: 8px;
+  }
+  .workshop.studio > .subtabs button {
+    padding: 8px;
+  }
+  .wk-stats button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-block: 9px;
+  }
+  .wk-stats button b {
+    font-size: 18px;
+  }
+  .workshop .online-sources .zone-tools {
+    grid-template-columns: 1fr;
+  }
+}
+@container workshop (max-width:530px) {
+  .wk-icon {
+    display: none;
+  }
+  .wk-stats button {
+    display: grid;
+  }
+  .workshop .studio-row {
+    flex-wrap: wrap;
+  }
+}
+
+.workshop.studio .online-sources {
+  max-width: 1100px;
+  width: 100%;
+  margin: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.workshop.studio .online-sources .zone-tools {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+  padding: 8px;
+  background: var(--panel);
+  border-radius: 15px;
+  border: 1px solid var(--wk-border);
+}
+.workshop.studio .online-sources .zone-tools button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  justify-content: start;
+  border: 0;
+  padding: 13px 11px;
+  background: none;
+  border-radius: 11px;
+  color: var(--ink);
+}
+.workshop.studio .online-sources .zone-tools button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--wk-tone);
+}
+.workshop.studio .online-sources .zone-tools button:hover {
+  background: var(--hover);
+}
+.workshop.studio .online-sources .zone-tools button span {
+  display: grid;
+  gap: 3px;
+}
+.workshop.studio .online-sources .zone-tools svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--accent);
+}
+.workshop.studio .online-sources .zone-tools svg:last-child {
+  margin-left: auto;
+  width: 14px;
+}
+.workshop.studio .online-sources .zone-tools small {
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 450;
+}
+.workshop.studio .online-sources .panel h2 {
+  margin-bottom: 6px;
+}
+.workshop.studio .online-sources .panel {
+  margin: 0;
+}
+@container workshop (max-width:760px) {
+  .workshop.studio .online-sources {
+    grid-template-columns: 1fr;
+  }
+  .workshop.studio .online-sources .zone-tools {
+    grid-template-columns: 1fr 1fr;
+  }
+  .workshop.studio .online-sources .zone-tools small {
+    display: none;
+  }
+}

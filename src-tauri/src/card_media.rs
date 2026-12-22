@@ -14,7 +14,7 @@ const REFERENCES:&str="SELECT word_audio FROM cards UNION ALL SELECT voice FROM 
     UNION ALL SELECT source FROM media_origins UNION ALL SELECT path FROM narration
     UNION ALL SELECT file FROM example_source";
 
-fn normal(p:&Path)->Result<fs::Metadata>{
+pub(crate) fn normal(p:&Path)->Result<fs::Metadata>{
     let m=p.symlink_metadata()?;
     ensure!(!m.file_type().is_symlink(),"Link não permitido na pasta de mídia");
     #[cfg(windows)] {

@@ -1,8 +1,17 @@
-import { clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
+import { BookOptions, PlaybackOptions } from './ReaderPanels'
+import { clipOrigin, clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
 import { finishCaptures } from './core'
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia, creditedTime, finished } from './audioFocus'
 import { NovelReader, BookBar } from './NovelReader'
-import { panelImage, type Target as PanelTarget } from './panelCrop'
+import { preparePanel, renderPanel, type PanelDraft, type Target as PanelTarget } from './panelCrop'
+import { speechMargins } from './subtitleRange'
+import { ClipSelection, useClipFrame } from './ClipSelection'
+import { ReaderSearch } from './ReaderSearch'
+import { ReaderPreview, type Preview } from './ReaderPreview'
+import { recapWindow, passageCursor, resolvePosition, type PassageHit } from './readerContext'
+import { Search } from 'lucide-react'
+import { decision, plannedTitle } from './partPlan'
+import './readerFlow.css'
 import { MangaReader } from './MangaReader'
 import { Mpv, type Transport } from './Mpv'
 import { Bookmark, ScanText, ChartNoAxesCombined, AudioLines, Pause } from 'lucide-react'
@@ -39,7 +48,7 @@ import {
 } from './core'
 import { type Services, CaptureDialog } from './ui'
 import { Type, Maximize, X, MonitorPlay, LoaderCircle } from 'lucide-react'
-import { LookPanel, styleLook, useLook } from './Appearance'
+import { styleLook, useLook } from './Appearance'
 import {
   TrackMenu,
   initialTracks,
@@ -66,10 +75,16 @@ type Opened = {
 }
 import { ReadingMeter } from './immersionStats'
 type Page = { src: string; text: string[]; bubbles?: import('./book').Bubble[] }
-export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit: () => void }) {
+export function Reader({ work: w, api, exit, initialPosition }: { work: Work; api: Services; exit: () => void; initialPosition?: number|null }) {
+  const startAt = initialPosition != null && initialPosition >= 0 ? initialPosition : Math.max(0,w.position)
+  const [preview, setPreview] = useState<Preview>()
+  const previewRef = useRef<Preview|undefined>(undefined)
+  const sequence = useRef(0)
   const listening = w.kind === 'Escuta',
     timed = listening || w.kind === 'Vídeo',
     comic = w.kind === 'Mangá'
+  const plan=useMemo(()=>decision(w),[w])
+  const displayName=plan?plannedTitle(plan,w.kind):w.title
   const [bookLook, bookPatch] = useLook('book')
   const [subLook, subPatch] = useLook('captions')
   const [hidden, hideText] = useState(false)
@@ -126,16 +141,18 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     }
   }, [novel])
   const [pages, setPages] = useState<Page[]>([]),
-    [i, page] = useState(Math.floor(w.position)),
-    [t, seconds] = useState(w.position),
+    [i, page] = useState(Math.floor(startAt)),
+    [t, seconds] = useState(startAt),
     [repeating, repeat] = useState(false),
-    [beforeMargin, setBefore] = useState(0),
-    [afterMargin, setAfter] = useState(0),
+    [beforeMargin, setBefore] = useState(speechMargins.lead),
+    [afterMargin, setAfter] = useState(speechMargins.tail),
     [switching, switchTrack] = useState(false)
   const loop = useRef<Cue | null>(null)
-  const resumeAt = useRef(w.position)
-  const padded = (c: Cue) => clipWindow(c, delay, beforeMargin, afterMargin)
-  const [dialog, edit] = useState<{ cap: Capture; anchor?: HTMLElement; serial: number } | null>(null),
+  const resumeAt = useRef(startAt)
+  const manualClip = beforeMargin !== speechMargins.lead || afterMargin !== speechMargins.tail
+  const padded = (c: Cue) => clipWindow(c, delay, beforeMargin, afterMargin,screen.current?.duration)
+  const margins={lead:beforeMargin,tail:afterMargin,before:setBefore,after:setAfter}
+  const [dialog, edit] = useState<{ cap: Capture; panelDraft?:PanelDraft; anchor?: HTMLElement; serial: number } | null>(null),
     [delay, setDelay] = useState(0),
     [audio, setAudio] = useState(0),
     [streams, setStreams] = useState<Stream[]>([])
@@ -143,6 +160,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     [vertical, orient] = useState(false),
     [font, size] = useState(bookLook.size),
     [cover, showCover] = useState('')
+  useEffect(() => size(bookLook.size), [bookLook.size])
   const [pdf, documentPDF] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null)
   const [panel, transcribe] = useState(false)
   const closeDrawer = () => openDrawer('')
@@ -153,11 +171,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (
-        e.defaultPrevented ||
-        document.querySelector('[role=dialog]') ||
+        e.defaultPrevented || e.isComposing ||
+        document.querySelector('[role=dialog],.minipop') ||
         document.querySelector('select:open')
       )
         return
+      if(e.ctrlKey&&!e.altKey&&e.code==='KeyF'&&ready){
+        e.preventDefault()
+        closeDrawer()
+        selectTool('search')
+        return
+      }
       if (e.key === 'Escape' && (drawer || panel)) {
         e.preventDefault()
         closeDrawer()
@@ -184,12 +208,12 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', outside)
     }
-  }, [panel, drawer, timed])
+  }, [panel, drawer, timed, ready])
   const screen = useRef<Transport | null>(null),
     image = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null)
-  const key = useRef(crypto.randomUUID()),
-    progress = useRef(w.position),
+  const key = useRef(api.db.readerSession ?? crypto.randomUUID()),
+    progress = useRef(startAt),
     active = useRef(0),
     last = useRef(Date.now()),
     handler = useRef<ReturnType<typeof setInterval> | null>(null),
@@ -207,6 +231,14 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   const boxes = detected?.page === i && !pages[i]?.text.length ? detected.layout : undefined
   const bubble = editingBubble !== null ? boxes?.bubbles[editingBubble] : undefined
   const boundary = useRef(0)
+  const audition = useRef<{origin:number; s:number; e:number; loop:boolean} | null>(null)
+  const [listeningClip, setListeningClip] = useState(false)
+  const [captionQuery,findCaption]=useState('')
+  const normalizedQuery=captionQuery.trim().normalize('NFKC').toLowerCase()
+  const visibleCues=useMemo(()=>cues.flatMap((a,n)=>
+    !normalizedQuery || a.body.normalize('NFKC').toLowerCase().includes(normalizedQuery) ? [{a,n}] : []
+  ),[cues,normalizedQuery])
+  const [loopClip,setLoopClip] = useState(false)
   const popSerial = useRef(0)
   const hovering = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(hovering.current), [])
@@ -237,33 +269,6 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     const row = narration?.[n]
     if (follow && screen.current && row) screen.current.currentTime = row.s
   }
-  useEffect(() => {
-    if (timed || comic) return
-    let alive = true
-    const refresh = async (e: Event) => {
-      if ((e as CustomEvent).detail !== w.id) return
-      try {
-        const r = await call<{
-          audio?: string
-          chapters: Info['chapters']
-          items: { field: string; value: string }[]
-        }>('annotations', { work: w.id })
-        const sync = Object.fromEntries(
-          r.items
-            .filter((x) => ['sync', 'syncMeta', 'syncOrigin'].includes(x.field))
-            .map((x) => [x.field, JSON.parse(x.value)]),
-        )
-        if (alive) assign((prev) => ({ ...prev, ...sync, audio: r.audio, chapters: r.chapters }))
-      } catch (e) {
-        api.msg(notifyError(e))
-      }
-    }
-    window.addEventListener('nagi-jobs', refresh)
-    return () => {
-      alive = false
-      window.removeEventListener('nagi-jobs', refresh)
-    }
-  }, [w.id, comic, timed])
   useEffect(() => {
     if (timed || comic) return
     let alive = true
@@ -395,10 +400,50 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   const cue = cues[index]
   const [bounds, markLines] = useState<Bounds>()
   useEffect(() => { markLines(undefined) }, [cues, panel, w.id])
-  const excerpt = useMemo(() => panel && !listening ? joinedCues(cues, bounds) : undefined,
-    [panel, listening, cues, bounds])
+  const excerpt = useMemo(() => panel ? joinedCues(cues, bounds) : undefined,[panel, cues, bounds])
+  useEffect(()=>{if(!panel||bounds)findCaption('')},[panel,bounds])
   const clip = excerpt && padded(excerpt.cue)
+  const frame=useClipFrame(w.id,listening?undefined:clip,excerpt?excerpt.first+'-'+excerpt.last:'')
+  function stopClip() {
+    const current = audition.current
+    if(!current) return
+    audition.current = null
+    setListeningClip(false)
+    const v=screen.current
+    if(v){
+      if (!v.paused) pauseMedia(v)
+      v.currentTime=current.origin
+      seconds(current.origin)
+    }
+    progress.current=current.origin
+  }
+  function hearClip(){
+    if(audition.current) {stopClip();return}
+    const v=screen.current
+    if (!v || !clip || !validClip(clip))return
+    boundary.current=0
+    loop.current=null
+    repeat(false)
+    const intent={s:clip.s,e:clip.e,origin:v.currentTime,loop:loopClip}
+    audition.current=intent
+    setListeningClip(true)
+    v.currentTime=clip.s
+    void playMedia(v).catch((err)=>{
+      if(audition.current===intent)stopClip()
+      api.msg(notifyError(err))
+    })
+  }
+  useEffect(()=>{ stopClip() },[panel,bounds,cues,audio,delay,beforeMargin,afterMargin])
+  const searchRows=useMemo(()=>{
+    if(tool!=='search')return []
+    if(timed)return cues.map((row,index)=>({index,body:row.body,time:Math.max(0,row.s+delay)}))
+    if(!comic)return lines.map((body,index)=>({index,body}))
+    return Array.from({length:numPages},(_,index)=>({index,body:info.ocr?.[index]||
+      (index===i?boxes?.bubbles.map(b=>b.text).join(' '):'')||
+      pages[index]?.text.join(' ')||autoText[index]||''}))
+  },[tool,timed,cues,delay,comic,lines,numPages,info.ocr,i,boxes,pages,autoText])
   function markCaption(row: number) {
+    stopClip()
     pauseMedia(screen.current)
     boundary.current = 0
     loop.current = null
@@ -433,8 +478,11 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   }
   const save = async () => {
     if (!ready) return
-    const pos = progress.current
-    await call('session', {
+    const pos = previewRef.current?.origin ?? audition.current?.origin ?? progress.current
+    const limit = timed ? screen.current?.duration ?? 0 : comic ? numPages : lines.length
+    if (!resolvePosition(pos, limit, timed)) return
+    const result = await call<{ignored?:boolean}|string>('session', {
+      readerSequence: api.db.readerSession ? ++sequence.current : undefined,
       work: w.id,
       id: key.current,
       seconds: Math.round(active.current),
@@ -443,6 +491,8 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       progress: timed ? time(pos) : comic ? 'Página ' + (pos + 1) : 'Trecho ' + (pos + 1),
       note: 'Imersão no aplicativo',
     })
+    if(typeof result==='object' && result?.ignored && !busy.current)
+      api.msg('Esta sessão ficou desatualizada. Reabra a obra para retomar a gravação.')
   }
   const saveState = useRef(save)
   saveState.current = save
@@ -486,7 +536,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     let before = Date.now()
     const tick = setInterval(() => {
       const now = Date.now()
-      const elapsed = Math.min(2, (now - before) / 1000)
+      const elapsed = Math.max(0,Math.min(2, (now - before) / 1000))
       before = now
       const reading = !timed && document.hasFocus() && !document.hidden && now - last.current < 120000
       const playing =
@@ -494,19 +544,19 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         !screen.current.paused &&
         (!(screen.current instanceof HTMLMediaElement) ||
           (!screen.current.ended && screen.current.readyState >= 2))
-      if (!dialog && !tool && (reading || playing)) {
-        void countsTime(reading)
+      if (!previewRef.current && !dialog && !tool && (reading || playing)) {
+        void creditedTime(reading,elapsed)
           .then((count) => {
             if (count && !busy.current) {
-              active.current += elapsed
-              if (playing) meter.current.listening += elapsed
+              active.current += count
+              if (playing) meter.current.listening += count
               if (reading) trackPage.current()
             }
           })
           .catch(() => {})
       }
     }, 1000)
-    handler.current = setInterval(() => save().catch((e) => api.msg(notifyError(e))), 15000)
+    handler.current = setInterval(() => saveState.current().catch((e) => api.msg(notifyError(e))), 15000)
     return () => {
       clearInterval(tick)
       clearInterval(handler.current!)
@@ -623,20 +673,29 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   }, [pdf, i, ready])
   useEffect(() => {
     if (!timed && ready) {
+      const count = comic ? numPages : lines.length
+      if (count && (i<0||i>=count)) {
+        page(Math.max(0,Math.min(i,count-1)))
+        return
+      }
       progress.current = i
       last.current = Date.now()
     }
-  }, [i, ready, vertical, font])
+  }, [i, ready, vertical, font, numPages, lines.length])
   useEffect(() => {
-    if (index >= 0) document.getElementById('cue-' + index)?.scrollIntoView({ block: 'nearest' })
-  }, [index, panel])
+    if (index >= 0 && !normalizedQuery && !listeningClip) document.getElementById('cue-' + index)?.scrollIntoView({ block: 'nearest' })
+  }, [index, panel, normalizedQuery, listeningClip])
   useEffect(() => {
     if (!ready) return
     const stop = listen<number>('nagi-position', ({ payload: position }) => {
+      if (!resolvePosition(position, timed ? screen.current?.duration ?? 0 : comic ? numPages : lines.length, timed)) {
+        api.msg('Esta posição não está disponível na obra.')
+        return
+      }
+      previewRef.current=undefined
+      setPreview(undefined)
       pauseMedia(screen.current)
-      if (timed) {
-        if (screen.current) screen.current.currentTime = position
-      } else page(position)
+      moveTo(position)
     })
     return () => {
       void stop.then((off) => off())
@@ -651,16 +710,18 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     anchor?: HTMLElement,
     mangaImage?: HTMLCanvasElement | HTMLImageElement,
     target?: PanelTarget,
+    exact?: string,
   ) {
     clearTimeout(hovering.current)
-    if (document.querySelector('.minipop[aria-busy="true"]')) return
+    if (document.querySelector('[role=dialog],.minipop')) return
+    stopClip()
     const s = screen.current
     pauseMedia(s)
     if (!sentence.trim()) {
       api.msg('Selecione uma frase primeiro.')
       return
     }
-    if (!timed) page(line)
+    if (!timed && !comic) page(line)
     const selection = window.getSelection()
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null
     const node = range?.startContainer.parentElement?.closest<HTMLElement>('[data-character]')
@@ -673,45 +734,69 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         ? selection?.toString().trim()
         : ''
     const from = sel && node ? sentence.indexOf(sel, Number(node.dataset.character)) : -1
-    const chosen = hit?.surface || (sel && from >= 0 ? sel : Array.from(sentence.slice(offset16))[0])
-    let at = hit?.at ?? (from >= 0 ? from : offset16)
-    if (excerpt && c && !hit && sentence === c.body) {
+    const chosen = exact || hit?.surface || (sel && from >= 0 ? sel : Array.from(sentence.slice(offset16))[0])
+    let at = exact ? offset16 : hit?.at ?? (from >= 0 ? from : offset16)
+    if (excerpt && c && !exact && !hit && sentence === c.body) {
       const row = cues.indexOf(c)
       if (row >= excerpt.first && row <= excerpt.last) {
         at += excerpt.offsets[row - excerpt.first]
         c = excerpt.cue
         sentence = c.body
       }
+      if(c===excerpt.cue&&frame.loading){
+        api.msg('Aguarde a prévia do quadro selecionado.')
+        return
+      }
       if (c === excerpt.cue && !validClip(padded(c))) {
         api.msg('Ajuste o trecho para ficar entre 0 e 90 segundos, incluindo as margens.')
         return
       }
     }
-    if (sel && node) {
+    if (!exact && sel && node) {
       anchor = node
       selection?.removeAllRanges()
     }
-    let jpeg = ''
+    let jpeg = c&&c===excerpt?.cue?frame.image:''
+    let panelDraft:PanelDraft|undefined
     const im = image.current,
       can = canvas.current
     try {
       const pageSource = mangaImage ?? (pdf ? can : im)
       if(comic && pageSource) {
-        const candidates=boxes?.bubbles||pages[line]?.bubbles||[]
-        const found=target?undefined:(bubble?.text===sentence?bubble:candidates.find(b=>b.text===sentence))
+        const candidates=(line === i && boxes?.bubbles) || pages[line]?.bubbles || []
+        const found=target?undefined:(candidates.find(b=>b.text===sentence)??(sentence===body?bubble:undefined))
         if(!target && found)target={
           box:found.box,
           width:boxes?.width || im?.naturalWidth || can?.width || 0,
           height:boxes?.height || im?.naturalHeight || can?.height || 0,
         }
-        if(target) jpeg=panelImage(pageSource,target)
+        if(mangaImage||!cropped||sentence!==body){
+          panelDraft=preparePanel(pageSource,target)
+          if(panelDraft?.bubble)jpeg=renderPanel(panelDraft)
+        }
       } else if(im?.naturalWidth) jpeg=pic(im,im.naturalWidth,im.naturalHeight)
       else if(pdf && can) jpeg=pic(can,can.width,can.height)
     } catch {
       api.msg('O recorte não está disponível para esta imagem.')
     }
+    // Preserve legacy position keys for duplicate checks. The native extractor
+    // uses the effective interval from clip, identical to the audition.
+    const row = c ? cues.indexOf(c) : -1
+    const selectedSpan = timed && c && c.body===sentence ?
+      (c===excerpt?.cue ? excerpt : joinedCues(cues,{anchor:row,edge:row})) : undefined
+    if(selectedSpan && !validClip(padded(selectedSpan.cue))) {
+      api.msg('Ajuste as margens para que o recorte tenha até 90 segundos.')
+      return
+    }
+    const origin = selectedSpan && clipOrigin(cues,selectedSpan,{
+      lead:beforeMargin,tail:afterMargin,delay,track:audio,subtitle:selected,
+      duration:screen.current?.duration,
+      frame:jpeg && c===excerpt?.cue && !(cropped && sentence===body) ? frame.instant : undefined,
+    })
+    const span = timed && c ? (manualClip ? padded(c) : clipWindow(c, delay, 0, 0, screen.current?.duration)) : undefined
     edit({
       anchor,
+      panelDraft,
       serial: ++popSerial.current,
       cap: {
         session: key.current,
@@ -719,16 +804,13 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         work: w,
         target: chosen,
         offset16: at,
-        pos: timed ? (c ? padded(c).s : Math.max(0, t - 2)) : line,
-        cue:
-          timed && c && c !== excerpt?.cue && c.body === sentence && delay === 0 && beforeMargin === 0 && afterMargin === 0
-            ? {
-                ...c,
-                before: cues[cues.indexOf(c) - 1]?.body || '',
-                after: cues[cues.indexOf(c) + 1]?.body || '',
-              }
-            : undefined,
-        end: timed ? (c ? padded(c).e : t + 2) : narration?.[line]?.e,
+        pos: timed ? (span?.s ?? Math.max(0, t - 2)) : line,
+        exactClip: !!span && manualClip,
+        captureId: crypto.randomUUID(),
+        fileRevision: w.fileRevision,
+        processingRevision: w.processingRevision,
+        ...origin,
+        end: timed ? (span?.e ?? t + 2) : narration?.[line]?.e,
         audioStart: !timed ? narration?.[line]?.s : undefined,
         lookup: hit?.term,
         grammar: hit?.kind === 'grammar',
@@ -767,8 +849,8 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
-        event.key !== 'Shift' ||
-        event.repeat ||
+        event.isComposing || event.key !== 'Shift' ||
+        event.repeat || (event.target instanceof Element && event.target.closest('input,select,textarea,[contenteditable=true]')) ||
         event.ctrlKey ||
         event.altKey ||
         event.metaKey ||
@@ -779,20 +861,32 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       if (anchor) {
         event.preventDefault()
         pauseMedia(screen.current)
-        anchor.click()
+        anchor.dispatchEvent(new MouseEvent('click', {bubbles:true,shiftKey:true}))
       }
     }
+    const cancel = () => clearTimeout(hovering.current)
+    const release = (event: KeyboardEvent) => {
+      if (event.key === 'Shift') cancel()
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', release)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', release)
+      window.removeEventListener('blur', cancel)
+    }
   }, [])
-  function clickable(sentence: string, line = i, c = cue, pickWord = false, panel?:PanelTarget) {
+  function clickable(sentence: string, line = i, c = cue, panel?:PanelTarget) {
+    const match = preview?.hit
+    const marked = match && match.index === (timed && c===cue ? index : line) && match.body === sentence
     let offset = 0
     return (
       <span
         className="jtext"
         lang="ja"
         onClick={(event) => {
-          if (event.target !== event.currentTarget) return
+          if (event.target !== event.currentTarget || (!comic && !event.shiftKey)) return
           const selection = window.getSelection()
           if (!selection?.rangeCount || selection.isCollapsed) return
           const anchor = selection
@@ -812,10 +906,10 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
               <span
                 key={n}
                 data-character={start}
+                data-occurrence={marked && match.start!=null && start>=match.start && start<match.end! ? 'selected' : undefined}
                 onPointerEnter={(e) => {
                   clearTimeout(hovering.current)
-                  if (!e.shiftKey || e.buttons || !char.trim()) return
-                  pauseMedia(screen.current)
+                  if (!e.shiftKey || e.buttons || e.ctrlKey || e.metaKey || e.altKey || !char.trim() || document.querySelector('[role=dialog],.minipop')) return
                   const anchor = e.currentTarget
                   hovering.current = setTimeout(() => {
                     if (
@@ -830,14 +924,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                 }}
                 onPointerLeave={() => clearTimeout(hovering.current)}
                 onClick={(e) => {
+                  if (!comic && !e.shiftKey) {
+                    if (novel && window.getSelection()?.toString()) e.stopPropagation()
+                    return
+                  }
                   e.stopPropagation()
                   if (
-                    !pickWord && e.detail &&
+                    comic && e.detail &&
                     !e.shiftKey &&
                     !window.getSelection()?.toString() &&
                     window.matchMedia('(hover: hover)').matches
                   ) {
-                    if (!timed && !comic) jumpBook(line)
                     return
                   }
                   if (timed && c && c !== cue) seek(c.s)
@@ -854,11 +951,93 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     )
   }
   const seek = (s: number) => {
+    stopClip()
     if (screen.current) {
+      boundary.current=0
+      loop.current=null
+      repeat(false)
       screen.current.currentTime = Math.max(0, s + delay)
       pauseMedia(screen.current)
     }
   }
+  function moveTo(position:number) {
+    stopClip()
+    boundary.current=0
+    loop.current=null
+    repeat(false)
+    progress.current=position
+    if(timed){
+      if(screen.current) screen.current.currentTime=position
+      seconds(position)
+    }else if(comic) page(position)
+    else jumpBook(position)
+  }
+  function previewAt(position:number, hit?:PassageHit){
+    const limit = timed ? screen.current?.duration ?? 0 : comic ? numPages : lines.length
+    if(!resolvePosition(position,limit,timed))return api.msg('Este trecho fica fora da obra.')
+    const state={origin:previewRef.current?.origin??progress.current,
+      audioAt:previewRef.current?.audioAt??screen.current?.currentTime,hit}
+    previewRef.current=state
+    setPreview(state)
+    close()
+    markLines(undefined)
+    moveTo(position)
+    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.passage-actions button')?.focus({preventScroll:true}))
+  }
+  function endPreview(keep:boolean) {
+    const state=previewRef.current
+    if(!state)return
+    previewRef.current=undefined
+    setPreview(undefined)
+    pauseMedia(screen.current)
+    if(!keep){
+      moveTo(state.origin)
+      if(!timed && state.audioAt!=null && screen.current)screen.current.currentTime=state.audioAt
+    }else {
+      progress.current=timed ? screen.current?.currentTime ?? t : i
+      void saveState.current().catch(e=>api.msg(notifyError(e)))
+    }
+    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.reader [aria-label="Buscar na obra"]')?.focus({preventScroll:true}))
+  }
+  function consultHit(){
+    const hit=preview?.hit
+    if(hit?.start==null||hit.end==null)return
+    if (timed && cues[hit.index]?.body !== hit.body) {
+      return api.msg('A legenda mudou. Busque a frase novamente.')
+    }
+    if (!comic && hit.index !== (timed ? index : i)) {
+      moveTo(timed ? Math.max(0, cues[hit.index].s + delay) : hit.index)
+    }
+    const surface=hit.body.slice(hit.start,hit.end)
+    const anchor=document.querySelector<HTMLElement>('[data-occurrence="selected"]')??undefined
+    let sentence=hit.body, offset=hit.start, target:PanelTarget|undefined
+    if(comic){
+      if(hit.index!==i)return api.msg('Volte à página do resultado para consultar este balão.')
+      const layout=boxes?.bubbles??pages[i]?.bubbles
+      let cursor=0
+      for(const b of layout??[]){
+        const start=hit.body.indexOf(b.text,cursor)
+        if(start<0)continue
+        if(hit.start>=start && hit.end<=start+b.text.length){
+          sentence=b.text;offset-=start
+          target={box:b.box,width:boxes?.width??image.current?.naturalWidth??0,height:boxes?.height??image.current?.naturalHeight??0}
+          break
+        }
+        cursor=start+b.text.length
+      }
+    }
+    capture(sentence,offset,hit.index,timed?cues[hit.index]:undefined,undefined,anchor,undefined,target,surface)
+  }
+  useEffect(()=>{
+    if(!preview)return
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||dialog||tool||drawer||document.querySelector('[role=dialog],.minipop,.manga-options'))return
+      event.preventDefault()
+      endPreview(false)
+    }
+    window.addEventListener('keydown',escape)
+    return ()=>window.removeEventListener('keydown',escape)
+  })
   const sibling = (dir: 1 | -1) => {
     const el = screen.current
     if (!el) return
@@ -905,6 +1084,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
     if (drill) endRound()
   }, [cues])
   const update = (el: Transport) => {
+    const previewing=audition.current
+    if(previewing) {
+      if(el.currentTime >= previewing.e) {
+        if(previewing.loop) {
+          el.currentTime=previewing.s
+          if(el.paused) void playMedia(el).catch(stopClip)
+        } else {stopClip();return}
+      }
+      seconds(el.currentTime)
+      return
+    }
     if (
       drill &&
       cues[drill.until] &&
@@ -918,8 +1108,9 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       } else pauseMedia(el)
     }
     if (boundary.current && el.currentTime >= boundary.current) {
-      pauseMedia(el)
       boundary.current = 0
+      pauseMedia(el)
+      return
     }
     if (
       !drill &&
@@ -945,6 +1136,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         value: body,
       })
       setDetected({ page: i, layout })
+      setAutoText(old=>({...old,[i]:layout.bubbles.map(b=>b.text).join(' ')}))
       api.msg('Balão corrigido. A busca será atualizada.')
     } catch (e) {
       api.msg(notifyError(e))
@@ -1102,14 +1294,17 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
       style={!timed ? styleLook(bookLook) : undefined}
       onPointerDown={() => (last.current = Date.now())}
       onWheel={() => (last.current = Date.now())}
+      onKeyDownCapture={e=>{if(!e.nativeEvent.isComposing)last.current=Date.now()}}
     >
+      {preview && <ReaderPreview preview={preview} location={timed?time(t):(comic?'Página ':'Trecho ')+(i+1)}
+        restore={()=>endPreview(false)} keep={()=>endPreview(true)} lookup={consultHit}/>}
       <div className="readtop" data-tauri-drag-region>
         <button className="icon" onClick={quit} aria-label="Voltar à biblioteca">
           <ArrowLeft />
         </button>
         {listening ? <Headphones /> : timed ? <Clapperboard /> : <BookOpen />}
         <div className="grow" data-tauri-drag-region>
-          <b data-tauri-drag-region>{w.title}</b>
+          <b data-tauri-drag-region title={displayName}>{displayName}</b>
           <small>
             {timed || comic ? w.kind : 'Leitura'} ·{' '}
             {timed ? time(t) : comic ? 'Página ' + (i + 1) : 'Trecho ' + (i + 1)}
@@ -1165,6 +1360,8 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             ))}
           </select>
         )}
+        {ready&&!drill&&<button className="icon" title="Buscar na obra · Ctrl+F" aria-label="Buscar na obra"
+          onClick={()=>{closeDrawer();selectTool('search')}}><Search/></button>}
         <button
           className="icon"
           title="Marcadores"
@@ -1228,9 +1425,11 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             <button
               className={'secondary ' + (repeating ? 'on' : '')}
               onClick={() => {
-                if (!repeating && !cue) return api.msg('Selecione uma fala para repetir.')
-                if (cue && !repeating && screen.current) {
-                  loop.current = padded(cue)
+                const selectedCue=excerpt?.cue??cue
+                if (!repeating && !selectedCue) return api.msg('Selecione uma fala para repetir.')
+                if (selectedCue && !repeating && screen.current) {
+                  boundary.current=0
+                  loop.current = padded(selectedCue)
                   screen.current.currentTime = loop.current.s
                   void playMedia(screen.current).catch((e) => api.msg(notifyError(e)))
                 } else loop.current = null
@@ -1288,76 +1487,11 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         )}
       </div>
       {drawer === 'appearance' && (
-        <div className="reader-look panel">
-          <div className="look-title">
-            <b>Aparência do leitor</b>
-            <button className="icon" aria-label="Fechar aparência" onClick={closeDrawer}>
-              <X />
-            </button>
-          </div>
-          <div className="switch">
-            <button
-              aria-pressed={!vertical}
-              className={!vertical ? 'active' : ''}
-              onClick={() => orient(false)}
-            >
-              Horizontal
-            </button>
-            <button
-              aria-pressed={vertical}
-              className={vertical ? 'active' : ''}
-              onClick={() => orient(true)}
-            >
-              Vertical
-            </button>
-          </div>
-          <div className="line spread wrap">
-            <label className="line">
-              <input
-                type="checkbox"
-                checked={furigana}
-                onChange={(e) => {
-                  toggleRuby(e.target.checked)
-                  localStorage.setItem('novel.ruby', e.target.checked ? 'yes' : 'no')
-                }}
-              />
-              Furigana
-            </label>
-            <label className="line">
-              <input
-                type="checkbox"
-                checked={dim}
-                onChange={(e) => {
-                  setDim(e.target.checked)
-                  localStorage.setItem('novel.focus', e.target.checked ? 'yes' : 'no')
-                }}
-              />
-              Foco na frase
-            </label>
-          </div>
-          <label className="line">
-            Margens · {margin}%{' '}
-            <input
-              type="range"
-              value={margin}
-              min={1}
-              max={22}
-              onChange={(e) => {
-                setMargin(+e.target.value)
-                localStorage.setItem('novel.margin', e.target.value)
-              }}
-            />
-          </label>
-          <LookPanel
-            preview={false}
-            target="book"
-            look={{ ...bookLook, size: font }}
-            patch={(p) => {
-              bookPatch(p)
-              if (p.size) size(p.size)
-            }}
-          />
-        </div>
+        <BookOptions close={closeDrawer} vertical={vertical} orient={orient} furigana={furigana}
+          ruby={v=>{toggleRuby(v);localStorage.setItem('novel.ruby',v?'yes':'no')}}
+          focus={dim} dim={v=>{setDim(v);localStorage.setItem('novel.focus',v?'yes':'no')}}
+          margin={margin} pad={v=>{setMargin(v);localStorage.setItem('novel.margin',String(v))}}
+          look={{ ...bookLook, size: font }} patch={p=>{bookPatch(p);if(p.size)size(p.size)}} />
       )}
       {(err || !ready || switching) && (
         <div className="play-notice" role="status">
@@ -1386,7 +1520,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
               listening={listening}
               track={audio}
               nativeError={error}
-              title={w.title}
+              title={displayName}
               t={t}
               src={src}
               start={resumeAt.current}
@@ -1451,134 +1585,51 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
               />
             )}
             {drawer === 'options' && (
-              <div className="options panel">
-                <div className="look-title">
-                  <b>Ajustes de reprodução</b>
-                  <button className="icon" onClick={closeDrawer} aria-label="Fechar ajustes">
-                    <X />
-                  </button>
-                </div>
-                {src.startsWith('mpv:') && (
-                  <label>
-                    Imagem · mpv
-                    <select
-                      aria-label="Filtro do vídeo"
-                      value={filter}
-                      onChange={async (e) => {
-                        const v = screen.current,
-                          name = e.target.value
-                        if (v instanceof Mpv)
-                          try {
-                            await v.filter(name)
-                            setFilter(name)
-                            localStorage.setItem('nagi.filter', name)
-                          } catch (err) {
-                            api.msg(notifyError(err))
-                          }
-                      }}
-                    >
-                      <option value="off">Original</option>
-                      <option value="anime">Anime4K · Restaurar e ampliar 2×</option>
-                      <option value="line">FSRCNNX · Traços 2×</option>
-                      <option value="sharp">Nitidez adaptativa</option>
-                    </select>
-                  </label>
-                )}
-                <button className="track-browse" onClick={() => toggleDrawer('tracks')}>
-                  <Captions />
-                  Áudio e legendas
-                </button>
-                <button
-                  className={'secondary ' + (pauseOnEnd ? 'on' : '')}
-                  onClick={() => changePause(!pauseOnEnd)}
-                >
-                  Pausar no fim da fala · {pauseOnEnd ? 'sim' : 'não'}
-                </button>
-                <div className="two">
-                  <label>
-                    Antes (s)
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      step="0.1"
-                      value={beforeMargin}
-                      onChange={(e) => setBefore(Math.max(0, Math.min(10, +e.target.value)))}
-                    />
-                  </label>
-                  <label>
-                    Depois (s)
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      step="0.1"
-                      value={afterMargin}
-                      onChange={(e) => setAfter(Math.max(0, Math.min(10, +e.target.value)))}
-                    />
-                  </label>
-                </div>
-                <button
-                  className="secondary"
-                  disabled={!cue}
-                  onClick={() => {
-                    const c = padded(cue)
-                    repeat(false)
-                    sample(c.s, c.e)
-                  }}
-                >
-                  Ouvir recorte
-                </button>
-                {!listening && (
-                  <button
-                    className="secondary"
-                    onClick={async () => {
-                      const v = screen.current
-                      if (v instanceof Mpv) {
-                        pauseMedia(v)
-                        try {
-                          scan(await v.frame())
-                          selectTool('scan')
-                        } catch (e) {
-                          api.msg(notifyError(e))
-                        }
-                        return
-                      }
-                      if (!(v instanceof HTMLVideoElement)) return
-                      if (!v || !v.videoWidth) return
-                      pauseMedia(v)
-                      try {
-                        scan(pic(v, v.videoWidth, v.videoHeight))
-                        selectTool('scan')
-                      } catch (e) {
-                        api.msg(notifyError(e))
-                      }
-                    }}
-                  >
-                    OCR do quadro pausado
-                  </button>
-                )}
-                <label>
-                  Atraso da legenda (s)
-                  <input
-                    type="number"
-                    step=".1"
-                    value={delay}
-                    onChange={(e) => shift(+e.target.value)}
-                  />
-                </label>
-                <div className="track-head">
-                  <Type />
-                  Texto da legenda
-                </div>
-                <LookPanel target="captions" look={subLook} patch={subPatch} preview={false} />
-              </div>
+              <PlaybackOptions close={closeDrawer} look={subLook} patch={subPatch}
+                video={!listening} filter={src.startsWith('mpv:')?filter:undefined}
+                setFilter={async name=>{
+                  const v=screen.current
+                  if(v instanceof Mpv)try{
+                    await v.filter(name)
+                    setFilter(name)
+                    localStorage.setItem('nagi.filter',name)
+                  } catch(err){api.msg(notifyError(err))}
+                }}
+                tracks={()=>toggleDrawer('tracks')}
+                trackName={streams.filter(s=>s.codec_type==='audio').map(trackDetails)[audio]?.name??'Sem faixa'}
+                subtitleName={hidden||!cues.length?'Sem legendas':selected==='external'?'Legenda externa':
+                  selected==='auto'?'Transcrição local':'Legenda '+(selected+1)}
+                autoPause={pauseOnEnd} changePause={changePause} margins={margins}
+                hear={cue?()=>{const c=padded(cue);repeat(false);sample(c.s,c.e)}:undefined}
+                delay={delay} shift={shift} scan={async()=>{
+                  const v = screen.current
+                  if (v instanceof Mpv) {
+                    pauseMedia(v)
+                    try {
+                      scan(await v.frame())
+                      selectTool('scan')
+                    } catch (e) {
+                      api.msg(notifyError(e))
+                    }
+                    return
+                  }
+                  if (!(v instanceof HTMLVideoElement)) return
+                  if (!v || !v.videoWidth) return
+                  pauseMedia(v)
+                  try {
+                    scan(pic(v, v.videoWidth, v.videoHeight))
+                    selectTool('scan')
+                  } catch (e) {
+                    api.msg(notifyError(e))
+                  }
+                }}/>
             )}
           </div>
           {panel && (
-            <aside className="transcript stack">
+            <aside className="transcript stack reader-cues">
               <div className="look-title">
-                <h3>Transcrição</h3>
+                <span className="sheet-symbol"><Captions/></span>
+                <h3>Transcrição</h3><small>{visibleCues.length} {visibleCues.length===1?'fala':'falas'}</small>
                 <button
                   className="icon"
                   aria-label="Fechar transcrição"
@@ -1588,33 +1639,20 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                 </button>
               </div>
               {excerpt && clip ? (
-                <section className="caption-selection" aria-label="Legendas para o cartão">
-                  <div className="line">
-                    <b>{excerpt.last - excerpt.first + 1} {excerpt.first === excerpt.last ? 'fala' : 'falas'}</b>
-                    <small>{time(clip.s)} – {time(clip.e)}</small>
-                    <button className="textbtn" onClick={() => markLines(undefined)}>Limpar</button>
-                  </div>
-                  <div className="caption-phrase" title="Clique em uma palavra para criar o cartão">
-                    {clickable(excerpt.cue.body, excerpt.first, excerpt.cue, true)}
-                  </div>
-                  {validClip(clip) ? (
-                    <>
-                      <small>Marque a última fala ou clique em uma palavra acima para criar o cartão.</small>
-                      <div className="line">
-                        <button className="secondary" onClick={() => {
-                          repeat(false)
-                          sample(clip.s, clip.e)
-                        }}><Volume2 /> Ouvir</button>
-                        <button className="primary" onClick={() =>
-                          capture(excerpt.cue.body, 0, excerpt.first, excerpt.cue)
-                        }>Criar cartão</button>
-                      </div>
-                    </>
-                  ) : <small role="alert">Ajuste o intervalo. O limite é 90 s, incluindo as margens.</small>}
-                </section>
+                <ClipSelection count={excerpt.last-excerpt.first+1} clip={clip} frame={frame} margins={margins}
+                  playing={listeningClip}
+                  loop={loopClip}
+                  toggleLoop={()=>{if(audition.current)audition.current.loop=!loopClip;setLoopClip(!loopClip)}}
+                  reset={()=>{setBefore(speechMargins.lead);setAfter(speechMargins.tail)}}
+                  track={audio} delay={delay}
+                  clear={()=>{stopClip();pauseMedia(screen.current);boundary.current=0;loop.current=null;repeat(false);markLines(undefined)}}
+                  listen={hearClip}
+                  create={()=>capture(excerpt.cue.body,0,excerpt.first,excerpt.cue)}>
+                  {clickable(excerpt.cue.body, excerpt.first, excerpt.cue)}
+                </ClipSelection>
               ) : cues.length > 0 && (
                 <button
-                  className="secondary"
+                  className="train-listening"
                   onClick={() =>
                     startRound(
                       0,
@@ -1626,7 +1664,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                     )
                   }
                 >
-                  Treinar escuta · 4 etapas
+                  <AudioLines/> Treinar escuta <small>4 etapas</small>
                 </button>
               )}
               {(cues.length === 0 || cropped) && (
@@ -1638,15 +1676,16 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                   {textButton}
                 </>
               )}
-              {!listening && !drill && !excerpt && cues.length > 1 && (
-                <small>Para juntar legendas, marque a primeira e a última fala.</small>
+              {!drill && !excerpt && cues.length > 1 && (
+                <div className="cue-search"><Search/><input aria-label="Filtrar falas" type="search" placeholder="Filtrar falas" value={captionQuery} onChange={e=>findCaption(e.target.value)}/></div>
               )}
               <div className="scroll">
-                {cues.map((a, n) => (
+                {!visibleCues.length && !!cues.length && <small>Nenhuma fala encontrada.</small>}
+                {visibleCues.map(({a,n}) => (
                   <div className={'cue ' + (n === index ? 'current' : '') +
                     (excerpt && n >= excerpt.first && n <= excerpt.last ? ' marked-caption' : '')}
                     id={'cue-' + n} key={n}>
-                    {!listening && !drill && cues.length > 1 && (
+                    {!drill && cues.length > 1 && (
                       <input className="mark-caption" type="checkbox"
                         aria-label={'Marcar fala ' + (n + 1) + ' para o cartão'}
                         title={excerpt ? 'Definir outro limite do trecho' : 'Começar seleção aqui'}
@@ -1668,6 +1707,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                   </div>
                 ))}
               </div>
+              {!drill&&!excerpt&&cues.length>1&&<small className="sheet-tip">Marque a primeira e a última fala para criar um recorte.</small>}
             </aside>
           )}
         </div>
@@ -1717,7 +1757,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
             </button>
             <h3>Texto da página</h3>
             {boxes?.bubbles.length ? (
-              <small>Use Shift no balão para recortar o quadro. Para ajustar a área, use OCR do balão.</small>
+              <small>Use Shift sobre um balão. Em Ajustar, confira o quadro antes de criar o cartão.</small>
             ) : null}
             {boxes?.bubbles.map((b, k) => (
               <section key={k}>
@@ -1736,7 +1776,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
                       ? 'Conferir'
                       : 'Editar'}
                 </button>
-                <div className="jtext">{clickable(b.text,i,cue,false,{box:b.box,width:boxes!.width,height:boxes!.height})}</div>
+                <div className="jtext">{clickable(b.text,i,cue,{box:b.box,width:boxes!.width,height:boxes!.height})}</div>
               </section>
             ))}
             {body && !bubble && <div className="jtext">{clickable(body)}</div>}
@@ -1792,11 +1832,15 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           }}
           msg={api.msg}
           page={jumpBook}
+          track={page}
+          typography={JSON.stringify(bookLook)}
         />
       )}
       {!timed && !comic && activeAudio && (
         <BookBar
           audio={activeAudio}
+          chapter={info.chapters?.[chapterIndex]?.title||layout?.chapters.findLast(c=>c.line<=i)?.title||displayName}
+          synced={!!narration?.length}
           msg={api.msg}
           follow={follow}
           toggle={() => {
@@ -1829,6 +1873,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           <audio
             key={activeAudio}
             aria-label="Audiobook"
+            crossOrigin="anonymous"
             src={activeAudio}
             ref={(el) => {
               screen.current = el
@@ -1859,6 +1904,16 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
           />
         </BookBar>
       )}
+      {tool==='search'&&<ReaderSearch title={displayName} rows={searchRows}
+        unit={timed?'Fala':comic?'Página':'Trecho'} close={close}
+        current={timed?passageCursor(cues,t-delay):i} position={timed?t:undefined}
+        pageCount={comic?numPages:undefined}
+        jump={row=>previewAt(timed?row.time!:row.index,row)}
+        replay={()=>{
+          const window=recapWindow(t)
+          previewAt(window.s)
+          if(window.e>window.s)sample(window.s,window.e)
+        }}/>}
       {tool === 'sync' && (
         <SyncEditor
           chapters={info.chapters}
@@ -1920,10 +1975,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
               api.msg(notifyError(e))
             }
           }}
-          move={(pos) => {
-            if (timed && screen.current) screen.current.currentTime = pos
-            else page(pos)
-          }}
+          move={pos=>previewAt(pos)}
         />
       )}
       {tool === 'scan' && (
@@ -1958,6 +2010,7 @@ export function Reader({ work: w, api, exit }: { work: Work; api: Services; exit
         <CaptureDialog
           key={dialog.serial}
           api={api}
+          panelDraft={dialog.panelDraft}
           cap={dialog.cap}
           anchor={dialog.anchor}
           close={() => edit((prev) => (prev?.serial === dialog.serial ? null : prev))}

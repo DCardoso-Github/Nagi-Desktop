@@ -56,6 +56,17 @@ pub fn open(root: &Path) -> Result<Connection> {
       chars INTEGER NOT NULL, pages INTEGER NOT NULL, listening INTEGER NOT NULL);",
     )?;
     c.execute_batch(recycle::SCHEMA)?;
+    c.execute_batch(reader::SCHEMA)?;
+    c.execute_batch(capture::SCHEMA)?;
+    c.execute_batch(editorial::SCHEMA)?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS library_decisions(
+        work TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+        plan TEXT NOT NULL, batch TEXT, external INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS library_batch ON library_decisions(batch);
+    CREATE TABLE IF NOT EXISTS import_drafts(
+        batch TEXT PRIMARY KEY, payload TEXT NOT NULL, saved INTEGER NOT NULL
+    );")?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS card_format(
         card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
         definition TEXT NOT NULL DEFAULT '',memo TEXT NOT NULL DEFAULT '');
@@ -69,6 +80,59 @@ pub fn open(root: &Path) -> Result<Connection> {
         END;")?;
     Ok(c)
 }
+fn dashboard_works(c: &Connection) -> Result<Value> {
+    rows(c,"SELECT w.*,EXISTS(SELECT 1 FROM narration WHERE work=w.id) narrated,added.stamp added,COALESCE(a.metadata,i.result) metadata,i.local identity,i.state identification,i.suggestions,i.cover autoCover,g.book linkedBook,g.listening linkedAudio,json_array_length(g.chapters) chapterCount,g.warning chapterWarning,b.units,b.total,b.unit,b.rating,b.notes,s.name series,coalesce(nullif(json_extract(ld.plan,'$.edition'),''),e.name) edition,CASE WHEN length(json_extract(ld.plan,'$.edition'))>0 THEN 'manual:'||json_extract(ld.plan,'$.edition') ELSE e.id END editionId,ag.id adaptationId,ag.title adaptationTitle,fg.id franchiseId,fg.title franchiseTitle,p.number part,ld.plan partPlan,ld.batch importBatch,ld.external external,mo.source originalPath,lf.online fileOnline,lj.state processingState,(SELECT group_concat(name, char(10)) FROM shelves WHERE work=w.id) shelves FROM works w LEFT JOIN editorial_members am ON am.work=w.id AND am.scope='adaptation' LEFT JOIN editorial_groups ag ON ag.id=am.group_id LEFT JOIN editorial_members fm ON fm.work=w.id AND fm.scope='franchise' LEFT JOIN editorial_groups fg ON fg.id=fm.group_id LEFT JOIN library_decisions ld ON ld.work=w.id LEFT JOIN media_origins mo ON mo.work=w.id LEFT JOIN files lf ON lf.work=w.id LEFT JOIN jobs lj ON lj.work=w.id LEFT JOIN (SELECT object,min(stamp) stamp FROM changes WHERE kind='work' GROUP BY object) added ON added.object=w.id LEFT JOIN parts p ON p.work=w.id LEFT JOIN editions e ON p.edition=e.id LEFT JOIN series s ON e.series=s.id LEFT JOIN chapter_sets g ON g.book=w.id OR g.listening=w.id LEFT JOIN catalog a ON a.work=w.id LEFT JOIN identifications i ON i.work=COALESCE(g.book,w.id) LEFT JOIN tracking b ON b.work=w.id WHERE w.kind<>'Estudo' AND NOT (w.path='' AND w.id IN ('demo','yuugure','ame','neko','matsuri')) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) ORDER BY changed DESC",[])
+}
+
+fn dashboard_settings(c: &Connection) -> Result<Value> {
+    rows(c,"SELECT * FROM settings WHERE key NOT LIKE 'suspended:%' AND key NOT LIKE 'trash:%' AND key <> 'exam-log' AND (key NOT LIKE 'learn:%' OR key='learn:weekly' OR key LIKE 'learn:deck:%' OR key LIKE 'learn:web:%')",[])
+}
+
+// Mirror reviewQueue.eligible without sending card text or Instant scores to Home.
+pub(super) fn home_counts(c: &Connection, instant: &Value, now: i64) -> Result<(u64, u64)> {
+    let threshold = instant["retention"].as_f64().unwrap_or(0.9);
+    let cooldown = instant["cooldown"].as_i64().unwrap_or(30) * 60_000;
+    let mut stmt = c.prepare(
+        "SELECT id, reps, due, last_review FROM cards
+         WHERE id NOT IN (SELECT card FROM card_trash)
+         AND NOT EXISTS (SELECT 1 FROM settings WHERE key='suspended:'||cards.id)"
+    )?;
+    let mut cursor = stmt.query([])?;
+    let (mut due, mut fresh) = (0, 0);
+    while let Some(row) = cursor.next()? {
+        let key = row.get_ref(0)?.as_str()?;
+        let eligible = match instant["scores"].get(key).and_then(Value::as_f64) {
+            Some(score) => score <= threshold && row.get::<_, i64>(3)? <= now - cooldown,
+            None => row.get::<_, i64>(2)? <= now,
+        };
+        if eligible {
+            if row.get::<_, i64>(1)? > 0 { due += 1 } else { fresh += 1 }
+        }
+    }
+    Ok((due, fresh))
+}
+
+pub fn home_summary(c: &Connection) -> Result<Value> {
+    let tx = c.unchecked_transaction()?;
+    let (due, fresh) = home_counts(&tx, &review::queue(&tx), stamp())?;
+    // One real timestamp per local day. JS uses the same local calendar as the
+    // desktop and keeps its interval union for overlapping immersion sessions.
+    let answers = rows(&tx,
+        "SELECT min(stamp) stamp,count(*) total FROM reviews
+         WHERE card NOT IN (SELECT card FROM card_trash)
+         GROUP BY date(stamp / 1000.0, 'unixepoch', 'localtime')", [])?;
+    let sessions = rows(&tx,
+        "SELECT id,work,stamp,seconds,manual,'' note FROM sessions ORDER BY stamp DESC", [])?;
+    let drafts: i64 = tx.query_row("SELECT count(*) FROM import_drafts", [], |r| r.get(0))?;
+    let summary = json!({
+        "works":dashboard_works(&tx)?, "settings":dashboard_settings(&tx)?,
+        "libraryRevision":editorial::revision(&tx)?,
+        "sessions":sessions, "answers":answers, "due":due, "fresh":fresh, "drafts":drafts,
+    });
+    tx.commit()?;
+    Ok(summary)
+}
+
 pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     let tx = c.unchecked_transaction()?;
     let mut cards = rows(
@@ -89,18 +153,20 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
         );
     }
     let snapshot = json!({
+    "drafts":c.query_row("SELECT count(*) FROM import_drafts", [], |r|r.get::<_,i64>(0))?,
     "instant":review::queue(c),
     "sources":rows(c,"SELECT * FROM works WHERE kind='Estudo'",[])?,
     "trash":rows(c,"SELECT id,title,kind FROM works WHERE NOT (path='' AND id IN ('demo','yuugure','ame','neko','matsuri')) AND EXISTS(SELECT 1 FROM settings WHERE key='trash:'||works.id) ORDER BY title",[])?,
-    "works":rows(c,"SELECT w.*,EXISTS(SELECT 1 FROM narration WHERE work=w.id) narrated,added.stamp added,COALESCE(a.metadata,i.result) metadata,i.local identity,i.state identification,i.suggestions,i.cover autoCover,g.book linkedBook,g.listening linkedAudio,json_array_length(g.chapters) chapterCount,g.warning chapterWarning,b.units,b.total,b.unit,b.rating,b.notes,s.name series,e.name edition,p.number part,(SELECT group_concat(name, char(10)) FROM shelves WHERE work=w.id) shelves FROM works w LEFT JOIN (SELECT object,min(stamp) stamp FROM changes WHERE kind='work' GROUP BY object) added ON added.object=w.id LEFT JOIN parts p ON p.work=w.id LEFT JOIN editions e ON p.edition=e.id LEFT JOIN series s ON e.series=s.id LEFT JOIN chapter_sets g ON g.book=w.id OR g.listening=w.id LEFT JOIN catalog a ON a.work=w.id LEFT JOIN identifications i ON i.work=COALESCE(g.book,w.id) LEFT JOIN tracking b ON b.work=w.id WHERE w.kind<>'Estudo' AND NOT (w.path='' AND w.id IN ('demo','yuugure','ame','neko','matsuri')) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) ORDER BY changed DESC",[])?,
-    "cards":cards,"examples":rows(c,"SELECT e.*,(SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY e.created,e.rowid",[])?,
+    "works":dashboard_works(c)?,
+    "libraryRevision":editorial::revision(c)?,
+    "cards":cards,"examples":rows(c,"SELECT e.*,EXISTS(SELECT 1 FROM capture_receipts WHERE example=e.id AND origin IS NOT NULL) has_clip,(SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY e.created,e.rowid",[])?,
     "captures":rows(c,"SELECT object example, json_extract(payload,'$.session') session FROM changes WHERE kind='example' AND json_extract(payload,'$.session') IS NOT NULL ORDER BY stamp DESC LIMIT 300",[])?,
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
     "reviews":rows(c,"SELECT r.*,e.example FROM reviews r LEFT JOIN review_examples e ON r.id=e.review WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
     "packages":dict::list(d)?,
     "imports":rows(d,"SELECT * FROM import_log ORDER BY stamp DESC",[])?,
     "levels":rows(d,"SELECT level,count(*) total FROM levels GROUP BY level",[])?,
-    "settings":rows(c,"SELECT * FROM settings WHERE key NOT LIKE 'suspended:%' AND key NOT LIKE 'trash:%' AND key <> 'exam-log' AND (key NOT LIKE 'learn:%' OR key='learn:weekly' OR key LIKE 'learn:deck:%' OR key LIKE 'learn:web:%')",[])?
+    "settings":dashboard_settings(c)?
     });
     tx.commit()?;
     Ok(snapshot)
@@ -146,6 +212,61 @@ pub fn work(c: &Connection, key: &str) -> Result<(String, String, String)> {
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?)
 }
+// Editing a past record must never change the work's progress, shelves or
+// last-opened timestamp. Compare all editable fields before updating.
+pub fn correct_session(conn: &mut Connection, p: &Value) -> Result<Value> {
+    let sid = required(p, "id")?;
+    let key = required(p, "work")?;
+    let when = p["stamp"].as_i64().context("Informe a data da sessão.")?;
+    ensure!((0..=253402300799999).contains(&when), "Data inválida.");
+    let seconds = |v: &Value| -> Result<Option<i64>> {
+        if v.is_null() { return Ok(None); }
+        let n = v.as_i64().context("Informe os segundos inteiros.")?;
+        ensure!((0..=86400).contains(&n), "Duração inválida.");
+        Ok(Some(n))
+    };
+    let secs = seconds(&p["seconds"])?;
+    let note = p["note"].as_str().context("Observação inválida.")?;
+    let old = &p["before"];
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE sessions SET stamp=?1,seconds=?2,note=?3
+         WHERE id=?4 AND work=?5 AND stamp=?6 AND seconds IS ?7 AND note=?8
+         AND (manual=1 OR ?2 IS NOT NULL)",
+        params![when, secs, note, sid, key,
+            old["stamp"].as_i64().context("Data original ausente.")?,
+            seconds(&old["seconds"])?, old["note"].as_str().context("Observação original ausente.")?],
+    )?;
+    ensure!(changed == 1, "O registro mudou ou não existe mais. Atualize o histórico e tente novamente.");
+    // Keep measured metrics intact. The snapshot caps displayed listening at
+    // the edited duration, even after a second correction.
+    event(&tx, "session", sid, p)?;
+    tx.commit()?;
+    Ok(json!(sid))
+}
+
+#[cfg(test)]
+#[test]
+fn correcting_history_preserves_work_and_rejects_stale_edits() -> Result<()> {
+    let mut c = Connection::open_in_memory()?;
+    c.execute_batch(include_str!("schema.sql"))?;
+    c.execute("INSERT INTO works(id,title,kind,changed,position) VALUES('w','本','Novel',42,18)", [])?;
+    c.execute("INSERT INTO sessions VALUES('s','w',100,61,'a',0)", [])?;
+    let req = json!({"work":"w","id":"s","before":{"stamp":100,"seconds":61,"note":"a"},
+        "stamp": 150, "seconds": 47, "note":"b"});
+    let mut invalid = req.clone();
+    invalid["seconds"] = json!(86401);
+    assert!(correct_session(&mut c, &invalid).is_err());
+    correct_session(&mut c, &req)?;
+    assert!(correct_session(&mut c, &req).is_err());
+    let result: i64 = c.query_row(
+        "SELECT count(*) FROM sessions s JOIN works w ON w.id=s.work
+         WHERE s.stamp=150 AND s.seconds=47 AND s.note='b' AND s.manual=0
+         AND w.changed=42 AND w.position=18 AND w.title='本'", [], |r| r.get(0))?;
+    assert_eq!(result, 1);
+    Ok(())
+}
+
 pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
     let key = required(p, "work")?;
     let secs = p["seconds"].as_i64();
@@ -160,6 +281,9 @@ pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
         .map(str::to_owned)
         .unwrap_or_else(id);
     let tx = conn.transaction()?;
+    if p.get("readerSequence").is_some() && !reader::advance(&tx, p)? {
+        return Ok(json!({"ignored":true}));
+    }
     let changed=tx.execute("UPDATE works SET changed=?,position=COALESCE(?,position),progress=COALESCE(?,progress),status=COALESCE(?,status),title=COALESCE(?,title) WHERE id=?",params![now,p["position"].as_f64(),p["progress"].as_str(),p["status"].as_str(),p["title"].as_str(),key])?;
     ensure!(changed == 1, "Obra não encontrada");
     if p["units"].is_number() {
@@ -195,6 +319,8 @@ pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
     Ok(json!(sid))
 }
 pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
+    let request = capture::Request::parse(p)?;
+    if let Some(result) = request.replay(c)? { return Ok(result); }
     let term = required(p, "term")?.trim();
     let reading = required(p, "reading")?.trim();
     let sentence = required(p, "sentence")?;
@@ -214,15 +340,20 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     let workid = required(p, "work")?;
     let kind = text(p, "kind");
     let (path, media_kind, _) = work(c, workid)?;
+    capture::check_source(c, p, &path)?;
     let deck = text(p, "deck");
     let legacy = json!([term, reading, kind, text(p, "ref"), definition]);
     let legacy_sense = format!("{:x}", Sha256::digest(legacy.to_string()));
     let identity = json!([deck, legacy]);
     let mut sense = format!("{:x}", Sha256::digest(identity.to_string()));
     let existing = text(p, "card");
+    // The original sense key is immutable. After replacing the definition it
+    // can rank equivalent matches but no longer identifies the current text.
     let old: Option<(String, String, bool)> = c
         .query_row(
-            "SELECT id,word_audio,word_synth FROM cards WHERE id NOT IN (SELECT card FROM card_trash) AND deck=?3 AND ((?1<>'' AND id=?1) OR (?1='' AND (sense IN (?2,?4) OR (term=?5 AND reading=?6 AND kind=?7 AND definition=?8 AND source=?9)))) ORDER BY sense=?2 DESC LIMIT 1",
+            "SELECT id,word_audio,word_synth FROM cards WHERE id NOT IN (SELECT card FROM card_trash)
+             AND deck=?3 AND ((?1<>'' AND id=?1) OR (?1='' AND term=?5 AND reading=?6 AND kind=?7
+             AND definition=?8 AND source=?9)) ORDER BY sense IN (?2,?4) DESC,created,id LIMIT 1",
             params![existing, sense,deck,legacy_sense,term,reading,kind,definition,source],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -252,7 +383,11 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
         );
     }
     if let Some((card, _, _)) = &old {
-        if c.prepare("SELECT 1 FROM examples WHERE card=? AND work=? AND sentence=? AND target=? AND offset16=? AND pos=?")?.exists(params![card,workid,sentence,target,offset as i64,pos])?{return Ok(json!({"card":card,"duplicate":true}))}
+        if let Some(example) = c.query_row(
+            "SELECT id FROM examples WHERE card=? AND work=? AND sentence=? AND target=? AND offset16=? AND pos=?",
+            params![card,workid,sentence,target,offset as i64,pos], |r| r.get::<_,String>(0)).optional()? {
+            return Ok(json!({"card":card,"example":example,"duplicate":true}));
+        }
     }
     let mut payload = p.clone();
     let voice = text(p, "voice");
@@ -278,11 +413,22 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     if audio_source.is_some() {
         payload["pos"] = p["audioStart"].clone();
     }
+    if p["clip"].is_object() {
+        ensure!(matches!(media_kind.as_str(), "Escuta" | "Vídeo"), "A obra não tem uma faixa de reprodução.");
+        payload["pos"] = p["clip"]["start"].clone();
+        payload["end"] = p["clip"]["end"].clone();
+        payload["exactClip"] = json!(true);
+    }
+    // Only the new reader protocol stages temporary attachments. Existing
+    // manual imports and the extension retain their original media handling.
+    let stage = if !lazy && p["captureId"].is_string() {
+        Some(capture::Stage::new(root)?)
+    } else { None };
     let (word, synthetic, mut image, voice, synth) = if lazy {
         (String::new(), false, String::new(), String::new(), false)
     } else {
         media::prepare(
-            root,
+            stage.as_ref().map_or(root, |s| s.root()),
             &payload,
             audio_source.as_deref().unwrap_or(&path),
             if audio_source.is_some() {
@@ -324,6 +470,14 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     }
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let now = stamp();
+    if let Some(result) = request.replay(&tx)? { return Ok(result); }
+    capture::check_source(&tx, p, &path)?;
+    if let Some((key, _, _)) = &old {
+        ensure!(tx.prepare("SELECT 1 FROM cards WHERE id=? AND deck=? AND term=? AND reading=? AND kind=?
+                AND (?<>'' OR (definition=? AND source=?)) AND id NOT IN (SELECT card FROM card_trash)")?
+            .exists(params![key,deck,term,reading,kind,existing,definition,source])?,
+            "O cartão de destino mudou. Confira a seleção antes de salvar.");
+    }
     let mut cid = id();
     let previous_missing = previous.is_empty() || old.as_ref().is_some_and(|x| x.2) && !synthetic;
     let created = if let Some((key, _, _)) = old {
@@ -333,8 +487,8 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
         let inserted=tx.execute("INSERT OR IGNORE INTO cards(id,sense,term,reading,definition,source,created,word_audio,word_synth,deck,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)",params![cid,sense,term,reading,definition,source,now,word,synthetic,text(p,"deck"),kind])?;
         if inserted == 0 {
             cid = tx.query_row(
-                "SELECT id FROM cards WHERE sense=? AND deck=?",
-                params![sense, deck],
+                "SELECT id FROM cards WHERE sense=? AND deck=? AND term=? AND reading=? AND kind=? AND definition=? AND source=? AND id NOT IN (SELECT card FROM card_trash)",
+                params![sense, deck,term,reading,kind,definition,source],
                 |r| r.get(0),
             )?
         }
@@ -377,7 +531,13 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
             now
         ],
     )?;
-    if inserted > 0 {
+    if inserted == 0 {
+        let example: String = tx.query_row(
+            "SELECT id FROM examples WHERE card=? AND work=? AND sentence=? AND target=? AND offset16=? AND pos=?",
+            params![cid,workid,sentence,target,offset as i64,pos], |r| r.get(0))?;
+        return Ok(json!({"card":cid,"example":example,"duplicate":true}));
+    }
+    {
         if workid.starts_with("edge:") {
             tx.execute(
                 "INSERT OR REPLACE INTO settings VALUES('edge-change',?)",
@@ -394,15 +554,20 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
             &json!({"card":cid,"work":workid,"target":target,"sense":sense,"session":p["session"]}),
         )?;
     }
+    let result = json!({"card":cid,"example":eid,"created":created,"duplicate":false,"missing":word.is_empty()||voice.is_empty()});
+    request.save(&tx,p,&result)?;
     card_media::finish(tx,Some(std::slice::from_ref(&cid)))?;
-    Ok(
-        json!({"card":cid,"example":eid,"created":created,"duplicate":inserted==0,"missing":word.is_empty()||voice.is_empty()}),
-    )
+    Ok(result)
 }
 pub fn trash(c: &mut Connection, p: &Value) -> Result<Value> {
-    let tx = c.transaction()?;
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let ids = p["ids"].as_array().context("Informe as obras")?;
     let restore = p["restore"].as_bool().context("Operação ausente")?;
+    change_trash(&tx, ids, restore)?;
+    tx.commit()?;
+    Ok(json!(true))
+}
+pub(crate) fn change_trash(tx: &Connection, ids: &[Value], restore: bool) -> Result<()> {
     for id in ids {
         let id = id.as_str().context("Obra inválida")?;
         ensure!(
@@ -421,8 +586,7 @@ pub fn trash(c: &mut Connection, p: &Value) -> Result<Value> {
             tx.execute("UPDATE jobs SET state='queued', revision=revision+1 WHERE work=? AND state='running'", [id])?;
         }
     }
-    tx.commit()?;
-    Ok(json!(true))
+    Ok(())
 }
 pub fn batch(c: &mut Connection, p: &Value) -> Result<Value> {
     let tx = c.transaction()?;
@@ -554,10 +718,14 @@ pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
                     params![sentence,word,start,id])?;
                 tx.execute("UPDATE example_source SET lock_text=1 WHERE example=?", [id])?;
             }
-            tx.execute("INSERT INTO anki_context(example,translation,prompt,focus) VALUES(?,?,?,?)
-                ON CONFLICT(example) DO UPDATE SET translation=excluded.translation,
-                prompt=excluded.prompt,focus=excluded.focus",
-                params![id,text(e,"translation"),text(e,"prompt"),text(e,"focus")])?;
+            // Omitted Anki fields belong to the imported note, not the sentence editor.
+            if ["translation","prompt","focus"].iter().any(|&k| e[k].is_string()) {
+                tx.execute("INSERT INTO anki_context(example,translation,prompt,focus)
+                    VALUES(?1,coalesce(?2,''),coalesce(?3,''),coalesce(?4,''))
+                    ON CONFLICT(example) DO UPDATE SET translation=coalesce(?2,translation),
+                    prompt=coalesce(?3,prompt),focus=coalesce(?4,focus)",
+                    params![id,e["translation"].as_str(),e["prompt"].as_str(),e["focus"].as_str()])?;
+            }
         }
     }
     event(&tx, "card", key, p)?;

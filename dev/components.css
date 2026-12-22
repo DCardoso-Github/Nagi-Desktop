@@ -1,0 +1,62 @@
+.demo-controls {
+  margin: auto;
+  max-width: 1060px;
+  padding: 42px 32px;
+}
+.demo-controls header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+.demo-controls h1,
+.demo-controls h2,
+.demo-controls p {
+  margin: 0;
+}
+.demo-controls h2 {
+  font-size: 18px;
+}
+.demo-controls small {
+  color: var(--accent);
+  font-weight: 600;
+}
+.demo-controls p {
+  color: var(--dim);
+}
+.demo-examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 20px;
+}
+.demo-examples section {
+  display: flex;
+  flex-direction: column;
+  padding: 25px;
+  gap: 16px;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--n-border);
+  border-radius: var(--n-radius);
+}
+.demo-jp {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 90px;
+  background: var(--n-mark);
+  border-radius: 14px;
+  font-family: var(--jp);
+}
+.demo-controls :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.demo-controls svg {
+  width: 16px;
+  height: 16px;
+}
+.demo-controls a {
+  color: var(--accent);
+}

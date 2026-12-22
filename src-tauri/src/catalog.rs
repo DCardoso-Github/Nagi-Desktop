@@ -168,6 +168,16 @@ pub fn identify(
                 .and_then(|item| cache_cover(root, text(item, "cover")).ok())
                 .unwrap_or_default();
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if let Some(expected) = p.get("expectedState") {
+                let current = rows(&tx, "SELECT state,result FROM identifications WHERE work=?",[work])?;
+                let prior = &current[0];
+                let old_key = prior["result"].as_str().and_then(|s|serde_json::from_str::<Value>(s).ok());
+                if prior.get("state").and_then(Value::as_str) != expected.as_str() ||
+                    old_key.as_ref().map(|v|text(v,"key")).unwrap_or("") != text(p,"expectedKey") {
+                    if matches!(state,"manual"|"ignored") {bail!("A identificação mudou. Reabra a ficha.")}
+                    return Ok(json!(false));
+                }
+            }
             if state == "local"
                 && tx
                     .prepare("SELECT 1 FROM identifications WHERE work=? AND state<>'local'")?
@@ -188,8 +198,34 @@ pub fn identify(
                 }
             }
             ensure!(data::work(&tx, work)?.0 == file, "A obra foi movida.");
+            if let Some(others)=p["apply"].as_array().filter(|v|!v.is_empty()) {
+                ensure!(state=="manual" && chosen.is_some(),"Confirme a ficha escolhida.");
+                for target in others {
+                    let key=required(target,"work")?;
+                    let compatible=tx.prepare("SELECT 1 FROM library_decisions src
+                      JOIN library_decisions dst ON src.batch=dst.batch
+                      JOIN works w ON w.id=dst.work
+                      LEFT JOIN identifications i ON i.work=w.id
+                      WHERE src.work=? AND dst.work=? AND dst.plan=? AND w.kind=?
+                        AND json_extract(src.plan,'$.title')=json_extract(dst.plan,'$.title')
+                        AND coalesce(json_extract(src.plan,'$.edition'),'')=coalesce(json_extract(dst.plan,'$.edition'),'')
+                        AND json_extract(src.plan,'$.axis')=json_extract(dst.plan,'$.axis')
+                        AND coalesce(json_extract(src.plan,'$.season'),1)=coalesce(json_extract(dst.plan,'$.season'),1)
+                        AND coalesce(i.state,'') NOT IN ('manual','ignored') AND i.result IS NULL
+                        AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)")?
+                        .exists(params![work,key,required(target,"previous")?,k])?;
+                    ensure!(compatible && key!=work && text(&target["local"],"kind")==k,
+                      "Uma parte mudou de edição ou já possui uma escolha. Confira a seleção.");
+                    tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover)
+                      VALUES(?,?,?,'manual',?,?)",params![key,target["local"].to_string(),
+                        p["result"].to_string(),p["suggestions"].to_string(),cover])?;
+                }
+            }
             tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover) VALUES(?,?,?,?,?,?)",params![work,p["local"].to_string(),chosen.map(Value::to_string),state,p["suggestions"].to_string(),cover])?;
-            library::managed::finish_title(tx, work, text(p, "copyTitle"))?;
+            // A delayed catalog lookup must not rename a reviewed copy. Explicit
+            // rename requests use their own command above.
+            let reviewed = tx.prepare("SELECT 1 FROM library_decisions WHERE work=?")?.exists([work])?;
+            library::managed::finish_title(tx, work, if reviewed { "" } else { text(p, "copyTitle") })?;
         }
         _ => bail!("Comando de identificação desconhecido"),
     }
@@ -260,7 +296,7 @@ pub fn search(p: &Value) -> Result<Value> {
                 let title = item["title_japanese"]
                     .as_str()
                     .unwrap_or(text(item, "title"));
-                results.push(json!({"provider":"MyAnimeList","key":format!("mal:{collection}:{id}"),"mal":id,"kind":kind,"year":year,"title":title,"alt":item["title"],"english":item["title_english"],"synonyms":item["title_synonyms"],"format":item["type"],"score":item["score"],"genres":genres,"synopsis":item["synopsis"],"cover":item["images"]["jpg"]["large_image_url"],"total":item[if anime{"episodes"}else{"volumes"}],"chapters":item["chapters"]}));
+                results.push(json!({"provider":"MyAnimeList","author":item["authors"][0]["name"],"studios":item["studios"],"key":format!("mal:{collection}:{id}"),"mal":id,"kind":kind,"year":year,"title":title,"alt":item["title"],"english":item["title_english"],"synonyms":item["title_synonyms"],"format":item["type"],"score":item["score"],"genres":genres,"synopsis":item["synopsis"],"cover":item["images"]["jpg"]["large_image_url"],"total":item[if anime{"episodes"}else{"volumes"}],"chapters":item["chapters"]}));
             }
         }
         "TMDB" => {

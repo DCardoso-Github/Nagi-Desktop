@@ -1,0 +1,31 @@
+.clip-player {display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(100deg,color-mix(in srgb,var(--active) 65%,var(--panel)),var(--soft));font:13px/1.4 'Inter Variable',sans-serif;color:var(--ink);min-width:0}
+.clip-player audio[hidden] {display:none}
+.clip-player .clip-play {color:white;background:linear-gradient(145deg,#8763f7,#603bd0);border-radius:50%;width:37px;height:37px;flex:none;box-shadow:0 3px 8px #5a37e525}
+.clip-player .clip-play:hover {filter:brightness(1.1)}
+.clip-play svg:not(.lucide-rotate-ccw) {fill:currentColor;width:15px;height:15px}
+.clip-play .lucide-play {margin-left:2px}
+.clip-track {min-width:0;flex:1}
+.clip-track>div:first-child {display:flex;align-items:center;gap:3px 7px;justify-content:space-between;flex-wrap:wrap}
+.clip-track strong {font-size:12px;font-weight:620;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clip-track span {font-size:10.5px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--dim)}
+.clip-seek,.clip-wave {height:24px;display:flex;align-items:center;position:relative}
+.clip-wave,.clip-line {width:100%;background:linear-gradient(to right,var(--accent) var(--played),color-mix(in srgb,var(--accent) 33%,var(--line)) var(--played))}
+.clip-line {height:4px;border-radius:4px}
+.clip-wave {justify-content:space-between;background:none}
+.clip-wave i {width:1%;min-height:2px;border-radius:4px;background:color-mix(in srgb,var(--accent) 38%,transparent)}
+.clip-seek::after {content:'';background:var(--accent);width:2px;height:72%;border-radius:3px;position:absolute;left:var(--played);pointer-events:none}
+.clip-seek input[type=range] {width:100%;height:100%;position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;padding:0}
+.clip-seek:focus-within {outline:2px solid var(--accent);border-radius:4px}
+.clip-controls {display:flex;align-items:center;gap:3px}
+.clip-controls button {height:28px;min-width:27px;border-radius:8px;color:var(--dim)}
+.clip-controls .clip-rate {font-size:11px;font-weight:660;color:var(--accent);background:var(--active);min-width:34px;padding:0 5px}
+.clip-controls button:hover {background:var(--hover);color:var(--accent)}
+.clip-volume {position:relative}
+.clip-volume>div {position:absolute;right:0;bottom:100%;display:none;padding:9px 12px;background:var(--float);border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 10px var(--shadow)}
+.clip-volume:is(:hover,:focus-within)>div {display:flex;z-index:2}
+.clip-volume input[type=range] {width:96px;accent-color:var(--brand);padding:0;background:none;height:16px;cursor:pointer;margin:0}
+@container (width < 410px) {
+  .clip-player {gap:8px;padding:9px}
+  .clip-player .clip-play {width:32px;height:32px}
+  .clip-track span {font-size:10px}
+}

@@ -1,7 +1,7 @@
 import { deckGroups } from './deckGroups'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, Layers3, BookOpen } from 'lucide-react'
-import { type Data, type Card, type Entry, type Work, mastery, call, notifyError } from './core'
+import { type Data, type Card, type Entry, mastery, call, notifyError } from './core'
 import { Flash, Modal, High, type Services } from './ui'
 import { GlossText, glossPreview } from './CardAppearance'
 import { type Browse } from './CardLinks'
@@ -266,7 +266,7 @@ function WebPane({
                 {query
                   ? 'Nenhuma correspondência.'
                   : tab === 'links'
-                    ? 'Você pode vincular expressões no editor do cartão.'
+                    ? 'Nenhuma expressão vinculada a este cartão.'
                     : tab === 'uses'
                       ? 'Ainda não há outros exemplos com este termo.'
                       : 'Nenhum outro cartão encontrado.'}
@@ -288,15 +288,13 @@ const original = (card: Card) => ({
   definition: card.definition,
   deck: card.deck,
   labels: card.labels || '',
-  related: card.related || '',
-  memo: card.memo || '',
+  definitionRich: card.definitionRich || '',
 })
 
 export function CardExplorer({
   api,
   entry,
   close,
-  source,
   grouped,
   selection,
   deck = '',
@@ -305,7 +303,6 @@ export function CardExplorer({
   api: Services
   entry: Location
   close: () => void
-  source?: (w: Work) => void
   grouped: boolean
   selection?: Card[]
   deck?: string
@@ -319,7 +316,7 @@ export function CardExplorer({
   const { card, tab } = here
   const form = drafts[card.id] || original(card)
   const field = (k: keyof typeof form, value: string) =>
-    update({ ...drafts, [card.id]: { ...form, [k]: value } })
+    update({ ...drafts, [card.id]: { ...form, [k]: value, ...(k==='definition'?{definitionRich:''}:{}) } })
   const top = useRef<HTMLDivElement>(null)
   const change = (path: Location[]) => {
     route(path)
@@ -410,30 +407,11 @@ export function CardExplorer({
             subset={contexts(scope).get(card.id)}
             msg={msg}
             browse={go}
-            openSource={
-              source &&
-              ((w) => {
-                close()
-                source(w)
-              })
-            }
             sequence={{ index, total: seq.length, pick: step }}
           />
           <details className="card-edit" key={card.id}>
-            <summary>Editar cartão e expressões relacionadas</summary>
+            <summary>Editar cartão</summary>
             <div className="stack">
-              <label>
-                Expressões relacionadas
-                <input
-                  placeholder="欠点、短所、弱み"
-                  value={form.related}
-                  onChange={(e) => field('related', e.target.value)}
-                />
-              </label>
-              <label>
-                Nota pessoal
-                <textarea rows={2} value={form.memo} onChange={(e) => field('memo', e.target.value)} />
-              </label>
               <label>
                 Definição
                 <textarea

@@ -5,8 +5,8 @@ export const areas = ['Vocabulário', 'Gramática', 'Kanji'] as const
 export type Area = (typeof areas)[number]
 export const states = ['Novo', 'Aprendendo', 'Dominado'] as const
 type Base = { term: string; reading: string; level: string }
-type Material = Base & { meaning?: string; example?: string; source?: string }
-export type Syllabus = { words: Base[]; grammar: { term: string; definition: string; dict: string }[] }
+type Material = Base & { more?: string | null; meaning?: string; example?: string; source?: string }
+export type Syllabus = { words: Base[]; grammar: { term: string; definition: string; dict: string; more?: string | null }[] }
 export type Topic = Material & {
   key: string
   lesson?: string
@@ -117,6 +117,7 @@ export function course(db: Data, index: Syllabus) {
         reading: row.term,
         level: 'N' + n,
         meaning: row.definition,
+        more: row.more,
         source: row.dict,
         example: grammarExamples.get(key),
       },
@@ -162,6 +163,7 @@ export function activity(db: Data, date = new Date()) {
     until = Math.max(until, end)
   }
   for (const r of db.reviews) get(new Date(r.stamp).toDateString()).answers++
+  for (const r of db.homeTotals?.answers ?? []) get(new Date(r.stamp).toDateString()).answers += r.total
   const at = (offset: number) => {
     const d = new Date(date)
     d.setDate(d.getDate() - offset)

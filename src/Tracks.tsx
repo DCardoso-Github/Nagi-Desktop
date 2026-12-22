@@ -145,9 +145,9 @@ export function TrackMenu({
     </button>
   )
   return (
-    <section className="tracks-pop" aria-label="Faixas do arquivo">
+    <section className="tracks-pop reader-sheet" aria-label="Faixas do arquivo">
       <div className="look-title">
-        <b>Áudio e legendas</b>
+        <span className="sheet-symbol"><AudioLines/></span><b>Áudio e legendas</b>
         <button className="icon" aria-label="Fechar faixas" onClick={close}>
           <X />
         </button>

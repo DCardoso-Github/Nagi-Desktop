@@ -1,0 +1,206 @@
+use super::*;
+static GROUP: Mutex<()> = Mutex::new(());
+fn setup() -> Result<(PathBuf, PathBuf, PathBuf)> {
+    let base = std::env::temp_dir()
+        .join("nagi-cloud-test")
+        .join(Uuid::new_v4().to_string());
+    let a = base.join("a");
+    let b = base.join("b");
+    let drive = base.join("drive");
+    fs::create_dir_all(&drive)?;
+    for path in [&a, &b] {
+        data::open(path)?;
+        run(
+            path,
+            &json!({"op":"save","folder":drive,"provider":"onedrive"}),
+        )?;
+    }
+    let db = data::open(&a)?;
+    db.execute_batch("INSERT INTO works(id,title,kind,path,changed) VALUES('w','海','Novel','D:/PRIVATE.epub',0);
+    INSERT INTO cards(id,sense,term,reading,definition,source,created,word_audio,word_synth,deck,kind)
+    VALUES('c','sense','海','うみ','mar','dic',0,'',0,'Nagi','term');
+    INSERT INTO examples(id,card,work,sentence,target,offset16,pos,image,voice,synth,created) VALUES('e','c','w','海です','海',0,1,'','',0,0);
+    INSERT INTO reviews VALUES('r','c',1000,3,1500,0,0,0,0,0);
+    INSERT INTO review_examples VALUES('r','e');
+    INSERT INTO card_format VALUES('c','<b>mar</b>','');")?;
+    Ok((a, b, drive))
+}
+fn go(root: &Path) -> Result<Value> {
+    Ok(run(root, &json!({"op":"sync"}))?["report"].take())
+}
+fn read(db: &Connection, sql: &str) -> Result<String> {
+    Ok(db.query_row(sql, [], |r| r.get(0))?)
+}
+#[test]
+fn cloud_merge_review_and_conflict() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, b, drive) = setup()?;
+    let left = data::open(&a)?;
+    let right = data::open(&b)?;
+    assert_eq!(go(&a)?["published"], 1);
+    let dest = drive
+        .join("Nagi-Sync/devices")
+        .join(format!("{}.json", config(&a)?.device));
+    assert!(!fs::read_to_string(&dest)?.contains("PRIVATE"));
+    assert_eq!(go(&b)?["reviews"], 1);
+    assert_eq!(
+        read(&right, "SELECT definition FROM card_format")?,
+        "<b>mar</b>"
+    );
+    assert_eq!(read(&right, "SELECT path FROM works")?, "");
+    assert_eq!(go(&b)?["reviews"], 0);
+    right.execute("UPDATE cards SET definition='oceano'", [])?;
+    go(&b)?;
+    assert_eq!(go(&a)?["updated"], 1);
+    assert_eq!(read(&left, "SELECT definition FROM cards")?, "oceano");
+    left.execute("UPDATE cards SET definition='esquerda'", [])?;
+    right.execute("UPDATE cards SET definition='direita'", [])?;
+    go(&a)?;
+    let result = go(&b)?;
+    assert!(text(&result["conflicts"][0], "local").contains("direita"));
+    assert!(text(&result["conflicts"][0], "remote").contains("esquerda"));
+    let key = required(&result["conflicts"][0], "key")?;
+    assert_eq!(read(&right, "SELECT definition FROM cards")?, "direita");
+    run(&b, &json!({"op":"sync","choice":{"key":key,"use":"local"}}))?;
+    go(&a)?;
+    assert_eq!(read(&left, "SELECT definition FROM cards")?, "direita");
+    assert_eq!(
+        read(&left, "SELECT CAST(count(*) AS TEXT) FROM reviews")?,
+        "1"
+    );
+    assert_eq!(go(&b)?["conflicts"], json!([]));
+    assert_eq!(read(&left, "SELECT path FROM works")?, "D:/PRIVATE.epub");
+    fs::write(&dest, b"{bad")?;
+    assert!(go(&b).is_err());
+    assert_eq!(read(&right, "SELECT definition FROM cards")?, "direita");
+    Ok(())
+}
+#[test]
+fn cloud_has_independent_content_choices() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, b, drive) = setup()?;
+    let left = data::open(&a)?;
+    let right = data::open(&b)?;
+    let image = a.join("media/art.jpg");
+    let word = a.join("media/word.wav");
+    fs::write(&word, b"sample voice")?;
+    fs::write(&image, b"sample picture")?;
+    left.execute("UPDATE cards SET word_audio=?", [word.to_string_lossy()])?;
+    left.execute("UPDATE examples SET image=?", [image.to_string_lossy()])?;
+    dict::db(&a)?.execute_batch("INSERT INTO packages VALUES('Teste','1',1,1);INSERT INTO terms VALUES('海','うみ','mar','Teste','t1',1,'term');")?;
+    go(&a)?;
+    go(&b)?;
+    assert!(!drive.join("Nagi-Sync/assets").exists());
+    assert!(!drive.join("Nagi-Sync/dictionaries").exists());
+    let opts = json!({"op":"save","folder":drive,"provider":"google","pronunciation":true,"media":true,"dictionaries":true});
+    run(&a, &opts)?;
+    assert_eq!(go(&a)?["uploaded"], 2);
+    assert_eq!(go(&a)?["uploaded"], 0);
+    assert_eq!(go(&b)?["downloaded"], 0);
+    run(
+        &b,
+        &json!({"op":"save","folder":drive,"provider":"google","pronunciation":true}),
+    )?;
+    assert_eq!(go(&b)?["downloaded"], 1);
+    assert_eq!(read(&right, "SELECT image FROM examples")?, "");
+    assert_eq!(
+        fs::read(read(&right, "SELECT word_audio FROM cards")?)?,
+        b"sample voice"
+    );
+    run(&b, &opts)?;
+    let result = go(&b)?;
+    assert_eq!(result["dictionaries"], 1);
+    assert_eq!(result["downloaded"], 1);
+    assert_eq!(
+        fs::read(read(&right, "SELECT image FROM examples")?)?,
+        b"sample picture"
+    );
+    assert_eq!(read(&dict::db(&b)?, "SELECT definition FROM terms")?, "mar");
+    assert_eq!(go(&b)?["dictionaries"], 0);
+    run(&b, &json!({"op":"disconnect"}))?;
+    assert!(go(&b).is_err());
+    assert!(drive.join("Nagi-Sync/vault.id").exists());
+    Ok(())
+}
+
+#[test]
+fn partial_media_does_not_block_cards_or_reviews() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, b, drive) = setup()?;
+    let word = a.join("media/word.wav");
+    fs::write(&word, b"recording")?;
+    data::open(&a)?.execute("UPDATE cards SET word_audio=?", [word.to_string_lossy()])?;
+    let opts = json!({"op":"save","folder":drive,"provider":"google","pronunciation":true});
+    run(&a, &opts)?;
+    run(&b, &opts)?;
+    go(&a)?;
+    let file = drive
+        .join("Nagi-Sync/assets")
+        .join(format!("{}.wav", hash(b"recording")));
+    fs::write(&file, b"incomplete")?;
+    let result = go(&b)?;
+    assert_eq!(result["reviews"], 1);
+    assert_eq!(result["published"], 1);
+    assert_eq!(result["warnings"].as_array().unwrap().len(), 1);
+    assert_eq!(read(&data::open(&b)?, "SELECT word_audio FROM cards")?, "");
+    fs::write(&file, b"recording")?;
+    assert_eq!(go(&b)?["downloaded"], 1);
+    run(&b, &json!({"op":"disconnect"}))?;
+    assert!(!config(&b)?.pronunciation);
+    Ok(())
+}
+
+#[test]
+fn concurrent_reviews_converge_without_losing_history() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, b, drive) = setup()?;
+    go(&a)?;
+    go(&b)?;
+    let left = data::open(&a)?;
+    let right = data::open(&b)?;
+    for (db, id, t, grade) in [(&left, "desktop", 120000, 2), (&right, "laptop", 100000, 4)] {
+        db.execute(
+            "INSERT INTO reviews VALUES(?,'c',?,?,500,0,0,0,0,0)",
+            params![id, t, grade],
+        )?;
+        review::replay(db, "c")?;
+    }
+    go(&a)?;
+    assert_eq!(go(&b)?["reviews"], 1);
+    assert_eq!(go(&a)?["reviews"], 1);
+    assert_eq!(go(&b)?["reviews"], 0);
+    let state =
+        "SELECT json_array(reps,due,last_review,stability,difficulty) FROM cards WHERE id='c'";
+    assert_eq!(read(&left, state)?, read(&right, state)?);
+    assert_eq!(
+        read(&left, "SELECT cast(count(*) as text) FROM reviews")?,
+        "3"
+    );
+    left.execute("INSERT INTO card_trash VALUES('c',?, '')", [stamp()])?;
+    assert_eq!(go(&a)?["published"], 0);
+    assert_eq!(go(&b)?["published"], 1);
+    fs::write(drive.join("Nagi-Sync/vault.id"), Uuid::new_v4().to_string())?;
+    assert!(go(&a).is_err());
+    Ok(())
+}
+
+#[test]
+fn bank_needs_opt_in_and_is_verified() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, b, drive) = setup()?;
+    let bank = a.join("android.db");
+    Connection::open(&bank)?.execute_batch("CREATE TABLE entries(expression,reading,source,file);CREATE TABLE android(source,file,data);")?;
+    pronunciation::setup(&data::open(&a)?, &bank.to_string_lossy())?;
+    let options = json!({"op":"save","folder":drive,"provider":"google","voiceBank":true});
+    run(&a, &options)?;
+    assert_eq!(go(&a)?["warnings"], json!([]));
+    go(&b)?;
+    assert!(pronunciation::mobile_bank(&data::open(&b)?)?.is_none());
+    run(&b, &options)?;
+    assert_eq!(go(&b)?["warnings"], json!([]));
+    assert_eq!(
+        fs::read(bank)?,
+        fs::read(pronunciation::mobile_bank(&data::open(&b)?)?.unwrap())?
+    );
+    Ok(())
+}

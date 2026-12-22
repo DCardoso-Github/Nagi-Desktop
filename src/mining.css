@@ -1085,3 +1085,33 @@
 .dictflow .phrasepair .translation {
   display: block;
 }
+
+/* A badge must never inherit the same dictionary tint for ink and paper. */
+.dictflow .lexsource .poprow .sensecontent .ordinal {
+  display:grid;place-items:center;min-width:23px;width:auto;height:23px;line-height:1;
+  color:var(--entry-ink,var(--ink));background:color-mix(in srgb,var(--tint,var(--accent)) 17%,transparent);
+  font:670 12px/1 'Inter Variable',sans-serif;font-variant-numeric:tabular-nums;
+}
+.dictflow .lexsource .poprow.picked .sensecontent .ordinal {color:#fff;background:#6948c8}
+.dictflow .lexsource .poprow .popdef {grid-template-columns:max-content minmax(0,1fr);gap:10px;padding-block:8px}
+.dictflow .lexsource .poprow+.poprow {border-top:1px solid color-mix(in srgb,currentColor 9%,transparent)}
+.dictflow .lexsource .sourcetitle {position:static}
+.dictflow .sense-sections,.dictflow .grammar-lines,.dictflow .sense-sections>span{display:grid;gap:6px}
+.dictflow .sense-sections {gap:14px}
+.dictflow .sense-sections strong {
+  color:var(--tint,var(--accent));font:650 13px/1.45 'Inter Variable',sans-serif;
+  display:flex;align-items:center;gap:10px;overflow-wrap:anywhere
+}
+.dictflow .sense-sections strong:after {content:'';height:1px;flex:1;background:currentColor;opacity:.16}
+.dictflow .sense-sections>span>span,.dictflow .grammar-lines>span {line-height:1.65}
+.dictflow .grammar-lines>span:first-child{font-weight:650}
+.dictflow .grammar-lines .grammar-example {border-inline-start:2px solid var(--tint);padding-inline-start:10px;font-size:.92em}
+.dictflow ruby {ruby-align:center}
+.dictflow ruby rt{font-size:.58em}
+
+.dictflow .sense-sections .example-translation {
+  font-size:.88em;
+  color:var(--dim);
+  margin-top:-4px;
+  margin-bottom:6px;
+}

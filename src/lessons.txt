@@ -99,3 +99,4 @@ N1|を余儀なくされた|*|ser obrigado pelas circunstâncias|計画の変更
 N1|に至るまで|*|até mesmo|細部に至るまで丁寧だ。|g.に至るまで
 N1|ならでは|*|característico ou exclusivo de|京都ならではの風景だ。|g.ならでは
 N1|をよそに|*|alheio a|周囲の心配をよそに、彼は旅に出た。|g.をよそに
+N1|かたわら|*|em paralelo a uma atividade principal|彼女は学校で教えるかたわら、小説を書いている。|g.かたわら

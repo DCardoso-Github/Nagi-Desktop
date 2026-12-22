@@ -1,3 +1,4 @@
+import './design/workshop.css'
 import { Online } from './Online'
 import { useEffect, useState, useRef } from 'react'
 import { open, save } from '@tauri-apps/plugin-dialog'
@@ -43,25 +44,19 @@ import {
 } from './core'
 import { ChapterOrder, type AudioChapter } from './Sessions'
 import { Modal, type Services } from './ui'
-import { LibraryQueue } from './LibraryQueue'
+import { LibraryQueue, type QueueStatus } from './LibraryQueue'
+import { jobLabels as labels } from './queueModel'
 import { IdentitySettings } from './Identification'
 import { Artwork } from './Artwork'
 import { type Volume, groupInputs, range, exportVolumes, natural, vtt, timestamp } from './studioFiles'
 
 const panels = [
-  ['mangas', 'Mangás', ScanText],
+  ['mangas', 'Volumes e OCR', ScanText],
   ['audio', 'Livros e áudio', AudioLines],
-  ['fila', 'Fila e pastas', ListChecks],
-  ['online', 'Fontes externas', Subtitles],
+  ['legendas', 'Legendas', Subtitles],
+  ['fila', 'Fila', ListChecks],
+  ['online', 'Fontes externas', FolderInput],
 ] as const
-const labels: Record<string, string> = {
-  running: 'Processando',
-  queued: 'Na fila',
-  waiting: 'Pendente',
-  cancelled: 'Interrompido',
-  done: 'Pronto',
-  error: 'Falha',
-}
 const names: Record<string, string> = {
   book: 'Sincronizar com o livro',
   gen: 'Gerar legenda',
@@ -98,10 +93,9 @@ type Props = {
   detail: (w: Work) => void
   openWork: (w: Work) => void
 }
-type Status = { jobs: Job[]; folders: { path: string }[]; paused: boolean }
 
 export function Studio({ api, section, go, detail, openWork, initialWork }: Props) {
-  const [status, setStatus] = useState<Status>(),
+  const [status, setStatus] = useState<QueueStatus>(),
     [engine, setEngine] = useState<boolean>()
   const [machine, machineInfo] = useState<Machine>()
   const [device, chooseDevice] = useState('auto')
@@ -125,16 +119,18 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
   const [output, preview] = useState<Output>(),
     [drag, hover] = useState(false)
   const manga = section === 'mangas'
+  const subtitles = section === 'legendas'
   const acceleration =
     machine?.device === 'auto' && (manga ? machine.manga : machine.kitsune || machine.kanaria)
   const all = status?.jobs || []
   const works = new Map(api.db.works.map((w) => [w.id, w]))
   const jobs = all
-    .filter((j) => (manga ? j.kind === 'Mangá' : ['Novel', 'Escuta', 'Vídeo'].includes(j.kind)))
+    .filter((j) => (manga ? j.kind === 'Mangá' : subtitles
+      ? ['Escuta','Vídeo'].includes(j.kind) : ['Novel', 'Escuta'].includes(j.kind)))
     .sort((a, b) => natural(a.title, b.title))
   const list = jobs.filter(
     (j) =>
-      (!filter || filter === j.state) &&
+      (!filter || (filter==='active'? !!j.online&&['queued','running'].includes(j.state) : filter==='attention' ? !j.online||!['running','queued','done'].includes(j.state) : filter === j.state && (filter!=='done'||!!j.online))) &&
       [j.title, works.get(j.work)?.series, works.get(j.work)?.shelves]
         .join(' ')
         .toLowerCase()
@@ -145,12 +141,37 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
   const picked = selected.map((j) => j.work)
   const item = selected.length === 1 ? works.get(picked[0]) : undefined
   const available = selected.filter((j) => j.online)
+  const actionable = available.filter(j=>!['queued','running'].includes(j.state))
+  const inProgress = available.length - actionable.length
+  const disconnected = selected.length - available.length
   const active = jobs.filter((j) => ['running', 'queued'].includes(j.state))
-  const done = jobs.filter((j) => j.state === 'done').length
-  const reload = () =>
-    library<Status>('status')
-      .then(setStatus)
-      .catch((e) => fail(notifyError(e)))
+  const done = jobs.filter((j) => j.online && j.state === 'done').length
+  // A single reader serves all tabs. Coalesce notifications during an IPC call
+  // and read the latest snapshot once more if a change arrived meanwhile.
+  const pendingStatus=useRef<Promise<void>|null>(null)
+  const dirty=useRef(false)
+  function reload():Promise<void>{
+    dirty.current=true
+    if(!pendingStatus.current){
+      pendingStatus.current=(async()=>{
+        while(dirty.current){
+          dirty.current=false
+          try{setStatus(await library<QueueStatus>('status'))}
+          catch(e){fail(notifyError(e))}
+        }
+      })().finally(()=>{pendingStatus.current=null})
+    }
+    return pendingStatus.current
+  }
+  function configure(){
+    return run('Consultando o dispositivo',async()=>{
+      const info=await call<Machine>('accelerator')
+      machineInfo(info)
+      chooseDevice(info.device)
+      chooseModel(info.model)
+      show('hardware')
+    },false)
+  }
   useEffect(() => {
     void reload()
     call<Machine>('accelerator')
@@ -222,6 +243,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
       return
     }
     const books = paths.filter((x) => /\.(txt|epub)$/i.test(x))
+    if (subtitles && books.length) throw Error('Para sincronizar um livro, abra Livros e áudio.')
     for (const path of books)
       if (ext(path) === 'epub' && (await library('epubKind', { path })) === 'Mangá')
         throw Error('Este EPUB tem páginas de mangá. Abra Mangás para processá-lo.')
@@ -271,8 +293,8 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
               multiple: true,
               filters: [
                 {
-                  name: manga ? 'Mangás' : 'Livros, áudio e vídeo',
-                  extensions: manga ? mangaExt : ['epub', 'txt', ...audioExt],
+                  name: manga ? 'Mangás' : subtitles ? 'Áudio e vídeo' : 'Livros e áudio',
+                  extensions: manga ? mangaExt : subtitles ? audioExt : ['epub', 'txt', ...voices],
                 },
               ],
             })
@@ -394,6 +416,8 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
   )
   const booksOnly = selected.every((j) => j.kind === 'Novel')
   const recordingsOnly = selected.every((j) => j.kind !== 'Novel')
+  const blocked=jobs.filter(j=>!j.online||!['running','queued','done'].includes(j.state))
+  const Icon=manga?ScanText:subtitles?Subtitles:AudioLines
   const canRun = available.length === selected.length && !selected.some((j) => j.state === 'running')
   const canExport =
     canRun &&
@@ -427,10 +451,12 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
     rename: 'Renomear obra',
   }
   return (
-    <div className="studio">
+    <div className="studio workshop" data-tool={section}>
       <div className="subtabs">
         {panels.map(([id, label, Icon]) => (
-          <button key={id} aria-pressed={section === id} onClick={() => go(id)}>
+          <button key={id} aria-pressed={section === id} onClick={() => {
+            if(id!==section){ select([]);search('');narrow('');anchor.current='';go(id) }
+          }}>
             <Icon />
             {label}
           </button>
@@ -440,65 +466,33 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
         <Online api={api} go={go} />
       ) : section === 'fila' ? (
         <>
-          <LibraryQueue api={api} />
+          {!modal&&problem}
+          <LibraryQueue api={api} state={status} reload={reload} hardware={configure} busy={!!busy}
+            open={id=>{const item=works.get(id);if(item)detail(item);else api.msg('A obra não está mais na biblioteca.')}}
+            device={machine?.name}
+            acceleration={!machine?'Configurar processamento':machine.device==='cpu'?'CPU · Configurar':
+              machine.manga||machine.kitsune||machine.kanaria||machine.alignment?
+                'CUDA automático · Configurar':machine.name?'Configurar GPU':'CPU · Configurar'}/>
           <IdentitySettings api={api} />
         </>
       ) : (
         <>
-          <section className={'studio-banner ' + (manga ? 'ink' : 'sound') + (drag ? ' dropping' : '')}>
-            <div className="studio-art" aria-hidden>
-              {manga ? (
-                <>
-                  <i>漫</i>
-                  <i>画</i>
-                  <i>あ</i>
-                </>
-              ) : (
-                Array.from({ length: 57 }, (_, i) => (
-                  <i
-                    key={i}
-                    style={{
-                      height: 12 + Math.abs(Math.sin(i * 0.26) * Math.cos(0.67 * i)) * 102 + 'px',
-                    }}
-                  />
-                ))
-              )}
-            </div>
-            <button
-              type="button"
-              className="studio-kicker compute-link"
-              aria-label="Processamento local"
-              title="Configurar aceleração e modelos"
-              disabled={!!busy}
-              onClick={() =>
-                run(
-                  'Consultando o dispositivo',
-                  async () => {
-                    const info = await call<Machine>('accelerator')
-                    machineInfo(info)
-                    chooseDevice(info.device)
-                    chooseModel(info.model)
-                    show('hardware')
-                  },
-                  false,
-                )
-              }
-            >
-              {manga ? <ScanText /> : <AudioLines />}
-              {manga ? 'OCR LOCAL' : engine ? 'SUBTHX' : 'SINCRONIZAÇÃO LOCAL'} ·{' '}
-              {machine ? (acceleration ? 'CUDA AUTO' : machine.name && !machine.local && !machine.manga ? 'CONFIGURAR GPU' : 'CPU') : '…'} <SlidersHorizontal />
-            </button>
+          <section className={'wk-intake'+(drag?' dropping':'')}>
+            <div className="wk-primary">
+            <span className="wk-icon"><Icon/></span>
+            <div>
             <h2>
               {drag
                 ? 'Solte para conferir os arquivos'
                 : manga
                   ? 'Preparar mangás'
-                  : 'Sincronizar texto e voz'}
+                    : subtitles ? 'Gerar e revisar legendas' : 'Sincronizar texto e voz'}
             </h2>
             <p>
               {manga
-                ? 'Arraste imagens, pastas, CBZ, ZIP, RAR, CBR, PDF ou EPUB de layout fixo. Cada pasta com imagens vira um volume.'
-                : 'Arraste o EPUB ou TXT com os capítulos de áudio. Para gerar legendas, escolha áudio ou vídeo.'}
+                ? 'Importe volumes ou arraste uma pasta de imagens para reconhecer os balões.'
+                  : subtitles ? 'Escolha áudio ou vídeo para gerar legendas. Confira os trechos antes de exportar.'
+                  : 'Arraste o EPUB ou TXT com os capítulos de áudio. Para vídeos, abra Legendas.'}
             </p>
             <div className="line wrap">
               <button className="primary" disabled={!!busy} onClick={() => pick()}>
@@ -509,7 +503,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                 <FolderOpen />
                 {manga ? 'Importar pasta' : 'Monitorar pasta'}
               </button>
-              {!manga && (
+              {!manga && !subtitles && (
                 <button
                   className="textbtn"
                   onClick={() => {
@@ -525,6 +519,20 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                 </button>
               )}
             </div>
+            </div></div>
+            <div className="wk-status">
+              <header><b>Processamento local</b>
+                <button type="button" className="textbtn" aria-label="Processamento local" title="Configurar aceleração e modelos" disabled={!!busy} onClick={configure}>
+                  <Cpu/>{!machine?'Configurar':acceleration?'CUDA auto':'CPU'}<SlidersHorizontal/>
+                </button>
+              </header>
+              <div className="wk-stats">
+                {([['Prontos',done,'done'],['Em curso',active.filter(j=>j.online).length,'active'],['A conferir',blocked.length,'attention']] as const).map(([label,n,state])=>(
+                  <button key={label} aria-pressed={filter===state} onClick={()=>{narrow(filter===state?'':state);search('');select([])}}>
+                   <span>{label}</span><b>{n}</b>
+                  </button>))}
+              </div>
+            </div>
           </section>
           {!modal && (
             <>
@@ -534,10 +542,10 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
           )}
           <div className="line spread wrap studio-head">
             <h3>
-              {manga ? 'Volumes' : 'Obras locais'}{' '}
+              {manga ? 'Volumes' : subtitles?'Gravações':'Livros e áudios'}{' '}
               {status && (
                 <small>
-                  {done} de {jobs.length} · {manga ? 'prontos' : 'prontas'}
+                  {list.length===jobs.length?jobs.length:list.length+' de '+jobs.length}
                 </small>
               )}
             </h3>
@@ -576,7 +584,8 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
             </div>
           </div>
           {status?.paused && (
-            <p className="studio-warning">Fila pausada. O processamento para na próxima etapa.</p>
+            <p className="studio-warning">{all.some(j=>j.state==='running')
+              ? 'Pausando após a etapa atual.' : 'Fila pausada. Retome para continuar o processamento.'}</p>
           )}
           {!status ? (
             <div role="status" className="studio-empty">
@@ -610,20 +619,25 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                     select([])
                   }}
                 >
-                  <option value="">Todos os estados</option>
+                  <option value="">Todos os estados</option><option value="active">Em curso</option><option value="attention">A conferir</option>
                   {Object.entries(labels).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
                     </option>
                   ))}
                 </select>
-                <small>{active.length ? active.length + ' em fila' : 'Fila livre'}</small>
+                <small><button className="textbtn" onClick={()=>go('fila')}><ListChecks/>Ver fila <ChevronRight/></button></small>
               </div>
               {!!picked.length && (
                 <div className="line wrap tools selected-tools">
                   <b>
                     {picked.length} {picked.length === 1 ? 'selecionado' : 'selecionados'}
                   </b>
+                  <small role="status">
+                    {actionable.length} disponíveis para reprocessar
+                    {inProgress>0 && ' · '+inProgress+' já em fila ou em execução'}
+                    {disconnected>0 && ' · '+disconnected+' sem acesso ao arquivo'}
+                  </small>
                   {manga ? (
                     <>
                       <button
@@ -678,7 +692,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                       }}
                     >
                       <AudioLines />
-                      SubThx
+                      {subtitles ? 'Gerar legendas' : 'SubThx'}
                     </button>
                   )}
                   {item && (
@@ -697,10 +711,10 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                       Interromper
                     </button>
                   )}
-                  {canRun && (
-                    <button onClick={() => batch('retry')}>
+                  {actionable.length>0 && (
+                    <button onClick={() => batch('retry',actionable.map(j=>j.work))}>
                       <RefreshCw />
-                      Reprocessar
+                      Reprocessar ({actionable.length})
                     </button>
                   )}
                   <button aria-label="Limpar seleção" onClick={() => select([])}>
@@ -766,12 +780,12 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                   </div>
                 )
               })}
-              {!list.length && <p>Nenhuma obra com esses filtros.</p>}
+              {!list.length && <p>Nenhuma obra com esses filtros. <button className="textbtn" onClick={()=>{search('');narrow('')}}>Limpar filtros</button></p>}
             </section>
           ) : (
             <div className="studio-empty">
               <FolderInput />
-              <b>{manga ? 'Adicione um volume para começar' : 'Adicione um livro ou uma gravação'}</b>
+              <b>{manga ? 'Adicione um volume para começar' : subtitles?'Escolha áudio ou vídeo para legendar':'Adicione um livro ou uma gravação'}</b>
               <small>
                 Você também pode acompanhar uma pasta e preparar as novas obras automaticamente.
               </small>

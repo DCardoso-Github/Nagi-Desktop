@@ -1349,7 +1349,6 @@ kbd {
   align-items: center;
   justify-content: space-between;
 }
-.readingtext > div:hover,
 .current {
   background: var(--active);
 }
@@ -1358,7 +1357,7 @@ kbd {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.jtext > span:hover {
+.jtext > span:not([data-character],:has([data-character])):hover {
   background: #fed298;
   color: #1a2925;
   border-radius: 4px;
@@ -1745,10 +1744,6 @@ progress::-webkit-progress-value {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
-    transform: none !important;
-  }
-  .dots {
-    translate: -50% 0;
   }
 }
 .modes {

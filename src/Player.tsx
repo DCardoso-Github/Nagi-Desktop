@@ -1,4 +1,4 @@
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
+import { playMedia, pauseMedia } from './audioFocus'
 import { Mpv, type Transport } from './Mpv'
 import { useEffect, useRef, useState, type RefObject, type ReactNode, type SyntheticEvent } from 'react'
 import {
@@ -123,7 +123,7 @@ export function Player({
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       if (
-        e.defaultPrevented ||
+        e.defaultPrevented || e.isComposing ||
         document.querySelector('[role=dialog]') ||
         e.ctrlKey ||
         e.metaKey ||
@@ -330,8 +330,9 @@ export function Player({
     return (
       <section className="listening">
         <audio {...attrs} />
-        <div className={'record ' + (running ? 'spinning' : '')}>
-          <Headphones />
+        <div className="audio-cover" data-playing={running}>
+          <Headphones/>
+          <div aria-hidden="true">{[10,19,13,26,35,18,28,11,20,32,25,13,9].map((h,n)=><i key={n} style={{height:h,animationDelay:-n*.17+'s'}}/>)}</div>
         </div>
         <h2>{title}</h2>
         {children}

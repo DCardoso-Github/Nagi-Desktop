@@ -111,8 +111,13 @@ pub fn import(c: &mut Connection, p: &Value) -> Result<Value> {
         "Arquivo grande demais."
     );
     let contents: Value = serde_json::from_slice(&fs::read(path)?)?;
+    if p["newCards"] == true {
+        return mobile_cards::receive(c, &contents);
+    }
+    ensure!(contents["kind"].is_null(), "Use a opção Importar cartões do celular para este arquivo.");
     merge(c, &contents)
 }
+mod mobile_cards;
 pub fn merge(c: &mut Connection, v: &Value) -> Result<Value> {
     let batch = required(v, "id")?;
     let votes = v["votes"].as_array().context("Arquivo sem respostas")?;
@@ -121,6 +126,11 @@ pub fn merge(c: &mut Connection, v: &Value) -> Result<Value> {
         "Formato de sessão inválido."
     );
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let result = consume_votes(&tx, batch, votes)?;
+    tx.commit()?;
+    Ok(result)
+}
+fn consume_votes(tx: &Connection, batch: &str, votes: &[Value]) -> Result<Value> {
     let mut applied = 0;
     for vote in votes {
         let cid = required(vote, "card")?;
@@ -134,7 +144,7 @@ pub fn merge(c: &mut Connection, v: &Value) -> Result<Value> {
         let stamp_vote = vote["stamp"].as_i64().context("Data inválida")?;
         let grade = vote["grade"].as_i64().unwrap_or(0);
         ensure!(
-            (issued..=stamp() + 300000).contains(&stamp_vote) && matches!(grade, 1 | 3),
+            (issued..=stamp() + 300000).contains(&stamp_vote) && (1..=4).contains(&grade),
             "Confira o horário do aparelho e as respostas."
         );
         let op = format!("offline:{batch}:{cid}");
@@ -162,15 +172,14 @@ pub fn merge(c: &mut Connection, v: &Value) -> Result<Value> {
         }
         // A synchronized review can fall before an existing local answer.
         // Replay from the first review so each stored state reflects its actual prefix.
-        review::replay(&tx, cid)?;
+        review::replay(tx, cid)?;
         event(
-            &tx,
+            tx,
             "review",
             &op,
             &json!({"card":cid,"grade":grade,"stamp":stamp_vote,"duration":elapsed,"model":"fsrs7"}),
         )?;
         applied += 1;
     }
-    tx.commit()?;
     Ok(json!({"applied":applied,"repeated":votes.len()-applied}))
 }

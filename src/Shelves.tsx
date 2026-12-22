@@ -1,9 +1,12 @@
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
-import { groupSummary, collections, partOf, type Series } from './series'
+import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
+import { Picker } from './design/Picker'
+import { relatedImports } from './importIdentity'
 import { useState, useRef } from 'react'
 import { deckGroups } from './deckGroups'
-import { Ellipsis } from 'lucide-react'
+import { Ellipsis, ListOrdered, ScanText } from 'lucide-react'
+import { decision, plannedTitle } from './partPlan'
 import {
   ArrowRight,
   BookOpen,
@@ -56,12 +59,14 @@ export type Go = (
   n: 'Início' | 'Biblioteca' | 'Dicionários' | 'Revisão' | 'Cartões' | 'Progresso' | 'Configurações',
   seed?: string,
 ) => void
-export const titleOf = (w: Work) =>
-  (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
-  meta(w).title ||
-  w.title
+export function titleOf(w: Work) {
+  const reviewed=decision(w)
+  if(reviewed)return plannedTitle(reviewed,w.kind)
+  return (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
+    meta(w).title || w.title
+}
 const mediaLabel = (w: Work) =>
-  w.kind === 'Novel' ? 'Leitura' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
+  w.kind === 'Novel' ? 'Novel' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
 function unitOf(w: Work) {
   if (w.progress) return w.progress
   if (w.chapterCount) return w.chapterCount + ' capítulos'
@@ -131,6 +136,11 @@ export function Tile({
   )
 }
 export function WorkPage({
+  reviewFranchise,
+  processMedia,
+  edition,
+  selectEdition,
+  organize,
   api,
   w,
   log,
@@ -142,13 +152,24 @@ export function WorkPage({
   api: Services
   w: Work
   log: (s?: Session) => void
+  edition: string
+  processMedia: (work:Work) => void
+  reviewFranchise: (ids:string[]) => void
+  selectEdition: (value:string) => void
   stage: (w: Work) => void
   go: Go
+  organize: (selection?: Series) => void
   menu: () => void
   back: () => void
 }) {
   const { db } = api
-  const group = collections(db.works, db.settings).find((g) => g.items.some((x) => x.id === w.id))
+  const adaptation = collections(db.works, db.settings).find((g) => g.items.some((x) => x.id === w.id))
+  const related = relatedImports(db.works,w)
+  const editions = editionsOf(adaptation?.items ?? [w])
+  const activeEdition = editions.find(e => e.value === edition && e.items.some(item => item.id === w.id))
+  const group = adaptation && activeEdition
+    ? { ...adaptation, items: activeEdition.items, resume: w }
+    : adaptation
   const grouped = group && group.items.length > 1
   const info = meta(w)
   const [part, scope] = useState('')
@@ -180,6 +201,7 @@ export function WorkPage({
           Voltar
         </button>
         <div className="line">
+          {!!w.path&&<button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
           <IdentityButton w={w} api={api} />
           <button className="secondary" onClick={() => log()}>
             <NotebookPen />
@@ -199,7 +221,18 @@ export function WorkPage({
             <Icon />
             {mediaLabel(w)} · {w.status}
           </span>
-          <h1>{grouped ? group.title : info.title || titleOf(w)}</h1>
+          <h1>{adaptation && (adaptation.items.length > 1 || w.adaptationId) ? adaptation.title : titleOf(w)}</h1>
+          {editions.length > 1 && <div className="hy-edition">
+            <Picker label="Edição" value={activeEdition?.value ?? ''}
+              items={[{value:'',label:'Todas as edições'}, ...editions.map(({value,label})=>({value,label}))]}
+              onChoose={value=>{
+                const chosen=editions.find(e=>e.value===value)
+                scope('')
+                selectEdition(value)
+                if(chosen&&!chosen.items.some(item=>item.id===w.id))go('Biblioteca','id:'+chosen.resume.id)
+              }}/>
+          </div>}
+          {editions.length===1 && w.edition && <p className="part-caption">{w.edition}</p>}
           {(info.alt || info.english) && (
             <p className="part-caption">
               {[...new Set([info.alt, info.english].filter((x) => x && x !== info.title))].join(' · ')}
@@ -213,10 +246,15 @@ export function WorkPage({
             )}
           />
           <div className="line wrap">
+            {!!related.length&&<button className="secondary" onClick={()=>reviewFranchise(related)}>
+              <Layers3/>Conferir possível franquia</button>}
+            {available && w.kind==='Mangá' && w.fileOnline!==0 && (
+              <button className="secondary" onClick={()=>processMedia(w)}><ScanText/>Processar OCR</button>
+            )}
             {available && (
               <button className="primary" onClick={() => stage(w)}>
                 <Play fill="currentColor" />
-                {w.position ? 'Continuar' : 'Abrir obra'}
+                {w.fileOnline===0?'Reconectar':w.position ? 'Continuar' : 'Abrir obra'}
               </button>
             )}
             {db.examples.some((e) => e.work === w.id) && (
@@ -248,6 +286,7 @@ export function WorkPage({
             }}
           >
             {name}
+            {name === parts && <em>{group?.items.length ?? 1}</em>}
             {name === 'Cartões' && <em>{cards.length}</em>}
             {name === 'Histórico' && <em>{sessions.length}</em>}
           </button>
@@ -380,7 +419,6 @@ export function WorkPage({
           grouped={false}
           api={api}
           close={() => browse(undefined)}
-          source={stage}
         />
       )}
     </>

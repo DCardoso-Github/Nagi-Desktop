@@ -4,12 +4,22 @@ pub fn remember(c: &Connection, id: &str, p: &Value) -> Result<()> {
     if !p["cue"].is_object() {
         return Ok(());
     }
+    let mut origin = p["cue"].clone();
+    // A hand-picked range must never be replaced with a single line during
+    // automatic subtitle reconciliation. The full selection is in its receipt.
+    if let Some(lines) = p["clip"]["lines"].as_array() {
+        if lines.len()>1 || p["clip"]["delay"].as_f64()!=Some(0.)
+            || p["clip"]["lead"].as_f64()!=Some(0.12) || p["clip"]["tail"].as_f64()!=Some(0.16)
+            || p["clip"]["frame"].is_number() {
+            origin["fixedRange"] = json!(true);
+        }
+    }
     c.execute(
         "INSERT INTO example_source SELECT ?,id,?,?,?,?,? FROM files WHERE work=?",
         params![
             id,
             p["audio"].as_i64().unwrap_or(0),
-            p["cue"].to_string(),
+            origin.to_string(),
             !text(p, "imageFile").is_empty() || !text(p, "image").is_empty(),
             !text(p, "phraseFile").is_empty(),
             text(p, "sentence") != text(&p["cue"], "body"),
@@ -128,6 +138,7 @@ pub fn reconcile(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
         }
         let key = text(x, "id");
         let old: Value = serde_json::from_str(text(x, "origin"))?;
+        if old["fixedRange"] == true { continue; }
         let start = old["s"].as_f64().unwrap_or(-1.);
         let target = text(x, "target");
         let candidates = cues

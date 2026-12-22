@@ -1,5 +1,6 @@
-import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
-import { useEffect, useState, useRef, type RefObject, type ReactNode } from 'react'
+import { playMedia, pauseMedia } from './audioFocus'
+import { visibleParagraph } from './readerContext'
+import { useEffect, useLayoutEffect, useState, useRef, type RefObject, type ReactNode } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,6 +8,9 @@ import {
   Pause,
   AudioLines,
   LocateFixed,
+  RotateCcw,
+  RotateCw,
+  Headphones,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -16,6 +20,8 @@ type Props = {
   lines: string[]
   i: number
   page: (n: number) => void
+  track: (n: number) => void
+  typography: string
   font: number
   vertical: boolean
   cover: string
@@ -34,6 +40,8 @@ export function NovelReader({
   lines,
   i,
   page,
+  track,
+  typography,
   font,
   vertical,
   cover,
@@ -52,6 +60,21 @@ export function NovelReader({
     first = Math.floor(i / chunk) * chunk
   const scroller = useRef<HTMLDivElement>(null)
   const paged = useRef<number | undefined>(undefined)
+  const resting = useRef(0)
+  const pending = useRef(0)
+  const offset = (el: HTMLDivElement) => (vertical ? el.scrollLeft : el.scrollTop)
+  function rememberVisible() {
+    const el = scroller.current
+    if (!el || Math.abs(offset(el) - resting.current) < 1) return
+    resting.current = offset(el)
+    const rects = Array.from(el.children, (c) => c.getBoundingClientRect())
+    const n = visibleParagraph(rects, el.getBoundingClientRect(), vertical)
+    if (n >= 0 && first + n !== i) {
+      paged.current = first + n
+      // Passive scrolling should never seek an attached audiobook.
+      track(first + n)
+    }
+  }
   function turn(direction: number) {
     const el = scroller.current
     if (!el) return
@@ -79,16 +102,23 @@ export function NovelReader({
     } else if (direction > 0 && first + chunk < lines.length) page(first + chunk)
     else if (direction < 0 && first) page(first - 1)
   }
-  useEffect(() => {
-    const keep = paged.current === i
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    if (paged.current !== i) {
+      document
+        .getElementById('seg-' + i)
+        ?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+    }
     paged.current = undefined
-    if (keep) return
-    const active = document.getElementById('seg-' + i)
-    active?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
-  }, [i, vertical, font, lines, furigana, padding])
+    resting.current = offset(el)
+    return () => cancelAnimationFrame(pending.current)
+  }, [i, vertical, font, lines, furigana, padding, typography])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
+        e.isComposing ||
+        e.defaultPrevented ||
         document.querySelector('[role=dialog],.minipop,.reader-look') ||
         e.ctrlKey ||
         e.altKey ||
@@ -121,6 +151,10 @@ export function NovelReader({
       {cover && <img ref={image} hidden src={cover} alt="Capa" />}
       <div
         ref={scroller}
+        onScroll={() => {
+          cancelAnimationFrame(pending.current)
+          pending.current = requestAnimationFrame(rememberVisible)
+        }}
         className={'readingtext ' + (vertical ? 'vertical ' : '') + (focusLine ? 'spotline' : '')}
         style={{
           fontSize: font,
@@ -204,6 +238,8 @@ export function NovelReader({
   )
 }
 export function BookBar({
+  chapter,
+  synced,
   audio,
   children,
   follow,
@@ -213,6 +249,8 @@ export function BookBar({
   go,
   msg,
 }: {
+  chapter: string
+  synced: boolean
   audio: string
   children: ReactNode
   follow: boolean
@@ -228,6 +266,18 @@ export function BookBar({
     [end, length] = useState(0),
     [rate, speed] = useState(1),
     [vol, volume] = useState(1)
+  const priorVolume = useRef(1)
+  function gain(v: number) {
+    const el = ref.current?.querySelector('audio')
+    if (!el) return
+    el.volume = v
+    if (v) priorVolume.current = v
+    volume(v)
+  }
+  function skip(seconds: number) {
+    const el = ref.current?.querySelector('audio')
+    if (el && end) el.currentTime = Math.max(0, Math.min(end, el.currentTime + seconds))
+  }
   function togglePlay() {
     const el = ref.current?.querySelector('audio')
     if (!el) return
@@ -237,6 +287,8 @@ export function BookBar({
   useEffect(() => {
     const el = ref.current?.querySelector('audio')
     if (!el) return
+    el.volume = vol
+    el.playbackRate = rate
     const update = () => {
       play(!el.paused)
       seek(el.currentTime)
@@ -245,6 +297,7 @@ export function BookBar({
     const keys = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
+        e.isComposing ||
         document.querySelector('[role=dialog],.minipop,.reader-look') ||
         (e.target instanceof HTMLElement && e.target.matches('input,select,textarea,button')) ||
         e.ctrlKey ||
@@ -268,69 +321,120 @@ export function BookBar({
   return (
     <div ref={ref} className="book-player">
       {children}
-      <button className="icon" title="Frase anterior" onClick={() => go(-1)}>
-        <ChevronLeft />
-      </button>
-      <button className="book-play" aria-label={on ? 'Pausar' : 'Ouvir narração'} onClick={togglePlay}>
-        {on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-      </button>
-      <button className="icon" title="Próxima frase" onClick={() => go(1)}>
-        <ChevronRight />
-      </button>
-      <small>{time(at)}</small>
-      <input
-        aria-label="Posição da narração"
-        type="range"
-        min={0}
-        max={end}
-        step={0.1}
-        value={at}
-        onChange={(e) => {
-          ref.current!.querySelector('audio')!.currentTime = +e.target.value
-          seek(+e.target.value)
-        }}
-      />
-      <small>{time(end)}</small>
-      <button
-        className="icon"
-        title="Silenciar ou restaurar som"
-        onClick={() => {
-          const el = ref.current!.querySelector('audio')!
-          el.volume = vol ? 0 : 1
-          volume(el.volume)
-        }}
-      >
-        {vol ? <Volume2 /> : <VolumeX />}
-      </button>
-      <select
-        aria-label="Velocidade da narração"
-        value={rate}
-        onChange={(e) => {
-          ref.current!.querySelector('audio')!.playbackRate = +e.target.value
-          speed(+e.target.value)
-        }}
-      >
-        {[0.6, 0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((n) => (
-          <option key={n} value={n}>
-            {n}×
-          </option>
-        ))}
-      </select>
-      <button
-        className="icon"
-        aria-label="Acompanhar narração"
-        title="Acompanhar narração"
-        aria-pressed={follow}
-        onClick={toggle}
-      >
-        <LocateFixed />
-      </button>
-      {pending > 0 && (
-        <button className="issue-count" title="Conferir trechos" onClick={review}>
-          <AudioLines />
-          {pending}
+      <div className="book-status">
+        <Headphones />
+        <span title={chapter}>{chapter}</span>
+        <small>{synced ? (follow ? 'Acompanhando o texto' : 'Leitura livre') : 'Audiobook'}</small>
+      </div>
+      <div className="narration-seek">
+        <small>{time(at)}</small>
+        <input
+          aria-label="Posição da narração"
+          type="range"
+          min={0}
+          max={end}
+          step={0.1}
+          value={at}
+          disabled={!end}
+          aria-valuetext={time(at)}
+          style={{
+            background:
+              'linear-gradient(to right,var(--accent) ' +
+              (end ? (at / end) * 100 : 0) +
+              '%,var(--line) 0)',
+          }}
+          onChange={(e) => {
+            ref.current!.querySelector('audio')!.currentTime = +e.target.value
+            seek(+e.target.value)
+          }}
+        />
+        <small>{time(end)}</small>
+      </div>
+      <div className="book-transport">
+        {synced && (
+          <button className="icon" title="Frase anterior" onClick={() => go(-1)}>
+            <ChevronLeft />
+          </button>
+        )}
+        <button
+          className="icon skip-book"
+          aria-label="Voltar 10 segundos"
+          title="Voltar 10 segundos"
+          onClick={() => skip(-10)}
+        >
+          <RotateCcw />
+          <span>10</span>
         </button>
-      )}
+        <button className="book-play" aria-label={on ? 'Pausar' : 'Ouvir narração'} onClick={togglePlay}>
+          {on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+        </button>
+        <button
+          className="icon skip-book"
+          aria-label="Avançar 10 segundos"
+          title="Avançar 10 segundos"
+          onClick={() => skip(10)}
+        >
+          <RotateCw />
+          <span>10</span>
+        </button>
+        {synced && (
+          <button className="icon" title="Próxima frase" onClick={() => go(1)}>
+            <ChevronRight />
+          </button>
+        )}
+      </div>
+      <div className="book-sound">
+        <button
+          className="icon"
+          title="Silenciar ou restaurar som"
+          aria-label={vol ? 'Silenciar' : 'Ativar áudio'}
+          onClick={() => gain(vol ? 0 : priorVolume.current)}
+        >
+          {vol ? <Volume2 /> : <VolumeX />}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={vol}
+          aria-label="Volume da narração"
+          onChange={(e) => gain(+e.target.value)}
+        />
+      </div>
+      <div className="book-actions">
+        <select
+          aria-label="Velocidade da narração"
+          value={rate}
+          onChange={(e) => {
+            ref.current!.querySelector('audio')!.playbackRate = +e.target.value
+            speed(+e.target.value)
+          }}
+        >
+          {[0.6, 0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((n) => (
+            <option key={n} value={n}>
+              {n}×
+            </option>
+          ))}
+        </select>
+        {synced && (
+          <button
+            className="icon"
+            aria-label="Acompanhar narração"
+            title="Acompanhar narração"
+            aria-pressed={follow}
+            onClick={toggle}
+          >
+            <LocateFixed />
+          </button>
+        )}
+        {pending > 0 && (
+          <button className="issue-count" title="Conferir trechos" onClick={review}>
+            <AudioLines />
+            {pending}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

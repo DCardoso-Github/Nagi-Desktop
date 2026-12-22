@@ -1,0 +1,66 @@
+<section id="chooser">
+  <section id="library">
+    <article class="hero">
+      <div class="line"><span class="label">MEU BARALHO</span><small id="remaining"></small></div>
+      <h1>Nagi Mobile</h1>
+      <p id="overview">Salve expressões em japonês para estudar mesmo sem internet.</p>
+      <div class="line">
+        <button id="study" hidden>Revisar</button>
+        <button id="new" type="button"><span aria-hidden="true">＋</span> Novo cartão</button>
+      </div>
+      <button class="sub" id="send" hidden>Exportar cartões para o computador</button>
+    </article>
+    <article class="inbox">
+      <span class="label">DO COMPUTADOR</span>
+      <h2>Sessão de revisão</h2>
+      <p id="resume-info">Abra uma sessão HTML exportada na tela Revisar.</p>
+      <input id="file" type="file" accept=".html,text/html" hidden />
+      <div class="line">
+        <button id="resume" hidden>Continuar</button
+        ><button class="sub" id="open-pack">Abrir sessão</button>
+      </div>
+    </article>
+    <p id="status" role="status"></p>
+  </section>
+  <form id="editor" hidden>
+    <div class="line">
+      <h1>Novo cartão</h1>
+      <button class="sub close" type="button" id="cancel" aria-label="Voltar ao baralho">×</button>
+    </div>
+    <div class="compose">
+      <article class="fields">
+        <div class="pair">
+          <label>Termo<input name="term" lang="ja" required maxlength="120" placeholder="桜" /></label>
+          <label>Leitura<input name="reading" lang="ja" maxlength="120" placeholder="さくら" /></label>
+        </div>
+        <label
+          >Frase de exemplo<textarea
+            name="sentence"
+            lang="ja"
+            rows="2"
+            maxlength="1000"
+            placeholder="庭の桜が咲いた。"
+          ></textarea>
+        </label>
+        <label
+          >Definição<textarea
+            name="definition"
+            required
+            maxlength="2400"
+            rows="3"
+            placeholder="Significado ou explicação"
+          ></textarea>
+        </label>
+      </article>
+      <div>
+        <article class="preview">
+          <span class="label">PRÉVIA DO CARTÃO</span>
+          <div lang="ja" id="preview-text">…</div>
+          <small id="preview-definition"></small>
+        </article>
+        <p id="editor-error" role="alert"></p>
+        <button type="submit" id="create">Salvar no aparelho</button>
+      </div>
+    </div>
+  </form>
+</section>

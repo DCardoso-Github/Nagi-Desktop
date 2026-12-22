@@ -58,54 +58,14 @@ pub fn clip(
         start.is_finite() && end.is_finite() && start >= 0. && end > start && end - start <= 90.,
         "Trecho de áudio inválido"
     );
-    let target = root.join("media").join(format!(
-        "{}.{}",
-        Uuid::new_v4(),
-        if frame { "jpg" } else { "wav" }
-    ));
-    let mut proc = cmd("ffmpeg");
-    proc.args([
-        "-nostdin",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-ss",
-        &format!(
-            "{:.4}",
-            if frame && end - start > 0.002 {
-                (start + end) / 2.
-            } else {
-                start
-            }
-        ),
-        "-i",
-    ])
-    .arg(input);
-    if frame {
-        proc.args([
-            "-map",
-            "0:v:0",
-            "-frames:v",
-            "1",
-            "-vf",
-            "scale=min(960\\,iw):-2",
-            "-q:v",
-            "3",
-        ]);
-    } else {
-        proc.args([
-            "-t",
-            &format!("{:.4}", end - start),
-            "-map",
-            &format!("0:a:{audio}"),
-            "-ac",
-            "1",
-            "-ar",
-            "24000",
-            "-c:a",
-            "pcm_s16le",
-        ]);
+    if !frame {
+        return super::speech::extract(root, input, start, end, audio, false);
     }
+    let target = root.join("media").join(format!("{}.jpg", Uuid::new_v4()));
+    let at = if end - start > 0.002 { (start + end) / 2. } else { start };
+    let mut proc = cmd("ffmpeg");
+    proc.args(["-nostdin","-hide_banner","-loglevel","error","-ss",&format!("{at:.4}"),"-i"])
+        .arg(input).args(["-map","0:v:0","-frames:v","1","-vf","scale=min(960\\,iw):-2","-q:v","3"]);
     let result = proc
         .arg(&target)
         .output()
@@ -195,13 +155,13 @@ pub fn prepare(
         if image.is_empty() && kind == "Vídeo" {
             image = clip(root, &movie, start, end, true, 0).unwrap_or_default();
         }
-        phrase = clip(
+        phrase = super::speech::extract(
             root,
             &movie,
             start,
             end,
-            false,
             v["audio"].as_u64().unwrap_or(0),
+            v["exactClip"] == true,
         )
         .unwrap_or_default();
     }

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'release/**']
-    paths: ['package.json', '.github/workflows/windows.yml', 'releases/**', 'src/**', 'src-tauri/**', 'scripts/**']
+    paths: ['package.json', 'package-lock.json', 'mobile/**', '.github/workflows/windows.yml', 'releases/**', 'src/**', 'src-tauri/**', 'scripts/**']
 permissions:
   contents: read
 concurrency:
@@ -29,6 +29,8 @@ jobs:
           workspaces: src-tauri
           key: windows-nsis-v1
           cache-on-failure: true
+      - name: Conferir arquivos e versões do repositório
+        run: node scripts/check-release.mjs
       - name: Conferir versão e recuperar motores públicos
         shell: pwsh
         run: |
@@ -51,6 +53,11 @@ jobs:
           npm test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
+      - name: Conferir cartões offline no celular e tablet
+        run: |
+          npm run build:mobile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/test-mobile.mjs
       - name: Verificar síntese local em japonês
         run: python scripts/check-voice.py
       - name: Testar o núcleo
@@ -100,6 +107,9 @@ jobs:
           $installedHash = (Get-FileHash -LiteralPath $program).Hash
           if ($installedHash -ne (Get-FileHash -LiteralPath $packaged[0].FullName).Hash) { throw 'Binário diferente do pacote' }
           Write-Host "NAGI_EXE_SHA256=$installedHash"
+      - name: Incluir capturas da prévia da Nagi 2
+        if: github.ref == 'refs/heads/release/nagi-2-preview' && hashFiles('.test-output/prints/*.png') != ''
+        run: Copy-Item -LiteralPath '.test-output/prints' -Destination 'distribuicao/prints' -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-windows

@@ -9,8 +9,12 @@ export type Identity = {
   episode?: number
   volume?: number
   origin: string
+  evidence?: string
 }
 export type Candidate = {
+  author?:string
+  staff?:{role:string;node?:{name?:{full?:string}}}[]
+  studios?:{name:string}[]
   provider: string
   key: string
   title: string

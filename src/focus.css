@@ -107,10 +107,7 @@
 .reader .readingtext.spotline > div:not(.current, :hover, :focus-within) {
   opacity: 0.35;
 }
-.reader .readingtext .jtext > span:hover {
-  color: var(--accent);
-  background: transparent;
-}
+
 .reader .readingtext .jtext > span:has(+ rt) {
   text-underline-offset: 0.2em;
 }

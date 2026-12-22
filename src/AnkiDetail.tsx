@@ -1,3 +1,4 @@
+import { CardAudio } from './CardAudio'
 import { useEffect, useState } from 'react'
 import { call, url, type Card, type Example, notifyError } from './core'
 type Extra = {
@@ -42,7 +43,7 @@ export function AnkiDetail({ card, example }: { card: Card; example: Example }) 
             <div key={i}>
               <b>{m.label}</b>
               {m.kind === 'audio' ? (
-                <audio preload="none" src={url(m.path)} controls />
+                <CardAudio file={m.path} label={m.label || 'Áudio do Anki'}/>
               ) : (
                 <img loading="lazy" src={url(m.path)} alt={m.label} />
               )}

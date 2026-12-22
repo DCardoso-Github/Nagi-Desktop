@@ -1,3 +1,4 @@
+import { cardCitation } from './partPlan'
 import { AudioBatch } from './AudioBatch'
 import { AudioLines } from 'lucide-react'
 import { useEffect } from 'react'
@@ -25,7 +26,7 @@ import {
   Pause,
   Play,
 } from 'lucide-react'
-import { type Card, type Work, call, num, notifyError, mastery } from './core'
+import { type Card, call, num, notifyError, mastery } from './core'
 import { Modal, type Services } from './ui'
 import { CardExplorer } from './CardExplorer'
 import { usePreference } from './preferences'
@@ -71,16 +72,15 @@ const size = 80
 export function CardBrowser({
   api,
   seed,
-  openSource,
   review,
 }: {
   api: Services
   seed: string
-  openSource: (w: Work) => void
   review: (id: string) => void
 }) {
   const { db, refresh, msg } = api
   const groups = deckGroups(db)
+  const workFilters = useMemo(() => groups.works.map(work => [cardCitation(work), 'work:' + work.id]), [groups])
   const deckFilters = useMemo(
     () =>
       deckPaths(groups.names).map((name) => [
@@ -94,6 +94,8 @@ export function CardBrowser({
   useEffect(() => {
     if (seed) set(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
   }, [seed])
+  const source = workFilters.find(([,key]) => query===key || query.startsWith(key+' '))
+  const text = source ? query.slice(source[1].length).trimStart() : query
   const q = useDeferredValue(query)
   const [saved, save] = usePreference<string[]>(db, 'explorer.search', [])
   const [grouped, group] = usePreference(db, 'groupTerms', true)
@@ -274,11 +276,14 @@ export function CardBrowser({
         </button>
         <div className="search grow">
           <Search />
+          {source && <button className="work-chip" title={source[0]} aria-label={'Remover filtro de ' + source[0]}
+            onClick={()=>search(text)}><Library/><span>{source[0]}</span><X/></button>}
           <input
             aria-label="Buscar cartão"
-            placeholder='Buscar termo, frase, deck:"Imersão", tag:…'
-            value={query}
-            onChange={(e) => search(e.target.value)}
+            placeholder={source?'Buscar nesta obra…':'Buscar termo, frase, deck:"Imersão", tag:…'}
+            value={text}
+            onKeyDown={e=>{if(e.key==='Backspace'&&!text&&source)search('')}}
+            onChange={e => search((source ? source[1]+' ' : '') + e.target.value)}
           />
           {query && (
             <button className="icon" title="Limpar pesquisa" onClick={() => search('')}>
@@ -353,7 +358,10 @@ export function CardBrowser({
             {!!saved.length &&
               filters(
                 'Pesquisas salvas',
-                saved.map((s) => [s, s]),
+                saved.map((s) => {
+                  const work = workFilters.find(([,key])=>s===key || s.startsWith(key+' '))
+                  return [work ? work[0]+s.slice(work[1].length) : s, s]
+                }),
                 true,
               )}
             {filters(
@@ -390,10 +398,7 @@ export function CardBrowser({
                 'Etiquetas',
                 tagList.map((n) => [n, 'tag:"' + n + '"']),
               )}
-            {filters(
-              'Obras',
-              db.works.map((w) => [w.title, 'work:' + w.id]),
-            )}
+            {!!workFilters.length && filters('Obras', workFilters)}
           </aside>
         )}
         <section className="browser-results">
@@ -636,7 +641,6 @@ export function CardBrowser({
           grouped={grouped}
           selection={preview.map(c=>({...c,...drafts[c.id]}))}
           close={() => view(undefined)}
-          source={openSource}
         />
       )}
       {batch && (

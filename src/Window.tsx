@@ -18,7 +18,7 @@ import {
   Layers3,
 } from 'lucide-react'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import logo from './mark.svg'
+import logo from '../src-tauri/icons/128x128.png'
 import { Modal, iconOf } from './ui'
 import { notifyError, type Data, type Work } from './core'
 export function Tip({ title, children }: { title: string; children: ReactElement }) {
@@ -39,6 +39,7 @@ export function WindowBar({
   forward,
   sandbox,
   navigation,
+  toggleNavigation,
   palette,
   capture,
   reading,
@@ -49,6 +50,7 @@ export function WindowBar({
   forward?: () => void
   sandbox: boolean
   navigation?: ReactElement
+  toggleNavigation?: ReactElement
   capture?: () => void
   palette: () => void
   reading: boolean
@@ -101,7 +103,7 @@ export function WindowBar({
     run(update)
     const resize = () => run(update)
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || e.isComposing) return
       if (
         !reading &&
         e.altKey &&
@@ -154,6 +156,7 @@ export function WindowBar({
         <img src={logo} alt="" />
         Nagi
       </div>
+      {!reading && toggleNavigation}
       {!reading && (back || forward || capture) && (
         <div className="journey">
           <button title="Voltar" aria-label="Voltar" disabled={!back} className="chrome" onClick={back}>
@@ -173,7 +176,8 @@ export function WindowBar({
       {!reading && navigation}
       <div className="actions">
         {!reading && capture && tool('Capturas da imersão', <Layers3 />, capture)}
-        {sandbox && <span className="sandbox">Demo</span>}
+        {sandbox ? <span className="sandbox">Demo</span> : import.meta.env.VITE_NAGI_LOCAL === '1' &&
+          <span className="sandbox" title="Perfil local de desenvolvimento">Local</span>}
         {tool(light ? 'Tema escuro' : 'Tema claro', light ? <Moon /> : <Sun />, () => l(!light))}
         {tool(
           full ? 'Sair da tela cheia · F11' : 'Tela cheia · F11',

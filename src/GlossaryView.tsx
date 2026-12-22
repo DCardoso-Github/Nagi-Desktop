@@ -2,7 +2,8 @@ import './dictionaryStats.css'
 import { memo, useEffect, useState, type ReactNode, type MouseEvent } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { call, type Entry } from './core'
-import { rubyParts, glossary } from './glossary'
+import { grammarSections } from './grammarGuide'
+import { rubyParts, glossary, dictionaryText } from './glossary'
 import { shortName, type Form } from './senseNavigation'
 import { Illustrations } from './DictionaryEntry'
 import { Pitch } from './Dictionaries'
@@ -150,8 +151,8 @@ export function ReferenceDetails({
 
 // Use ruby only when a source explicitly provides a kana gloss in parentheses.
 // Quotes remain part of the definition. Neither text nor tags become HTML.
-function inline(text: string) {
-  const tokens = text.split(/(「[^「」\n]{1,160}」)/gu)
+function inline(text: string, cleaned = false) {
+  const tokens = (cleaned ? text : dictionaryText(text)).split(/(「[^「」\n]{1,160}」)/gu)
   return tokens.map((s, i) => {
     const parts = s.split(
       /([\p{Script=Han}々]+[\u2009\u200b]*[（(][\p{Script=Hiragana}\p{Script=Katakana}ー]+[)）])/u,
@@ -177,6 +178,44 @@ function inline(text: string) {
       <span key={i}>{content}</span>
     )
   })
+}
+
+function DefinitionBody({ body, grammar }: { body: string; grammar: boolean }) {
+  if (/^(?:\[|［|【)(?:意味|接続|英訳|例文|使い方|文型|Meaning|Structure|Examples)/mu.test(body)) {
+    const parts = grammarSections(body)
+    if (parts.length)
+      return (
+        <span className="sense-sections">
+          {parts.map(({ title, lines }, i) => (
+            <span key={i}>
+              <strong lang="pt-BR">{title}</strong>
+              {lines.map((line, j) => (
+                <span
+                  key={j}
+                  className={
+                    title === 'Exemplos' && /^[a-z“"(']/i.test(line) ? 'example-translation' : undefined
+                  }
+                >
+                  {inline(line, true)}
+                </span>
+              ))}
+            </span>
+          ))}
+        </span>
+      )
+  }
+  if (grammar && body.includes('\n')) {
+    return (
+      <span className="grammar-lines">
+        {body.split(/\n+/).map((line, i) => (
+          <span key={i} className={/^[❶-❿①-⑳]/u.test(line) ? 'grammar-example' : undefined}>
+            {inline(line, true)}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  return <>{inline(body, true)}</>
 }
 
 const tagNames: Record<string, string> = {
@@ -292,7 +331,7 @@ const Gloss = memo(function Gloss({
     item.prefix && item.definition.startsWith(item.prefix + '\n')
       ? item.definition.slice(item.prefix.length + 1)
       : item.definition
-  const { tag, body } = glossary({
+  const { tag, body, number } = glossary({
     ...item,
     definition: n ? def.replace(/^[1-9]\ufe0f?\u20e3\s*/u, '') : def,
   })
@@ -335,7 +374,7 @@ const Gloss = memo(function Gloss({
           if (!disabled && !explore(ev) && window.getSelection()?.isCollapsed !== false) choose?.(item)
         }}
       >
-        {n > 0 && <span className="ordinal">{n}</span>}
+        <span className="ordinal">{n || number || 1}</span>
         <span className="sensecopy">
           {tag && <span className="wordclass">{tag}</span>}
           {tags.map((t, i) => (
@@ -344,7 +383,7 @@ const Gloss = memo(function Gloss({
             </span>
           ))}
           <span className="glossbody" lang={item.source.startsWith('JMdict') ? 'en' : 'ja'}>
-            {inline(body)}
+            <DefinitionBody body={body} grammar={item.kind === 'grammar'} />
           </span>
         </span>
       </div>

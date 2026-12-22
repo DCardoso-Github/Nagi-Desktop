@@ -21,13 +21,25 @@ fn publish(src: &Path, dst: &Path, expected: &str) -> Result<()> {
     }
     let folder = dst.parent().context("Destino inválido")?;
     fs::create_dir_all(folder)?;
-    let tmp = folder.join(format!(".{}.part", id()));
+    // The DB transaction serializes publishers. A completed but unpublished
+    // temporary copy from an interrupted process is reusable only by digest.
+    let mut tmp = folder.join(format!(".nagi-{}.part", &expected[..expected.len().min(32)]));
+    if tmp.try_exists()? {
+        ordinary(&tmp)?;
+        if tmp.is_file() && fingerprint(&tmp).is_ok_and(|h|h==expected) {
+            fs::rename(&tmp,dst)?;
+            return Ok(());
+        }
+        // Never truncate an unverified or unrelated file.
+        tmp = folder.join(format!(".{}.part", id()));
+    }
+    let bytes=src.metadata()?.len();
+    let reason=||format!("Falha ao copiar {}. São necessários {} bytes para este arquivo. Confira o espaço disponível em {}.",src.display(),bytes,folder.display());
     let result = (|| -> Result<()> {
         let mut input = fs::File::open(src)?;
-        let mut output = fs::File::create_new(&tmp)?;
-        std::io::copy(&mut input, &mut output)
-            .context("Falha ao copiar para a biblioteca. Confira o espaço disponível.")?;
-        output.sync_all()?;
+        let mut output = fs::File::create_new(&tmp).with_context(reason)?;
+        std::io::copy(&mut input, &mut output).with_context(reason)?;
+        output.sync_all().with_context(reason)?;
         drop(output);
         ensure!(
             fingerprint(&tmp)? == expected,
@@ -145,6 +157,10 @@ pub(super) fn chapter(c: &Connection, src: &Path, title: &str, index: usize) -> 
     place(c, src, &dir, &format!("{:02} - {}", index + 1, stem(src)), None, Some("Escuta"))
 }
 pub(super) fn adopt(c: &Connection, key: &str, path: &Path, hash: &str) -> Result<()> {
+    // A scan or an explicit re-open must not convert a reference into a copy.
+    if c.prepare("SELECT 1 FROM library_decisions WHERE work=? AND external=1")?.exists([key])? {
+        return Ok(());
+    }
     let library = root(c)?;
     if path.starts_with(&library) || path.starts_with(library.parent().unwrap().join("prepared")) {
         return Ok(());
@@ -168,6 +184,9 @@ pub(super) fn adopt(c: &Connection, key: &str, path: &Path, hash: &str) -> Resul
     Ok(())
 }
 pub(super) fn side(c: &Connection, key: &str, k: &str, path: &str, pinned: bool) -> Result<String> {
+    if c.prepare("SELECT 1 FROM library_decisions WHERE work=? AND external=1")?.exists([key])? {
+        return Ok(path.to_owned());
+    }
     let signature = attachment_signature(k, path);
     let library = root(c)?;
     let dest = if path.is_empty() {

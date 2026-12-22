@@ -1,3 +1,4 @@
+import { decision, identityFor } from './partPlan'
 import { identifyName, localInfo, partCounter, type Candidate } from './identity'
 import type { Work, Data } from './core'
 
@@ -9,6 +10,12 @@ const canon = (s: string) =>
     .replace(/[\p{P}\p{Z}\s]/gu, '')
 export const seriesSetting = (w: Work) => 'series:' + w.id
 export function partOf(w: Work) {
+  const reviewed = decision(w)
+  if (reviewed) {
+    const parsed = identityFor(reviewed, w.kind)
+    return {parsed, number:reviewed.number ?? undefined, season:parsed.season, chapter:parsed.chapter,
+      label:partCounter(parsed) || w.kind}
+  }
   const info = localInfo(w),
     parsed = identifyName({ ...w, path: w.path || w.title + '.file' }, {}, !!w.path)
   const season = info?.season ?? parsed.season
@@ -25,11 +32,32 @@ export function partOf(w: Work) {
       label ||
       (number == null
         ? w.kind
-        : '第' + number + (w.kind === 'Vídeo' ? '話' : w.kind === 'Escuta' ? '章' : '巻')),
+          : '第' + number + (['Anime', 'Série', 'Vídeo'].includes(w.kind) ? '話' : w.kind === 'Escuta' ? '章' : '巻')),
     parsed,
   }
 }
 export type Series = { key: string; title: string; items: Work[]; resume: Work }
+// Keep the adaptation intact. Selecting an edition is only a view of its parts.
+export function editionsOf(items: Work[]) {
+  const editions = new Map<string, { label: string; items: Work[]; resume: Work }>()
+  for (const work of items) {
+    const key = work.editionId ? 'id:' + work.editionId : 'name:' + (work.edition || '')
+    const edition = editions.get(key) ?? {
+      label: work.edition || 'Sem edição identificada', items: [] as Work[], resume: work,
+    }
+    edition.items.push(work)
+    if (work.changed > edition.resume.changed) edition.resume = work
+    editions.set(key, edition)
+  }
+  const labels = new Map<string, number>()
+  for (const { label } of editions.values()) labels.set(label, (labels.get(label) ?? 0) + 1)
+  return [...editions].map(([value, edition]) => ({
+    ...edition, value,
+    label: (labels.get(edition.label) ?? 0) > 1
+      ? edition.label + ' · ' + (edition.resume.path || edition.resume.title)
+      : edition.label,
+  }))
+}
 export function collections(works: Work[], settings: Settings) {
   const pref = new Map(settings.map((s) => [s.key, s.value]))
   const groups = new Map<string, Series>()
@@ -59,6 +87,7 @@ export function collections(works: Work[], settings: Settings) {
   const titles = new Map<string, string>()
   for (const w of works) {
     const manual = pref.get(seriesSetting(w))
+    const reviewed = decision(w)
     const { number, parsed } = parts.get(w)!
     const info = localInfo(w)
     const m = metadata.get(w)!
@@ -72,25 +101,67 @@ export function collections(works: Work[], settings: Settings) {
         ? w.series
         : ''
     let key = w.id
-    if (m.key) key = type + ':' + (aliases.get(type + ':' + (m.alias || m.key)) || m.alias || m.key)
+    if (reviewed?.customTitle) {
+      title = reviewed.title
+      key = type + ':name:' + canon(title)
+    } else if (m.key) key = type + ':' + (aliases.get(type + ':' + (m.alias || m.key)) || m.alias || m.key)
     else if (number != null && canon(title)) {
-      if (explicit && (!w.path || /^\d+$/.test(parsed.title) || (w.kind === 'Mangá' && w.part != null)))
+      if (!reviewed && explicit && (!w.path || /^\d+$/.test(parsed.title) || (w.kind === 'Mangá' && w.part != null)))
         title = explicit
       key = type + ':name:' + canon(title)
       const resolved = names.get(key)
       if (resolved?.size === 1) key = [...resolved][0]
     }
-    if (m.title && !manual) titles.set(key, m.title)
+    if (m.title && !manual && !reviewed?.customTitle) titles.set(key, m.title)
     if (w.linkedBook && ids.has(w.linkedBook)) key = 'pair:' + w.linkedBook
     if (manual && manual !== '-') {
       title = manual
       key = 'custom:' + canon(manual)
     }
     if (manual === '-') key = w.id
+    if (w.adaptationId) {
+      key = 'adaptation:' + w.adaptationId
+      title = w.adaptationTitle || title
+    }
     const group = groups.get(key) ?? ({ items: [], title, key, resume: w } as Series)
     group.items.push(w)
     if (w.linkedBook === w.id) group.title = title
     groups.set(key, group)
+  }
+  // A repeated volume number across editions may be a remake. Keep the
+  // editions distinct unless an explicit catalog or user link resolves it.
+  for (const g of [...groups.values()]) {
+    if (!g.key.includes(':name:') || g.items.length < 2) continue
+    const positions = new Map<string,string>()
+    const byEdition = new Map<string,Work[]>()
+    let ambiguous = false
+    for (const item of g.items) {
+      const edition = item.editionId || item.edition || ''
+      const { season, number, chapter } = parts.get(item)!
+      const slot = [season ?? 1, chapter != null ? 'chapter' : 'part', number].join('/')
+      if (number != null && positions.has(slot) && positions.get(slot) !== edition) ambiguous = true
+      if (number != null) positions.set(slot,edition)
+      if (!byEdition.has(edition)) byEdition.set(edition,[])
+      byEdition.get(edition)!.push(item)
+    }
+    if (!ambiguous) continue
+    groups.delete(g.key)
+    for (const [edition,items] of byEdition) {
+      const key = g.key + ':edition:' + edition
+      groups.set(key,{ key, items, title:g.title, resume:items[0] })
+    }
+  }
+  // Even a matching title or catalog key cannot override different confirmed franchises.
+  for (const group of [...groups.values()]) {
+    const families = new Set(group.items.map(w => w.franchiseId).filter(Boolean))
+    if (families.size < 2) continue
+    groups.delete(group.key)
+    for (const item of group.items) {
+      const key = group.key + ':franchise:' + (item.franchiseId || '')
+      const split = groups.get(key) ?? { key, items: [] as Work[], resume: item, title: titles.get(group.key) || group.title }
+      split.items.push(item)
+      groups.set(key, split)
+    }
   }
   for (const g of groups.values()) {
     g.title = titles.get(g.key) || g.title
@@ -107,7 +178,9 @@ export function collections(works: Work[], settings: Settings) {
     const recent = g.items
       .filter((w) => w.status === 'Em andamento')
       .sort((a, b) => b.changed - a.changed)
-    g.resume = recent[0] ?? g.items.find((w) => w.path && w.status !== 'Concluída') ?? g.items[0]
+    const batch=g.items[0]?.importBatch
+    const unopened=batch&&g.items.every(w=>w.importBatch===batch&&!w.position&&!w.progress&&w.status==='Em andamento')
+    g.resume = unopened?g.items[0]:recent[0] ?? g.items.find((w) => w.path && w.status !== 'Concluída') ?? g.items[0]
   }
   return Array.from(groups.values())
 }
@@ -118,7 +191,7 @@ export function groupSummary(items: Work[]) {
   return (
     items.length +
     ' ' +
-    (first.kind === 'Vídeo'
+    (['Vídeo','Anime','Série'].includes(first.kind)
       ? 'episódios'
       : first.kind === 'Escuta' || items.every((w) => partOf(w).chapter != null)
         ? 'capítulos'

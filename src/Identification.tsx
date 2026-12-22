@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { call, url, ext, notifyError, type Work } from './core'
+import { applicableParts, credits, importMatch } from './importIdentity'
+import { call, url, base, ext, notifyError, type Work } from './core'
 import {
   type Candidate,
   type Tags,
@@ -10,6 +11,7 @@ import {
   localInfo,
   matchTitle,
 } from './identity'
+import { decision, identityFor } from './partPlan'
 import { books, meta, providers } from './Catalog'
 import { Modal, type Services } from './ui'
 import { BookSearch } from 'lucide-react'
@@ -40,6 +42,11 @@ async function readLocal(w: Work) {
   return identifyName(w, tags)
 }
 
+function reviewedIdentity(w:Work, detected?:Identity) {
+  const plan=decision(w)
+  return plan ? {...identityFor(plan,w.kind),author:detected?.author,year:detected?.year} : detected
+}
+
 const catalogs = (kind: string) =>
   kind === 'Vídeo'
     ? ['Anime', 'MAL Anime', 'TMDB', 'Jiten']
@@ -49,6 +56,7 @@ const catalogs = (kind: string) =>
 async function lookUp(w: Work, local: Identity) {
   const providers = catalogs(w.kind)
   let suggestions: Candidate[] = []
+  const combined:Candidate[]=[]
   let ok = false
   for (const provider of providers) {
     try {
@@ -58,6 +66,11 @@ async function lookUp(w: Work, local: Identity) {
       })
       const list = Array.isArray(data) ? data : books(data.xml)
       ok = true
+      if(w.importBatch){
+        combined.push(...list)
+        if(combined.length && (provider==='MAL Anime'||provider==='Mangá'))break
+        continue
+      }
       const { selected, choices } = matchTitle(local, list)
       if (selected) return { result: selected, state: 'matched', suggestions: choices }
       suggestions.push(
@@ -69,6 +82,11 @@ async function lookUp(w: Work, local: Identity) {
     } catch {
       continue
     }
+  }
+  if(w.importBatch&&ok){
+    const match=importMatch(local,base(w.originalPath||w.path),combined)
+    return {result:match.selected, suggestions:match.choices, evidence:match.evidence,
+      state:match.selected?'matched':match.choices.length?'ambiguous':'unmatched'}
   }
   return {
     suggestions: suggestions.slice(0, 8),
@@ -94,7 +112,8 @@ export function useIdentifications(api: Services) {
       let wait = 2200
       if (w)
         try {
-          const local = await readLocal(w).catch(() => localInfo(w) || identifyName(w))
+          const detected = await readLocal(w).catch(() => localInfo(w) || identifyName(w))
+          const local = reviewedIdentity(w,detected) || detected
           if (stop) return
           const canSearch = active && local.title.length <= 100 && /[\p{L}]/u.test(local.title)
           const info = canSearch
@@ -103,7 +122,8 @@ export function useIdentifications(api: Services) {
           if (stop) return
           if (
             await identify(w, 'save', {
-              local,
+              local:{...local,evidence:'evidence' in info ? info.evidence:undefined},
+              expectedState:w.identification??null,expectedKey:meta(w).key??'',
               ...info,
               copyTitle: libraryTitle(local, 'result' in info ? info.result : undefined),
             })
@@ -150,7 +170,7 @@ export function IdentitySettings({ api }: { api: Services }) {
   )
 }
 export function identityLabel(w: Work) {
-  const i = localInfo(w)
+  const i = reviewedIdentity(w,localInfo(w) || undefined)
   if (!i) return ''
   const name = meta(w).title || i.title
   return [name !== w.title ? name : null, i.author, partCounter(i), !w.metadata ? i.year : null]
@@ -159,9 +179,12 @@ export function identityLabel(w: Work) {
 }
 export function IdentityButton({ api, w }: { api: Services; w: Work }) {
   const [show, set] = useState(false)
+  const [candidate,choose]=useState<Candidate>()
+  const [spread,include]=useState(false)
+  const others=show?applicableParts(api.db.works,w):[]
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
-  const local = localInfo(w)
+  const local = reviewedIdentity(w,localInfo(w) || undefined)
   const [query, search] = useState(local?.title || w.title)
   const [provider, setProvider] = useState('')
   const [manual, setManual] = useState<Candidate[]>()
@@ -196,7 +219,12 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
       const info = retry
         ? await lookUp(w, local!)
         : { state: result ? 'manual' : 'ignored', result, suggestions: choices }
-      await identify(w, 'save', { ...info, local, retry, copyTitle: libraryTitle(local!, info.result) })
+      const evidence=retry?('evidence' in info?info.evidence:undefined):result?'Escolha manual':'Ficha local'
+      const apply=result&&spread?others.map(item=>({work:item.id,previous:item.partPlan,
+        local:{...reviewedIdentity(item,localInfo(item)),evidence}})):[]
+      const saved=await identify(w, 'save', { ...info, local:{...local,evidence}, retry,apply,
+        expectedState:w.identification??null,expectedKey:meta(w).key??'', copyTitle: libraryTitle(local!, info.result) })
+      if(saved===false)throw Error('A identificação mudou durante a consulta. Reabra a ficha.')
       await api.refresh()
       set(false)
     } catch (e) {
@@ -211,13 +239,13 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
         className="textbtn"
         aria-label={'Identificação de ' + w.title}
         title="Conferir metadados"
-        onClick={() => set(true)}
+        onClick={() => {choose(undefined);include(false);set(true)}}
       >
         <BookSearch />
         {state === 'ambiguous' || state === 'unmatched' ? 'Conferir' : ''}
       </button>
       {show && (
-        <Modal title="Identificação da obra" close={() => !busy && set(false)}>
+        <Modal wide title="Identificação da obra" close={() => !busy && set(false)}>
           <div className="stack">
             <b>{local.title}</b>
             <small>
@@ -225,6 +253,7 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
                 .filter(Boolean)
                 .join(' · ')}
             </small>
+            {localInfo(w)?.evidence&&<small>{localInfo(w)?.evidence}</small>}
             <small style={{ overflowWrap: 'anywhere' }}>{w.path}</small>
             {/[\\/]Biblioteca[\\/]/i.test(w.path) && w.title !== copyTitle && (
               <button className="secondary" disabled={busy} onClick={renameCopy}>
@@ -258,12 +287,13 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
               />
               <button
                 className="secondary"
-                disabled={busy || !query.trim()}
+                disabled={busy || !query.trim() || !online(api)}
                 onClick={async () => {
                   wait(true)
                   fail('')
                   try {
                     const results = await searchCatalog({ ...local, title: query.trim() }, provider)
+                    choose(undefined)
                     setManual(results.choices)
                     if (!results.choices.length)
                       fail('Sem resultados. Experimente o título original ou outra grafia.')
@@ -277,14 +307,25 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
                 Buscar
               </button>
             </div>
-            {choices.map((item) => (
-              <button className="secondary" disabled={busy} key={item.key} onClick={() => save(item)}>
-                {meta(w).key === item.key ? '✓ ' : ''}
-                {[item.title || item.alt, item.kind, item.format, item.year, item.provider]
-                  .filter(Boolean)
-                  .join(' · ')}
+            {!online(api)&&<small>Para buscar novos resultados, ative os catálogos em Ajustes → Identificação.</small>}
+            <div className="int-candidates">{choices.map((item) => (
+              <button className="secondary" aria-pressed={candidate?.key===item.key} disabled={busy} key={item.key}
+                onClick={()=>choose(item)}>
+                {online(api)&&item.cover&&<img src={item.cover} referrerPolicy="no-referrer" loading="lazy" alt=""/>}
+                <span><b>{item.title||item.alt}</b><small>{[item.kind,item.format,item.year].filter(Boolean).join(' · ')}</small>
+                {credits(item)&&<small>{credits(item)}</small>}
+                <small>{meta(w).key===item.key?'✓ ':''}{item.provider} · {item.key}</small></span>
               </button>
-            ))}
+            ))}</div>
+            {candidate&&<div className="int-hint">
+              <b>Vincular a {candidate.title||candidate.alt}</b>
+              {!!others.length&&<label className="line"><input type="checkbox" checked={spread}
+                onChange={e=>include(e.target.checked)}/>Aplicar também a outras partes deste lote ({others.length})</label>}
+              {spread&&others.map(item=><small key={item.id}>{item.title} · {base(item.originalPath||item.path)}</small>)}
+              <button className="primary" disabled={busy} onClick={()=>save(candidate)}>
+                Confirmar identificação{spread?' · '+(1+others.length):''}
+              </button>
+            </div>}
             <div className="line filters">
               {online(api) && (
                 <button className="secondary" disabled={busy} onClick={() => save(undefined, true)}>

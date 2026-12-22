@@ -66,7 +66,7 @@ export function lateral(from: Route, to: Route) {
   if (from.tab !== to.tab) return false
   if (from.tab === 'Biblioteca') {
     const level = (q: string) =>
-      q.startsWith('id:') ? 'work' : q.startsWith('pasta:') ? 'folder' : 'collection'
+        q.startsWith('id:') ? 'work' : q.startsWith('franchise:') ? 'franchise' : q.startsWith('pasta:') ? 'folder' : 'collection'
     return level(from.seed) === level(to.seed)
   }
   return ['Cartões', 'Configurações'].includes(from.tab)

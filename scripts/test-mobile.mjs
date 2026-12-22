@@ -31,6 +31,57 @@ try {
   await p.reload()
   assert.equal(await p.locator('#course').count(), 0)
   await p.getByRole('button', { name: 'Abrir sessão' }).waitFor()
+  if (!process.argv[2]) {
+    mkdirSync('.test-output/mobile', { recursive: true })
+    const shot = async (name) => {
+      assert(await p.evaluate(() => document.body.scrollWidth <= innerWidth))
+      await p.screenshot({
+        path: '.test-output/mobile/' + name + '.png',
+        fullPage: true,
+        animations: 'disabled',
+      })
+    }
+    assert(await p.locator('#reveal').isHidden())
+    await p.locator('#new').click()
+    assert(await p.locator('#out').isHidden())
+    await p.locator('[name=term]').fill('桜')
+    await p.locator('[name=reading]').fill('さくら')
+    await p.locator('[name=definition]').fill('バラ科の落葉高木。春に淡い紅色や白い花をつける。')
+    await p.locator('[name=sentence]').fill('庭の花が咲いた。')
+    await p.locator('#create').click()
+    await p.getByText('Inclua o termo', { exact: false }).waitFor()
+    await p.locator('[name=sentence]').fill('庭の桜が咲いた。')
+    await p.locator('#preview-text mark').waitFor()
+    await shot('celular')
+    await p.setViewportSize({ width: 900, height: 720 })
+    await shot('tablet')
+    await p.locator('#create').click()
+    await p.locator('#study').waitFor()
+    await p.reload()
+    await p.locator('#study').click()
+    assert(await p.locator('#new').isHidden())
+    await p.locator('#reveal').click()
+    assert.equal(await p.locator('#term').innerText(), '桜')
+    await p.emulateMedia({ colorScheme: 'dark' })
+    await shot('tablet-revisao')
+    await p.setViewportSize({ width: 360, height: 780 })
+    await shot('celular-revisao')
+    await p.locator('#hard').click()
+    await p.locator('#end').waitFor()
+    await p.reload()
+    await p.locator('#send').waitFor()
+    const [d] = await Promise.all([p.waitForEvent('download'), p.locator('#send').click()])
+    const created = JSON.parse(readFileSync(await d.path(), 'utf8'))
+    assert.equal(created.kind, 'nagi-mobile-cards')
+    assert.equal(created.cards[0].term, '桜')
+    assert.equal(created.votes[0].card, created.cards[0].id)
+    assert.equal(created.votes[0].grade, 2)
+    await p.emulateMedia({ colorScheme: 'light' })
+    assert(await p.locator('#change').isHidden())
+    await shot('inicio')
+    await p.reload()
+    console.log('Criação, retomada, revisão e exportação offline em celular e tablet.')
+  }
   const data = {
     id: 'e17d2ba3-d1fb-4639-9b30-b4d70540f963',
     cards: [

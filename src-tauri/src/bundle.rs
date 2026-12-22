@@ -131,6 +131,9 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
 }
 pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Value> {
     let mut data = export_data(c, p)?;
+    if text(p,"deck").is_empty() && p["progress"]!=true && p["works"].as_array().is_none_or(|v| v.is_empty()) && (p["dictionary"]==true || p["voiceBank"]==true) {
+        data["resourcesOnly"] = json!(true);
+    }
     let mut assets = BTreeMap::<String, String>::new();
     let mut missing = 0;
     for &t in TABLES {
@@ -191,11 +194,18 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
             let d = dict::db(root)?;
             // Export only searchable definitions. The original database also holds import paths.
             d.execute("ATTACH DATABASE ? AS mobile", [dictfile.to_string_lossy()])?;
-            d.execute_batch("CREATE TABLE mobile.terms AS SELECT term,reading,definition,dict,score FROM terms
-       WHERE dict NOT IN (SELECT title FROM preferences WHERE enabled=0);
+            d.execute_batch("CREATE TABLE mobile.packages AS SELECT title,revision,entries FROM main.packages;
+       CREATE TABLE mobile.terms AS SELECT term,reading,definition,dict,score FROM main.terms;
+       CREATE TABLE mobile.meta AS SELECT term,reading,kind,dict,info FROM main.meta;
+       CREATE INDEX mobile.meta_idx ON meta(term);
        CREATE INDEX mobile.term_idx ON terms(term);CREATE INDEX mobile.read_idx ON terms(reading);DETACH DATABASE mobile;")?;
             zip.start_file("dictionary.sqlite", stored)?;
             std::io::copy(&mut File::open(&dictfile)?, &mut zip)?;
+        }
+        if p["voiceBank"] == true {
+            let bank = pronunciation::mobile_bank(c)?.context("Ative o banco android.db em Configurações → Pronúncia.")?;
+            zip.start_file("pronunciation.sqlite",stored)?;
+            std::io::copy(&mut File::open(bank)?, &mut zip)?;
         }
         zip.finish()?.sync_all()?;
         fs::rename(&temp, dest)?;

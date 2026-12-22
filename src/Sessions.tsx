@@ -1,7 +1,14 @@
+import './syncEditor.css'
 import { matchBook } from './textTiming'
 import { measureBook, voiceTiming, refineBook, chapterCues, type SyncMeta } from './narration'
 import { useEffect, useRef, useState } from 'react'
 import {
+  AudioLines,
+  Captions,
+  FolderOpen,
+  ChevronLeft,
+  Check,
+  ListMusic,
   Bookmark,
   ChevronRight,
   Download,
@@ -138,9 +145,10 @@ export function Inspector({
     Promise.all([
       call<{ term: string; level: string; reading: string }[]>('levels'),
       call<{ term: string }[]>('patterns'),
+      api.db.readerSession ? call<typeof api.db.cards>('readerStudyIndex') : api.db.cards,
     ])
-      .then(([levels, patterns]) => {
-        if (live) set(inspect(sentences, levels, patterns, api.db.cards))
+      .then(([levels, patterns, cards]) => {
+        if (live) set(inspect(sentences, levels, patterns, cards))
       })
       .catch((e) => fail(notifyError(e)))
     return () => {
@@ -325,6 +333,8 @@ export function SyncEditor({
   const [replace, allowReplace] = useState(false)
   const manualTimes = book && !!rows.length && (!meta || meta.manual)
   const row = parts[idx]
+  const [inspectTiming, setInspectTiming] = useState(rows.length > 0)
+  const reviewing = inspectTiming && !!row && !order
   useEffect(() => {
     if (!book || busy || parts.length || !meta || !rows.length) return
     update(rows)
@@ -419,6 +429,7 @@ export function SyncEditor({
           verify([])
           report('Tempos importados. Confira e salve.')
         }
+        setInspectTiming(true)
       } else {
         const bookLines = data.path
           ? (await import('./book')).epub(
@@ -463,6 +474,7 @@ export function SyncEditor({
       markEstimates([])
       verify(result.check)
       which(result.check[0] ?? 0)
+      setInspectTiming(true)
       report('Ouça os trechos antes de salvar. Os tempos atuais só serão substituídos ao salvar.')
     })
   const refine = () =>
@@ -527,6 +539,7 @@ export function SyncEditor({
       markEstimates([])
       verify([])
       which(0)
+      setInspectTiming(true)
       report(gaps.length + ' pausas detectadas. Confira os tempos antes de salvar.')
     })
   const output = () =>
@@ -567,115 +580,160 @@ export function SyncEditor({
         if (!busy) close()
       }}
     >
-      <div className="stack">
-        <div className="line filters">
-          {book ? (
-            <button className="secondary" disabled={busy} onClick={pick}>
-              <Headphones />
-              {audio ? 'Trocar áudio' : 'Vincular áudio'}
-            </button>
-          ) : (
-            <button className="secondary" onClick={() => file(false)} disabled={busy}>
-              <FileText />
-              Abrir EPUB ou TXT
-            </button>
-          )}
-          {book && (
-            <button className="secondary" disabled={busy} onClick={selectChapters}>
-              Vários arquivos
-            </button>
-          )}
-          {book && !!chapters?.length && (
-            <button
-              className="textbtn"
-              disabled={busy}
-              onClick={() => {
-                arrange(chapters)
-                allowReplace(false)
-              }}
-            >
-              Ordem dos capítulos
-            </button>
-          )}
-          <button className="secondary" disabled={busy || !audio} onClick={() => file(true)}>
-            Importar legenda
-          </button>
+      <div className="sync-editor">
+        <div className="sync-summary">
+          <div>
+            <Headphones />
+            <b>{w.title}</b>
+          </div>
           <small>
             {num(text.length)} frases · {time(duration || 0)}
           </small>
         </div>
-        {order && (
-          <section className="stack">
-            <ChapterOrder order={order} arrange={arrange} busy={busy} />
-            {manualTimes && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={replace}
-                  onChange={(e) => allowReplace(e.target.checked)}
-                />{' '}
-                Substituir os tempos manuais do livro ao preparar a nova sequência
-              </label>
-            )}
-            <div className="line">
-              <button
-                className="primary"
-                disabled={busy || (manualTimes && !replace)}
-                onClick={saveChapters}
-              >
-                Usar esta ordem e sincronizar
-              </button>
-              <button className="textbtn" disabled={busy} onClick={() => arrange(undefined)}>
-                Cancelar seleção
-              </button>
-            </div>
-          </section>
-        )}
-        <p>
-          A sincronização por voz compara a fala em japonês com o texto neste computador. Use os limites
-          abaixo para excluir uma introdução ou créditos.
-        </p>
-        <div className="line filters">
-          <label>
-            Início em segundos
-            <input type="number" min="0" value={from} onChange={(e) => begin(+e.target.value)} />
-          </label>
-          <label>
-            Fim em segundos
-            <input
-              type="number"
-              min="0"
-              placeholder={duration.toFixed(2)}
-              value={to || ''}
-              onChange={(e) => end(+e.target.value)}
-            />
-          </label>
-          <button
-            className="primary"
-            disabled={busy || !hasBook || !text.length || !duration || !audio}
-            onClick={speech}
-          >
-            Sincronizar por voz
+        <div className="sync-switch" role="group" aria-label="Narração">
+          <button aria-pressed={!reviewing} onClick={() => setInspectTiming(false)}>
+            <FolderOpen />
+            Arquivos e sincronização
           </button>
-          {book && !!estimates.length && (
-            <button className="secondary" disabled={busy || !audio || !duration} onClick={measure}>
-              Medir tempos · {estimates.length}
-            </button>
-          )}
-          {book && check.length > 0 && (
-            <button className="secondary" disabled={busy || !audio || !duration} onClick={refine}>
-              Refinar com Fushi
-            </button>
-          )}
           <button
-            className="secondary"
-            disabled={busy || !text.length || !duration || !audio}
-            onClick={sync}
+            disabled={!row || !!order || busy}
+            aria-pressed={reviewing}
+            onClick={() => setInspectTiming(true)}
           >
-            Alinhar pelas pausas
+            <Captions />
+            Conferir falas{check.length > 0 && <b>{check.length}</b>}
           </button>
         </div>
-        {notice && <small>{notice}</small>}
+        {!reviewing && (
+          <>
+            <section className="sync-files">
+              <h4>Arquivos</h4>
+              <div className="line filters">
+                {book ? (
+                  <button className="secondary" disabled={busy} onClick={pick}>
+                    <Headphones />
+                    {audio ? 'Trocar áudio' : 'Vincular áudio'}
+                  </button>
+                ) : (
+                  <button className="secondary" onClick={() => file(false)} disabled={busy}>
+                    <FileText />
+                    Abrir EPUB ou TXT
+                  </button>
+                )}
+                {book && (
+                  <button className="secondary" disabled={busy} onClick={selectChapters}>
+                    <ListMusic /> Vários arquivos
+                  </button>
+                )}
+                {book && !!chapters?.length && (
+                  <button
+                    className="textbtn"
+                    disabled={busy}
+                    onClick={() => {
+                      arrange(chapters)
+                      allowReplace(false)
+                    }}
+                  >
+                    Ordem dos capítulos
+                  </button>
+                )}
+                <button className="secondary" disabled={busy || !audio} onClick={() => file(true)}>
+                  <Captions />
+                  Importar legenda
+                </button>
+              </div>
+            </section>
+            {order && (
+              <section className="stack">
+                <ChapterOrder order={order} arrange={arrange} busy={busy} />
+                {manualTimes && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={replace}
+                      onChange={(e) => allowReplace(e.target.checked)}
+                    />{' '}
+                    Substituir os tempos manuais do livro ao preparar a nova sequência
+                  </label>
+                )}
+                <div className="line">
+                  <button
+                    className="primary"
+                    disabled={busy || (manualTimes && !replace)}
+                    onClick={saveChapters}
+                  >
+                    Usar esta ordem e sincronizar
+                  </button>
+                  <button className="textbtn" disabled={busy} onClick={() => arrange(undefined)}>
+                    Cancelar seleção
+                  </button>
+                </div>
+              </section>
+            )}
+            {!order && (
+              <section className="sync-times">
+                <h4>
+                  <AudioLines /> Intervalo da narração
+                </h4>
+                <p>
+                  Defina o trecho para ignorar a introdução ou os créditos. A comparação entre voz e
+                  texto é feita neste computador.
+                </p>
+                <div className="sync-fields">
+                  <label>
+                    Início em segundos
+                    <input type="number" min="0" value={from} onChange={(e) => begin(+e.target.value)} />
+                  </label>
+                  <label>
+                    Fim em segundos
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder={duration.toFixed(2)}
+                      value={to || ''}
+                      onChange={(e) => end(+e.target.value)}
+                    />
+                  </label>
+                </div>
+                <div className="line filters">
+                  <button
+                    className="primary"
+                    disabled={busy || !hasBook || !text.length || !duration || !audio}
+                    onClick={speech}
+                  >
+                    Sincronizar por voz
+                  </button>
+                  {book && !!estimates.length && (
+                    <button
+                      className="secondary"
+                      disabled={busy || !audio || !duration}
+                      onClick={measure}
+                    >
+                      Medir tempos · {estimates.length}
+                    </button>
+                  )}
+                  {book && check.length > 0 && (
+                    <button
+                      className="secondary"
+                      disabled={busy || !audio || !duration}
+                      onClick={refine}
+                    >
+                      Refinar com Fushi
+                    </button>
+                  )}
+                  <button
+                    className="secondary"
+                    disabled={busy || !text.length || !duration || !audio}
+                    onClick={sync}
+                  >
+                    Alinhar pelas pausas
+                  </button>
+                </div>
+              </section>
+            )}
+          </>
+        )}
+        {notice && <small role="status">{notice}</small>}
         {!!engine && !!parts.length && (
           <small>
             {engine} · {spoken.length - check.length} de {parts.length} frases com tempo · {check.length}{' '}
@@ -685,7 +743,11 @@ export function SyncEditor({
         {!!estimates.length && (
           <button
             className="textbtn"
-            onClick={() => which(estimates.find((i) => i > idx) ?? estimates[0])}
+            disabled={!!order || busy}
+            onClick={() => {
+              which(estimates.find((i) => i > idx) ?? estimates[0])
+              setInspectTiming(true)
+            }}
           >
             Conferir estimativas · {estimates.length}
           </button>
@@ -701,10 +763,11 @@ export function SyncEditor({
             Parar após este bloco
           </button>
         )}
-        {row && (
-          <section className="panel stack">
+        {reviewing && (
+          <section className="sync-review">
             <div className="line spread">
               <button className="textbtn" disabled={!idx} onClick={() => which(idx - 1)}>
+                <ChevronLeft />
                 Anterior
               </button>
               <b>
@@ -717,6 +780,7 @@ export function SyncEditor({
                 onClick={() => which(idx + 1)}
               >
                 Próxima
+                <ChevronRight />
               </button>
             </div>
             <input
@@ -754,18 +818,19 @@ export function SyncEditor({
                 onChange={(e) => change({ body: e.target.value })}
               />
             )}
-            <div className="line">
+            <div className="sync-fields">
               <label>
-                De
+                Início (s)
                 <input
                   type="number"
+                  min="0"
                   step=".05"
                   value={+row.s.toFixed(3)}
                   onChange={(e) => change({ s: +e.target.value })}
                 />
               </label>
               <label>
-                Até
+                Fim (s)
                 <input
                   type="number"
                   step=".05"
@@ -828,16 +893,17 @@ export function SyncEditor({
         <button
           className="secondary"
           onClick={output}
-          disabled={!parts.length || invalid || busy || !!check.length}
+          disabled={!parts.length || invalid || busy || !!check.length || !!order}
         >
           <Download />
           Exportar SRT
         </button>
         <button
           className="primary"
-          disabled={!parts.length || invalid || busy || !!check.length}
+          disabled={!parts.length || invalid || busy || !!check.length || !!order}
           onClick={() => run(() => apply(book ? parts : spoken, book ? estimates : undefined))}
         >
+          <Check />
           Salvar sincronização
         </button>
       </footer>

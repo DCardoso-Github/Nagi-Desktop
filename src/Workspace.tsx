@@ -2,9 +2,11 @@ import { useRef, useState, useEffect, useMemo, type ReactNode } from 'react'
 import {
   Pin,
   PinOff,
+  ChevronRight,
   X,
   ArrowUp,
   ArrowDown,
+  ExternalLink,
   Maximize2,
   Minimize2,
   Layers3,
@@ -13,7 +15,7 @@ import {
 } from 'lucide-react'
 import { type Services, Modal, High } from './ui'
 import { deckGroups } from './deckGroups'
-import { type Data, type Work } from './core'
+import { type Data } from './core'
 import { CardExplorer, type Location } from './CardExplorer'
 import { type Pin as Link, shiftItem, choosePin } from './navigation'
 import { usePreference } from './preferences'
@@ -27,6 +29,7 @@ export function Dock({
   children,
   pinned,
   onPin,
+  detach,
 }: {
   db: Data
   name: string
@@ -35,6 +38,7 @@ export function Dock({
   children: ReactNode
   pinned: boolean
   onPin: (v: boolean) => void
+  detach?: () => void
 }) {
   const [width, resize] = usePreference(db, 'width.' + area, 340)
   const [large, expand] = useState(false)
@@ -108,6 +112,16 @@ export function Dock({
           >
             {large ? <Minimize2 /> : <Maximize2 />}
           </button>
+          {detach && (
+            <button
+              className="icon"
+              title="Abrir capturas em outra janela"
+              aria-label="Abrir capturas em outra janela"
+              onClick={detach}
+            >
+              <ExternalLink />
+            </button>
+          )}
           <button className="icon" title="Fechar painel" onClick={close}>
             <X />
           </button>
@@ -262,10 +276,17 @@ export function Shortcuts({
     </Modal>
   )
 }
-export function Captures({ api, stage }: { api: Services; stage: (w: Work) => void }) {
+export function Captures({
+  api,
+  filter,
+  select,
+}: {
+  api: Services
+  filter: string
+  select: (value: string) => void
+}) {
   const { db } = api
-  const [filter, select] = useState(''),
-    [entry, show] = useState<Location>()
+  const [entry, show] = useState<Location>()
   const rows = useMemo(() => {
     const cards = new Map(db.cards.map((c) => [c.id, c])),
       examples = new Map(db.examples.map((e) => [e.id, e])),
@@ -277,24 +298,31 @@ export function Captures({ api, stage }: { api: Services; stage: (w: Work) => vo
       return e && card ? [{ e, card, work, session: r.session }] : []
     })
   }, [db])
-  const visible = rows.filter((r) => !filter || r.e.work === filter)
+  const current = rows.some((r) => r.e.work === filter) ? filter : ''
+  const visible = rows.filter((r) => !current || r.e.work === current)
   const works = Array.from(new Map(rows.map((r) => [r.e.work, r.work])).entries())
   return (
     <>
-      <select aria-label="Obra das capturas" value={filter} onChange={(e) => select(e.target.value)}>
-        <option value="">Todas as obras</option>
-        {works.map(([id, w]) => (
-          <option key={id} value={id}>
-            {w ? titleOf(w) : id}
-          </option>
-        ))}
-      </select>
+      <div className="capture-controls">
+        <select aria-label="Obra das capturas" value={current} onChange={(e) => select(e.target.value)}>
+          <option value="">Todas as obras</option>
+          {works.map(([id, w]) => (
+            <option key={id} value={id}>
+              {w ? titleOf(w) : id}
+            </option>
+          ))}
+        </select>
+        <small>
+          {visible.length} {visible.length === 1 ? 'captura' : 'capturas'}
+        </small>
+      </div>
       <div className="capture-list">
         {!visible.length && <p>Os cartões criados durante a imersão aparecerão aqui.</p>}
         {visible.map(({ e, card, work, session }) => (
           <button
             key={e.id}
             data-session={session}
+            aria-haspopup="dialog"
             onClick={() =>
               show({
                 card,
@@ -306,7 +334,8 @@ export function Captures({ api, stage }: { api: Services; stage: (w: Work) => vo
           >
             <span className="line">
               <b lang="ja">{card.term}</b>
-              <small>{card.reading}</small>
+              <small lang="ja">{card.reading}</small>
+              <ChevronRight aria-hidden="true" className="capture-open" />
             </span>
             <span lang="ja">
               <High ex={e} />
@@ -318,15 +347,7 @@ export function Captures({ api, stage }: { api: Services; stage: (w: Work) => vo
           </button>
         ))}
       </div>
-      {entry && (
-        <CardExplorer
-          api={api}
-          entry={entry}
-          grouped={false}
-          source={stage}
-          close={() => show(undefined)}
-        />
-      )}
+      {entry && <CardExplorer api={api} entry={entry} grouped={false} close={() => show(undefined)} />}
     </>
   )
 }

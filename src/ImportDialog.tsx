@@ -1,133 +1,488 @@
-import { useEffect, useRef, useState } from 'react'
-import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowLeft, FilePlus2, FolderOpen, FolderPlus, BookOpen, Headphones, Tv, Check, X, Layers3 } from 'lucide-react'
-import { Modal, type Services } from './ui'
-import { base, call, mediaFiles, notifyError, num } from './core'
-import { library, wake } from './processing'
-import { type ImportRow, importRow, importQueue, newPaths, pending, queue } from './batchImport'
+import { useState, useMemo } from 'react'
+import {
+  ArrowLeft,
+  FilePlus2,
+  FolderOpen,
+  FolderPlus,
+  Check,
+  CircleCheck,
+  Layers3,
+  Copy,
+  Link2,
+  ArrowDown01,
+  ArchiveRestore,
+  Undo2,
+  AlertCircle,
+  Files,
+  Save,
+  Trash2,
+  ChevronRight,
+  Clock3,
+  LibraryBig,
+  History,
+  X,
+} from 'lucide-react'
+import { Modal, iconOf } from './ui'
+import { base, num } from './core'
+import { compareRows, pending, needsReader, type ImportRow } from './batchImport'
+import { useBatchImport, type ImportProps } from './useBatchImport'
+import { ImportDetails, sizeText } from './ImportDetails'
+import { partName } from './partPlan'
+import './design/intake.css'
 
-export function BatchImport({api,paths,close,back}:{api:Services;paths:string[];close:()=>void;back:()=>void}) {
-  const [rows,set]=useState<ImportRow[]>([])
-  const [status,say]=useState('')
-  const [error,fail]=useState('')
-  const [busy,wait]=useState(false)
-  const [done,progress]=useState(0)
-  const [total,plan]=useState(0)
-  const [page,turn]=useState(0)
-  const stop=useRef(false)
-  const selected=queue(rows)
-  const all=rows.filter(pending)
-  const failed=rows.filter(r=>r.state==='error').length
-  const count=(s:ImportRow['state'])=>num(rows.filter(r=>r.state===s).length)
-  const pageSize=60
-  const current=Math.min(page,Math.max(0,Math.ceil(rows.length/pageSize)-1))
-  const patch=(row:ImportRow)=>set(old=>old.map(r=>r.path===row.path?row:r))
-  function begin() {stop.current=false;wait(true);progress(0);plan(0);fail('')}
-  async function add(source:'folder'|'files'|string[]) {
-    begin()
-    try {
-      say('Selecionando arquivos…')
-      let files:string[]
-      if (source==='folder') {
-        const folder=await open({directory:true,multiple:false,title:'Incluir pasta e subpastas'})
-        if(!folder)return
-        say('Procurando obras nas subpastas…')
-        files=await library<string[]>('importPaths',{folder})
-      } else if(source==='files') {
-        const result=await open({multiple:true,title:'Escolha obras, volumes ou episódios',filters:[{name:'Obras',extensions:mediaFiles}]})
-        if(!result)return
-        files=result
-      } else files=source
-      const fresh=newPaths(rows,files)
-      if(!fresh.length)throw Error(files.length?'Esses arquivos já estão na lista.':'Nenhuma obra compatível nesta pasta.')
-      plan(fresh.length)
-      const list:ImportRow[]=[]
-      for(const path of fresh){
-        if(stop.current)break
-        if(list.length%32===0 || /\.epub$/i.test(path)){
-          say('Identificando '+base(path))
-          progress(list.length)
-          if(list.length)await new Promise(resolve=>setTimeout(resolve,0))
-        }
-        try{
-          list.push(importRow(path,/\.epub$/i.test(path)?await library<string>('epubKind',{path}):undefined))
-        }catch(e){ list.push({...importRow(path),state:'error',checked:false,error:notifyError(e)}) }
-      }
-      set([...rows,...list])
-      turn(Math.floor(rows.length/pageSize))
-    }catch(e){fail(notifyError(e))}
-    finally{wait(false);say('')}
+const perPage = 45
+type Tab = 'all' | 'ready' | 'copies' | 'drafts' | 'done'
+const unit = (n: number, label: string, plural = label + 's') =>
+  num(n) + ' ' + (n === 1 ? label : plural)
+export function BatchImport(props: ImportProps) {
+  const m = useBatchImport(props)
+  const { rows, receipts, review, external, undo, busy, catalog } = m
+  const { issues, duplicates, executable, drafts } = review
+  const [discard, confirm] = useState('')
+  const [selection, select] = useState('')
+  const [tab, filter] = useState<Tab>('all')
+  const [page, turn] = useState(0)
+  const [sorted, order] = useState(true)
+  const live = receipts.filter((i) => !i.trashed)
+  const trashed = receipts.length - live.length
+  const eligible = rows.filter((r) => pending(r) && !!r.inspection)
+  const waiting = rows.some(pending)
+  const active = rows.length > 0 || receipts.length > 0
+  const copies = rows.filter((r) => duplicates.has(r.path) || r.state === 'exists')
+  const completed = rows.filter((r) => r.state === 'done')
+  const groups = { all: rows, ready: executable, copies, drafts, done: completed }
+  const counts: [Tab, typeof Files, string][] = [
+    ['all', Files, 'Todos · ' + rows.length],
+    ['ready', CircleCheck, unit(executable.length, 'pronto')],
+    ['copies', Copy, unit(copies.length, 'cópia')],
+    ['drafts', Clock3, unit(drafts.length, 'rascunho')],
+    ['done', LibraryBig, unit(completed.length, 'importado')],
+  ]
+  const currentTab = groups[tab].length ? tab : 'all'
+  const list = groups[currentTab]
+  const ordered = useMemo(() => (sorted ? [...list].sort(compareRows) : list), [list, sorted])
+  const current = Math.min(page, Math.max(0, Math.ceil(ordered.length / perPage) - 1))
+  const visible = ordered.slice(current * perPage, (current + 1) * perPage)
+  const focus = visible.find((r) => r.path === selection) ?? visible[0]
+  function reset(next: Tab = 'all') {
+    filter(next)
+    turn(0)
+    select('')
   }
-  useEffect(()=>{if(paths.length)void add(paths)},[])
-  async function run() {
-    if(busy||!selected.length)return
-    begin()
-    plan(selected.length)
-    let changed=false
-    try {
-      await importQueue(rows,row=>{
-        say('Importando '+base(row.path))
-        return call<string|null>('addWork',{title:row.title.trim(),path:row.path,kind:row.kind,skipExisting:true})
-      },(row,n)=>{
-        if(row.state==='done') changed=true
-        patch(row)
-        progress(n)
-      },()=>stop.current)
-      if(changed){wake();await api.refresh()}
-    } catch(e){fail(notifyError(e))}
-    finally{wait(false);say(stop.current?'Importação interrompida. Os itens concluídos foram mantidos.':'')}
+  const hide = () => {
+    if (!busy) {
+      if (undo) m.cancelUndo()
+      else if (waiting) void m.save()
+      else props.close()
+    }
   }
-  return <Modal title="Importar em lote" wide close={()=>{if(!busy)close()}} heading={<span className="dialog-name"><FolderPlus/> Importar em lote</span>}>
-    <div className="batch-view">
-      <p>Selecione obras, episódios e volumes de vários tipos. Cada áudio será uma obra. Para reunir capítulos, use Escuta.</p>
-      <div className="batch-tools">
-        <button className="secondary" disabled={busy} onClick={()=>void add('files')}><FilePlus2/>Adicionar arquivos</button>
-        <button className="secondary" disabled={busy} onClick={()=>void add('folder')}><FolderOpen/>Incluir pasta</button>
-        <span className="grow"/><small>{num(rows.length)} na lista</small>
-      </div>
-      {!rows.length && !busy && <div className="batch-intro"><Layers3/><b>Vídeos, mangás, novels e áudio</b>
-        <p>O Nagi inclui as subpastas uma vez. Imagens soltas ficam de fora da busca em pastas. Para incluí-las, use Adicionar arquivos.</p></div>}
-      {!!rows.length && <>
-        <div className="batch-tools">
-          <label><input type="checkbox" checked={!!all.length&&selected.length===all.length} disabled={busy||!all.length}
-            onChange={e=>set(rows.map(r=>pending(r)?{...r,checked:e.target.checked}:r))}/>Selecionar todos</label>
-          <span className="grow"/>
-          <small role="status">{count('done')} importados · {count('exists')} já existentes · {failed} com erro</small>
-        </div>
-        <div className="batch-list" key={current}>
-          {rows.slice(current*pageSize,(current+1)*pageSize).map(row=>{
-            const Icon=row.kind==='Vídeo'?Tv:row.kind==='Escuta'?Headphones:BookOpen
-            const ready=pending(row)
-            return <article key={row.path} data-state={row.state}>
-              {ready?<input type="checkbox" aria-label={'Incluir '+base(row.path)} disabled={busy} checked={row.checked}
-                onChange={e=>patch({...row,checked:e.target.checked})}/>:<Check/>}
-              <span><Icon/>{row.kind}</span>
-              <div><input aria-label={'Título de '+base(row.path)} value={row.title} disabled={busy||!ready}
-                onChange={e=>patch({...row,title:e.target.value})}/>
-                <small title={row.path}>{base(row.path)}</small>
-                {row.error && <small role="alert">{row.error}</small>}</div>
-              {ready?<button className="icon" aria-label={'Retirar '+base(row.path)} disabled={busy}
-                onClick={()=>set(rows.filter(x=>x!==row))}><X/></button>:<small>{row.state==='done'?'Importado':'Já existe'}</small>}
-            </article>
-          })}
-        </div>
-        {rows.length>pageSize && <div className="batch-tools">
-          <button disabled={!current} onClick={()=>turn(current-1)}>Anterior</button>
-          <small>{current+1} / {Math.ceil(rows.length/pageSize)}</small>
-          <button disabled={(current+1)*pageSize>=rows.length} onClick={()=>turn(current+1)}>Próxima</button>
-        </div>}
-      </>}
-      {busy && <progress max={total||1} value={total?done:undefined}/>}
-      {status && <small role="status">{status}</small>}
-      {error && <p role="alert">{error}</p>}
-      <footer>
-        {busy ? <button className="secondary" onClick={()=>{stop.current=true;say('Parando após o arquivo atual…')}}>Interromper</button>:<>
-          {!rows.some(r=>!pending(r)) && <button className="textbtn" onClick={back}><ArrowLeft/>Voltar</button>}
-          <span className="grow"/>
-          <button className="secondary" onClick={close}>Fechar</button>
-          {!!all.length && <button className="primary" disabled={!selected.length||selected.some(r=>!r.title.trim())} onClick={()=>void run()}>Importar {num(selected.length)}</button>}
-        </>}
-      </footer>
+  const add = (source: 'folder' | 'files') => {
+    reset()
+    void m.add(source)
+  }
+  const controls = (
+    <div className="int-line">
+      <button className={active ? 'secondary' : 'primary'} disabled={busy} onClick={() => add('files')}>
+        <FilePlus2 />
+        Adicionar arquivos
+      </button>
+      <button className="secondary" disabled={busy} onClick={() => add('folder')}>
+        <FolderOpen />
+        Incluir pasta
+      </button>
     </div>
-  </Modal>
+  )
+  function line(row: ImportRow) {
+    const Icon = iconOf(row.kind)
+    const copy = duplicates.get(row.path)
+    const issue = row.error || issues.get(row.path)
+    const flag =
+      row.state === 'done'
+        ? 'done'
+        : row.state === 'exists' || copy
+          ? 'copies'
+          : issue || !row.checked
+            ? 'drafts'
+            : 'ready'
+    const label =
+      row.state === 'done'
+        ? 'Importado'
+        : row.state === 'exists'
+          ? row.inspection?.duplicate === 'trash'
+            ? 'Na Lixeira'
+            : 'Já existe'
+          : copy
+            ? 'Cópia'
+            : row.reconfirm
+              ? 'Origem alterada'
+              : row.error
+                ? 'Verificar'
+                : !row.checked
+                  ? 'Rascunho'
+                  : needsReader(row)
+                    ? 'Escolher leitor'
+                    : issue
+                      ? 'Conferir'
+                      : 'Pronto'
+    const { number, season, axis } = row.plan
+    const meta = copy
+      ? 'Mesmo conteúdo de ' + base(copy)
+      : [
+          needsReader(row) ? 'EPUB' : row.kind,
+          season ? 'Temp. ' + season : '',
+          number != null ? partName[axis] + ' ' + number : '',
+          row.plan.edition,
+          row.inspection && sizeText(row.inspection.bytes),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+    return (
+      <article className="import-file" data-current={row === focus} data-flag={flag} key={row.path}>
+        {pending(row) ? (
+          <input
+            type="checkbox"
+            aria-label={'Incluir ' + base(row.path)}
+            disabled={!row.inspection || !!row.error}
+            checked={row.checked}
+            onChange={(e) => m.patch({ ...row, checked: e.target.checked })}
+          />
+        ) : (
+          <Check />
+        )}
+        <button
+          className="int-row"
+          aria-pressed={row === focus}
+          onClick={() => select(row.path)}
+          title={row.path}
+        >
+          <span className="int-icon" data-axis={axis}>
+            <Icon />
+          </span>
+          <span className="int-name">
+            <b>{base(row.path)}</b>
+            <small>{meta}</small>
+          </span>
+          <span className="int-tag">{label}</span>
+          <ChevronRight />
+        </button>
+        {pending(row) && (
+          <button
+            className="icon int-remove"
+            aria-label={'Retirar ' + base(row.path)}
+            title="Retirar do lote"
+            onClick={() => m.set(rows.filter((r) => r.path !== row.path))}
+          >
+            <X />
+          </button>
+        )}
+      </article>
+    )
+  }
+  return (
+    <Modal
+      title="Importar em lote"
+      wide
+      close={hide}
+      heading={
+        <span className="dialog-name">
+          {undo ? <Undo2 /> : <FolderPlus />}
+          {undo ? 'Desfazer importação' : active ? 'Conferir importação' : 'Importar em lote'}
+        </span>
+      }
+    >
+      <div className="import-view intake">
+        {undo ? (
+          <>
+            <div className="int-hint">
+              <b>Enviar {unit(undo.items.length, 'item', 'itens')} à Lixeira?</b>
+              <p>
+                Somente estes itens ativos do lote serão removidos. Os originais, os cartões e os
+                rascunhos serão preservados.
+              </p>
+            </div>
+            <div className="arrange-list">
+              {undo.items.map((item) => {
+                const choice = item.plan ? JSON.parse(item.plan) : null
+                return (
+                  <div className="arrange-line" key={item.work}>
+                    <ArchiveRestore />
+                    <div>
+                      <strong>{item.title}</strong>
+                      <small>
+                        {[item.kind, choice?.edition, item.path].filter(Boolean).join(' · ')}
+                      </small>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <footer>
+              <button className="secondary" disabled={busy} onClick={m.cancelUndo}>
+                Cancelar
+              </button>
+              <button className="primary danger" disabled={busy} onClick={() => void m.revert()}>
+                <Trash2 />
+                Enviar à lixeira
+              </button>
+            </footer>
+          </>
+        ) : (
+          <>
+            {!active && !busy && (
+              <>
+                <div className="int-start">
+                  <span className="int-icon">
+                    <Layers3 />
+                  </span>
+                  <h2>Adicione obras à Biblioteca</h2>
+                  <p>
+                    Escolha vídeos, mangás, livros e áudios juntos. Confira a ordem e as cópias antes de
+                    importar.
+                  </p>
+                  {controls}
+                </div>
+                {!!catalog.list.length && (
+                  <section className="int-drafts" aria-label="Rascunhos">
+                    <b>Continuar uma importação</b>
+                    {catalog.list.map((d) => (
+                      <article key={d.batch}>
+                        <Clock3 />
+                        <div>
+                          <b>{d.title || 'Sem título'}</b>
+                          <small>
+                            {discard === d.batch
+                              ? 'Os itens importados serão mantidos.'
+                              : unit(d.total, 'arquivo') +
+                                ' · ' +
+                                new Date(d.saved).toLocaleString('pt-BR')}
+                          </small>
+                        </div>
+                        {discard === d.batch ? (
+                          <>
+                            <button className="textbtn" onClick={() => confirm('')}>
+                              Cancelar
+                            </button>
+                            <button className="secondary" onClick={() => void m.recover(d, true)}>
+                              Descartar pendências
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button className="textbtn" onClick={() => confirm(d.batch)}>
+                              Descartar
+                            </button>
+                            <button className="secondary" onClick={() => void m.recover(d)}>
+                              Retomar lote
+                            </button>
+                          </>
+                        )}
+                      </article>
+                    ))}
+                  </section>
+                )}
+                {!!catalog.recent?.length && (
+                  <details className="int-drafts">
+                    <summary>Importações recentes · {catalog.recent.length}</summary>
+                    {catalog.recent.map((d) => (
+                      <article key={d.batch}>
+                        <History />
+                        <div>
+                          <b>{d.title}</b>
+                          <small>{unit(d.total, 'item ativo', 'itens ativos')}</small>
+                        </div>
+                        <button className="secondary" onClick={() => void m.showUndo(d.batch)}>
+                          <Undo2 />
+                          Desfazer lote
+                        </button>
+                      </article>
+                    ))}
+                  </details>
+                )}
+              </>
+            )}
+            {active && (
+              <>
+                <div className="int-top">
+                  {controls}
+                  <div className="int-storage" role="group" aria-label="Armazenamento do lote">
+                    <button
+                      aria-pressed={!external}
+                      disabled={busy || !!receipts.length}
+                      onClick={() => m.link(false)}
+                    >
+                      <Copy />
+                      Copiar para a biblioteca
+                    </button>
+                    <button
+                      aria-pressed={external}
+                      disabled={busy || !!receipts.length}
+                      onClick={() => m.link(true)}
+                    >
+                      <Link2 />
+                      Manter na origem
+                    </button>
+                  </div>
+                </div>
+                {!!receipts.length && (
+                  <div className="int-summary" role="status">
+                    <CircleCheck />
+                    {unit(live.length, 'item ativo', 'itens ativos')} neste lote
+                    {trashed > 0 && ' · ' + trashed + ' na Lixeira'}
+                    {drafts.length > 0 && ' · ' + unit(drafts.length, 'pendência')}
+                  </div>
+                )}
+                <div className="int-filters" role="group" aria-label="Filtrar lote">
+                  {counts.map(
+                    ([key, Icon, label]) =>
+                      (key === 'all' || !!groups[key].length) && (
+                        <button key={key} aria-pressed={key === currentTab} onClick={() => reset(key)}>
+                          <Icon />
+                          {label}
+                        </button>
+                      ),
+                  )}
+                </div>
+                {!!rows.length && (
+                  <div className="int-layout" inert={busy}>
+                    <div className="int-index">
+                      <div className="int-heading">
+                        <label>
+                          <input
+                            type="checkbox"
+                            disabled={!eligible.length}
+                            checked={!!eligible.length && eligible.every((r) => r.checked)}
+                            onChange={(e) =>
+                              m.set(
+                                rows.map((r) =>
+                                  pending(r) && r.inspection ? { ...r, checked: e.target.checked } : r,
+                                ),
+                              )
+                            }
+                          />
+                          Selecionar todo o lote
+                        </label>
+                        <button
+                          className="textbtn"
+                          aria-pressed={sorted}
+                          onClick={() => {
+                            order(!sorted)
+                            turn(0)
+                          }}
+                        >
+                          <ArrowDown01 />
+                          {sorted ? 'Por parte' : 'Ordem dos arquivos'}
+                        </button>
+                      </div>
+                      <div className="int-scroll" key={currentTab + current}>
+                        {visible.map(line)}
+                      </div>
+                      {ordered.length > perPage && (
+                        <div className="int-line">
+                          <button
+                            className="textbtn"
+                            disabled={!current}
+                            onClick={() => turn(current - 1)}
+                          >
+                            Anterior
+                          </button>
+                          <small>
+                            {current + 1} / {Math.ceil(ordered.length / perPage)}
+                          </small>
+                          <button
+                            className="textbtn"
+                            disabled={(current + 1) * perPage >= ordered.length}
+                            onClick={() => turn(current + 1)}
+                          >
+                            Próxima
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {focus && <ImportDetails key={focus.path} row={focus} m={m} props={props} />}
+                  </div>
+                )}
+              </>
+            )}
+            {busy && (
+              <progress
+                aria-label="Progresso do lote"
+                max={m.total || 1}
+                value={m.total ? m.done : undefined}
+              />
+            )}
+            {m.status && <small role="status">{m.status}</small>}
+            <footer>
+              {busy ? (
+                <>
+                  <span className="grow">{m.total ? m.done + ' / ' + m.total : ''}</span>
+                  {m.total > 0 && (
+                    <button className="secondary" onClick={m.interrupt}>
+                      Interromper
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {!!live.length ? (
+                    <button className="textbtn" onClick={() => void m.showUndo()}>
+                      <Undo2 />
+                      Desfazer lote
+                    </button>
+                  ) : (
+                    !active && (
+                      <button className="textbtn" onClick={props.back}>
+                        <ArrowLeft />
+                        Voltar
+                      </button>
+                    )
+                  )}
+                  <div className="grow">
+                    {waiting && (
+                      <small>
+                        {external
+                          ? 'A origem precisa continuar acessível.'
+                          : sizeText(review.bytes) + ' em cópias · Originais preservados'}
+                        {drafts.length > 0 && (
+                          <span>{unit(drafts.length, 'item ficará', 'itens ficarão')} em rascunho</span>
+                        )}
+                      </small>
+                    )}
+                  </div>
+                  {waiting ? (
+                    <>
+                      <button className="secondary" onClick={() => void m.save()}>
+                        <Save />
+                        Salvar rascunho
+                      </button>
+                      <button
+                        className="primary"
+                        disabled={!executable.length}
+                        onClick={() => {
+                          reset()
+                          void m.run()
+                        }}
+                      >
+                        Importar {num(executable.length)}
+                        <ChevronRight />
+                      </button>
+                    </>
+                  ) : (
+                    <button className="primary" onClick={props.close}>
+                      Fechar
+                    </button>
+                  )}
+                </>
+              )}
+            </footer>
+          </>
+        )}
+        {m.error && (
+          <div role="alert">
+            <AlertCircle />
+            {m.error}
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
 }

@@ -1,3 +1,4 @@
+import { grammarSections, studyNote } from './grammarGuide'
 import { describe, it, expect } from 'vitest'
 import { initial, type Card } from './core'
 import { areas, activity, course, coverage, grammarLevel, levels, starter, type Syllabus } from './jlpt'
@@ -14,7 +15,8 @@ const card = (term: string, reading: string): Card =>
   }) as Card
 describe('Trilha JLPT', () => {
   it('todas as frases permitem destaque literal do alvo e cobrem os cinco níveis', () => {
-    expect(starter).toHaveLength(101)
+    expect(starter).toHaveLength(102)
+    for (const lesson of starter.filter(row => row.grammar)) expect(studyNote(lesson.term)).toHaveLength(2)
     for (const row of starter) {
       expect(row.example).toContain(row.term)
       expect(levels).toContain(row.level)
@@ -100,4 +102,24 @@ it('deduplica tempos sobrepostos e separa os dias locais', () => {
   }))
   const { week } = activity({ ...initial, sessions }, new Date(stamp + 200000))
   expect(week.slice(-2).map((d) => d.minutes)).toEqual([2, 2])
+})
+
+it('organiza o verbete japonês sem repetir o título nem perder exemplos e títulos desconhecidos', () => {
+  expect(grammarSections('【【JLPT N１】文法・例文：かたわら 】\r\n[意味]\n一方で\n［接続］V + かたわら\nN + のかたわら\n【例文】教えるかたわら、本を書く。\n[出典] 本')).toEqual([
+    {title:'Sentido',lines:['一方で']},
+    {title:'Formação',lines:['V + かたわら','N + のかたわら']},
+    {title:'Exemplos',lines:['教えるかたわら、本を書く。']},
+    {title:'出典',lines:['本']},
+  ])
+  expect(grammarSections('apesar de')).toEqual([{title:'Sentido',lines:['apesar de']}])
+  expect(studyNote('〜かたわら')?.[0]).toContain('のかたわら')
+  expect(studyNote('constructor')).toBeUndefined()
+})
+
+it('separa seções sem colchetes após os metadados de nível do JLPT', () => {
+  expect(grammarSections('【   【JLPT N４】文法・例文：〜って  】\n[意味]\n定義\n[JLPT レベル]\nN4\n例文\nAってB\n類似文型\n例の表現')).toEqual([
+    {title:'Sentido',lines:['定義']},
+    {title:'Exemplos',lines:['AってB']},
+    {title:'Construções semelhantes',lines:['例の表現']},
+  ])
 })

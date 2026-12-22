@@ -25,6 +25,12 @@ button:active{filter:brightness(1.2)}button:disabled{opacity:.4}
 #next{flex:none}#phrase{background:#3a253a;color:#fcaed0}
 small,p{color:#b9b5cc}#out{width:100%;background:#262438;color:#d4caff;margin-top:16px}
 [hidden]{display:none!important}#end{text-align:center;padding:60px 10px}footer{font-size:13px}
+#grades{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:20px}
+#grades button{min-height:48px;padding:10px 3px;font-size:14px}#hard{background:#443323;color:#ffcf83}#easy{background:#243953;color:#aed6ff}
+button:focus-visible{outline:3px solid #aa96fd;outline-offset:2px}
+#answer>.line:has(button:disabled+button:disabled){display:none}
+#answer>#term{font-size:clamp(32px,6vw,44px);font-weight:650}
+@media(min-width:760px){main{max-width:800px;padding-top:6vh}article{padding:30px}#card:has(#picture:not([hidden])) #answer:not([hidden]){display:grid;grid-template-columns:1fr 1fr;align-items:center;column-gap:24px}#picture{grid-column:2;grid-row:1/4}}
 </style></head>
 <body>
 <main><header><strong><span>凪</span> Nagi</strong><small id="count"></small></header>
@@ -35,7 +41,7 @@ small,p{color:#b9b5cc}#out{width:100%;background:#262438;color:#d4caff;margin-to
 <div id="sentence" lang="ja"></div>
 <div id="detail" hidden><div class="line"><small id="source"></small><button id="next">Outro exemplo</button></div><div id="definition"></div></div>
 <button id="reveal">Mostrar resposta</button>
-<div class="line" id="grades" hidden><button id="again">Errei</button><button id="good">Bom</button></div>
+<div class="line" id="grades" hidden><button id="again">Errei</button><button id="hard">Difícil</button><button id="good">Bom</button><button id="easy">Fácil</button></div>
 </article>
 <div id="end" hidden><strong>Sessão concluída</strong><p>Salve o arquivo de respostas para atualizar sua agenda no computador.</p></div>
 <footer>
@@ -68,7 +74,7 @@ function show(back=false){
  const c=pack.cards[votes.length],done=!c
  get('bar').max=pack.cards.length;get('bar').value=votes.length
  set('count',votes.length+' / '+pack.cards.length)
- get('out').disabled=!votes.length
+ get('out').disabled=!votes.length && !(typeof manual!=='undefined' && manual)
  get('card').hidden=done;get('end').hidden=!done
  if(!persist)set('message','Este navegador não retém os dados locais. Salve as respostas antes de sair.')
  if(done)return
@@ -77,7 +83,7 @@ function show(back=false){
  const mark=document.createElement('mark');mark.textContent=front?e.focus:e.target
  get('sentence').replaceChildren(text.slice(0,offset),mark,text.slice(offset+mark.textContent.length))
  get('picture').hidden=!e.image;if(e.image)get('picture').src=e.image
- set('term',c.term);set('reading',c.reading);set('definition',[e.translation,c.definition].filter(Boolean).join('\n'));set('source',e.title)
+ set('term',c.term);set('reading',c.reading);set('definition',[e.translation,c.definition].filter(Boolean).join('\n'));set('source',e.title||'')
  get('word').disabled=!c.word;get('phrase').disabled=!e.voice
  get('word').onclick=()=>listen(c.word);get('phrase').onclick=()=>listen(e.voice)
  set('word','Palavra'+(c.synthetic?' · voz sintética':''));set('phrase','Frase'+(e.synth?' · voz sintética':''))
@@ -98,8 +104,9 @@ get('reveal').onclick=()=>{
  const e=c.examples[example%c.examples.length]
  if(c.kind!=='grammar')listen(c.synthetic?'':c.word,e.synth?'':e.voice)
 }
-get('again').onclick=()=>apply(1);get('good').onclick=()=>apply(3)
+get('again').onclick=()=>apply(1);get('hard').onclick=()=>apply(2);get('good').onclick=()=>apply(3);get('easy').onclick=()=>apply(4)
 get('out').onclick=()=>{
+ if(typeof manual!=='undefined' && manual){exportCards(pack,votes);return}
  const a=document.createElement('a')
  a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,id:pack.id,votes})],{type:'application/json'}))
  a.download='Nagi-respostas-'+pack.id.slice(0,8)+'.json'

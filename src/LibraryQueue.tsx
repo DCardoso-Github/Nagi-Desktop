@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
-import { FolderPlus, Pause, Play, RefreshCw, Trash2, ArrowUp } from 'lucide-react'
+import { useMemo, useState, useEffect } from 'react'
+import { FolderPlus, Pause, Play, RefreshCw, Trash2, Cpu, ChevronDown, ListChecks } from 'lucide-react'
+import { QueueList } from './QueueList'
 import { open } from '@tauri-apps/plugin-dialog'
 import { time, call, notifyError, mastery, type Cue } from './core'
 import type { Services } from './ui'
@@ -13,38 +14,29 @@ type Proposal = {
   pos: number
   reason: string
 }
-type Status = {
+export type QueueStatus = {
   paused: boolean
   folders: Notice[]
   jobs: Job[]
   problems: Notice[]
   proposals: Proposal[]
 }
-const name: Record<string, string> = {
-  running: 'Processando',
-  done: 'Concluído',
-  queued: 'Na fila',
-  error: 'Falha',
-  waiting: 'Pendente',
-  cancelled: 'Interrompido',
+type Props={
+  api:Services
+  state?:QueueStatus
+  reload:()=>Promise<void>
+  hardware:()=>void
+  acceleration:string
+  device?:string
+  busy:boolean
+  open:(id:string)=>void
 }
-export function LibraryQueue({ api }: { api: Services }) {
-  const [state, set] = useState<Status>(),
-    [expanded, toggle] = useState(true)
-  const reload = () =>
-    library<Status>('status')
-      .then(set)
-      .catch((e) => api.msg(notifyError(e)))
-  useEffect(() => {
-    void reload()
-    const timer = setInterval(reload, expanded ? 1800 : 5000)
-    window.addEventListener('nagi-jobs', reload)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('nagi-jobs', reload)
-    }
-  }, [expanded])
+export function LibraryQueue({api,state,reload,hardware,acceleration,device,busy,open:showWork}:Props) {
+  const [expanded,toggle]=useState(true)
+  const [pending,lock]=useState(false)
   async function change(op: string, params: object = {}) {
+    if(pending)return
+    lock(true)
     try {
       if (op === 'watch') {
         const path = await open({
@@ -59,47 +51,57 @@ export function LibraryQueue({ api }: { api: Services }) {
       if (op === 'resolve') {
         await call('resolveExample', params)
         await api.refresh()
+      } else if(op==='batch'){
+        const count=await library<number>('batch',params)
+        api.msg(!count?'A fila já mudou. Confira o estado atual.':
+          count===1?'Uma tarefa atualizada.':count+' tarefas atualizadas.')
       } else if (op !== 'scan') await library(op, params)
       wake()
       await reload()
     } catch (e) {
       api.msg(notifyError(e))
-    }
+    } finally {lock(false)}
   }
   const jobs = state?.jobs || []
-  const known = new Set(
+  const origins = useMemo(()=>new Map(api.db.works.map(w=>[w.id,w.path])),[api.db.works])
+  const known = useMemo(()=>new Set(
     api.db.cards
       .filter((c) => c.kind === 'term' && mastery(c) === 'Dominado')
       .map((c) => c.term + ' ' + c.reading),
-  )
-  const issues =
-    (state?.proposals.length || 0) +
-    (state?.problems.filter((x) => x.warning).length || 0) +
-    jobs.filter((j) => ['error', 'waiting'].includes(j.state)).length
+  ),[api.db.cards])
+  const issues=(state?.proposals.length||0)+(state?.problems.length||0)
   return (
-    <section className="panel" style={{ marginTop: 18 }}>
-      <div className="row">
-        <button className="textbtn grow" onClick={() => toggle(!expanded)} aria-expanded={expanded}>
-          Fila de processamento · {jobs.filter((j) => j.state === 'done').length}/{jobs.length}
-          {state?.paused ? ' · Pausada' : ''}
-          {issues ? ' · ' + issues + ' pendências' : ''} {expanded ? '▴' : '▾'}
+    <section className="panel queue-panel" aria-label="Fila de processamento">
+      <div className="queue-top">
+        <button className="queue-heading" onClick={()=>toggle(!expanded)} aria-expanded={expanded}>
+          <ListChecks/>Fila de processamento<ChevronDown/>
         </button>
-        <button className="secondary" onClick={() => change('watch')}>
-          <FolderPlus />
-          Monitorar pasta
+        <button className="secondary" onClick={()=>change('watch')} disabled={pending}>
+          <FolderPlus/>Monitorar pasta
         </button>
-        <button className="secondary" onClick={() => change('pause', { value: !state?.paused })}>
-          {state?.paused ? <Play /> : <Pause />}
-          {state?.paused ? 'Retomar' : 'Pausar'}
+        <button className="secondary" disabled={pending||!state} onClick={()=>change('pause',{value:!state?.paused})}>
+          {state?.paused?<Play/>:<Pause/>}
+          {state?.paused?'Retomar fila':'Pausar fila'}
+        </button>
+      </div>
+      <div className="queue-device">
+        <span>{!state?'Consultando fila…':state.paused?(jobs.some(j=>j.state==='running')?'Pausando após a etapa atual':'Fila pausada'):
+          jobs.filter(j=>j.state==='done').length+' de '+jobs.length+' tarefas concluídas'}
+          {issues>0&&' · '+issues+' para conferir'}
+        </span>
+        <button className="textbtn" onClick={hardware} disabled={busy} title={device||'Configurar processamento local'}>
+          <Cpu/>{acceleration}
         </button>
       </div>
       {expanded && state && (
-        <div className="stack" style={{ padding: '0 18px 15px' }}>
-          <div className="line spread">
-            <small>
-              Verificação automática enquanto o Nagi estiver aberto. A pausa vale a partir da próxima
-              página ou etapa.
-            </small>
+        <div className="queue-body">
+          <QueueList jobs={jobs} known={known} change={change} busy={pending} open={showWork}
+            origins={origins} paused={state.paused}/>
+          <div className="queue-folders">
+            <div>
+              <b>Pastas monitoradas · {state.folders.length}</b>
+              <small>Verificação automática com a Nagi aberta. A pausa ocorre entre páginas ou etapas.</small>
+            </div>
             <button className="textbtn" onClick={() => change('scan')}>
               <RefreshCw />
               Verificar agora
@@ -120,6 +122,7 @@ export function LibraryQueue({ api }: { api: Services }) {
               </button>
             </div>
           ))}
+          {issues>0&&<h3>Conferir arquivos e exemplos</h3>}
           {state.problems.map((f) => (
             <div key={f.path} style={{ overflowWrap: 'anywhere' }}>
               <b>{f.warning || 'Aguardando a cópia estabilizar'}</b>
@@ -165,57 +168,6 @@ export function LibraryQueue({ api }: { api: Services }) {
               </button>
             </div>
           ))}
-          <div style={{ maxHeight: 340, overflow: 'auto' }}>
-            {jobs.map((j) => {
-              const r = JSON.parse(j.report) as {
-                words?: [string, string | null, number][]
-                terms: number
-                tokens: number
-                grammar: number
-                kanji: number
-              }
-              const hits = r.words?.filter(([t, l]) => l && known.has(t + ' ' + l)) || []
-              return (
-                <div className="row" key={j.work}>
-                  <div className="grow">
-                    <b>{j.title}</b>
-                    <small>
-                      {!j.online ? 'Arquivo desconectado' : name[j.state]} ·{' '}
-                      {j.detail || (j.total ? j.done + ' / ' + j.total : 'Preparação local')}
-                    </small>
-                    {j.state === 'running' && (
-                      <progress max={j.total || 1} value={j.total ? j.done : undefined} />
-                    )}
-                    {j.state === 'done' && r.words && (
-                      <small>
-                        JLPT · {hits.length}/{r.terms} termos dominados ·{' '}
-                        {hits.reduce((n, x) => n + x[2], 0)}/{r.tokens} ocorrências conhecidas ·{' '}
-                        {r.grammar} construções possíveis · {r.kanji} kanji distintos
-                      </small>
-                    )}
-                  </div>
-                  {j.state === 'queued' && (
-                    <button
-                      className="icon"
-                      title="Priorizar"
-                      onClick={() => change('priority', { work: j.work })}
-                    >
-                      <ArrowUp />
-                    </button>
-                  )}
-                  {j.state !== 'running' && j.state !== 'queued' && (
-                    <button
-                      className="icon"
-                      title="Reprocessar"
-                      onClick={() => change('retry', { work: j.work })}
-                    >
-                      <RefreshCw />
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
         </div>
       )}
     </section>

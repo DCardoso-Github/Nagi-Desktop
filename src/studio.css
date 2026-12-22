@@ -414,7 +414,8 @@ button.omnibox:active:not(:disabled) {
   position: absolute;
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%) scale(1.015);
+  translate: -50% -50%;
+  scale: 1.015;
   width: max(100cqw, 112.5cqh);
   height: max(88.889cqw, 100cqh);
   background-repeat: no-repeat;

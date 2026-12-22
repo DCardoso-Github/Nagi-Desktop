@@ -8,12 +8,17 @@ mod components;
 mod updates;
 mod storage;
 mod data;
+mod reader;
+mod editorial;
+#[cfg(test)]
+mod editorial_tests;
 mod card_media;
 mod desktop;
 mod dict;
 mod dict_art;
 pub use dict_art::supplement as index_illustrations;
 mod examples;
+mod capture;
 #[cfg(windows)]
 mod edge;
 mod instant;
@@ -21,6 +26,7 @@ mod learning;
 mod library;
 mod manga;
 mod media;
+mod speech;
 #[cfg(windows)]
 mod mpv;
 mod narration;
@@ -35,8 +41,13 @@ mod showcase;
 mod study;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod home_tests;
+#[cfg(test)]
+mod library_identity_tests;
 mod transfer;
 mod bundle;
+mod cloud;
 mod handoff;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, params, types::ValueRef};
@@ -142,6 +153,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
     match action {
         #[cfg(windows)]
         "edge" => return edge::configure(root,p),
+        "cloud" => return cloud::run(root,p),
         "exchange" => return handoff::run(root,&mut data::open(root)?,p),
         "components" => return components::run(root,p),
         "speak" => return components::speak(root,p),
@@ -161,7 +173,11 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
             )?;
             let grammar = rows(
                 &d,
-                "SELECT term,substr(definition,1,520) definition,dict FROM terms t LEFT JOIN preferences p ON p.title=t.dict WHERE kind='grammar' AND COALESCE(p.enabled,1)=1 AND length(term) BETWEEN 1 AND 48 ORDER BY COALESCE(p.priority,99999),term",
+                "SELECT term,substr(definition,1,520) definition,dict,
+                        CASE WHEN length(definition)>520 THEN refid END AS more
+                 FROM terms t LEFT JOIN preferences p ON p.title=t.dict
+                 WHERE kind='grammar' AND COALESCE(p.enabled,1)=1 AND length(term) BETWEEN 1 AND 48
+                 ORDER BY COALESCE(p.priority,99999),term,t.rowid",
                 [],
             )?;
             return Ok(json!({"words":words,"grammar":grammar}));
@@ -258,10 +274,21 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "bookmark" => online::bookmark(&mut c, p)?,
         "deck" => learning::deck(&mut c, p)?,
         "snapshot" => data::snapshot(&c, &dict::db(root)?)?,
+        "readerBegin" => reader::begin(&mut c, p)?,
+        "readerTerms" => reader::terms(&c, p)?,
+        "readerStudyIndex" => reader::study_index(&c)?,
+        "homeSummary" => data::home_summary(&c)?,
         "instant" => review::queue(&c),
         "addWork" => data::add_work(&mut c, p)?,
         "session" => data::session(&mut c, p)?,
+        "correctSession" => {
+            let id = required(p, "id")?;
+            ensure!(!app.is_some_and(|a| a.state::<desktop::Audio>().in_use(id)),
+                "Esta sessão ainda está em andamento. Feche o leitor para corrigi-la.");
+            data::correct_session(&mut c, p)?
+        }
         "capture" => data::capture(root, &mut c, p)?,
+        "captureDetails" => capture::details(&c, p)?,
         "preview" => review::next(&c, required(p, "card")?, stamp())?,
         "grade" => review::grade(&mut c, p)?,
         "trash" => data::trash(&mut c, p)?,
@@ -359,7 +386,16 @@ async fn request(
     payload: Value,
 ) -> Result<Value, String> {
     let label = window.label().to_string();
+    if app.config().identifier == "local.nagi.immersao.dev" {
+        if action == "updateDesktop" {
+            return Err("Esta versão é atualizada pelo projeto local.".into());
+        }
+        if action == "edge" && text(&payload, "op") != "change" {
+            return Err("A conexão do Edge é gerenciada pela versão instalada.".into());
+        }
+    }
     if let Some(reason) = &app.state::<storage::Profile>().failure { return Err(reason.clone()); }
+    if action=="cloud" && label!="main" {return Err("Abra a sincronização na janela principal.".into())}
     if action == "storage" {
         if label != "main" { return Err("Use a janela principal.".into()); }
         return tauri::async_runtime::spawn_blocking(move || {
@@ -411,13 +447,18 @@ async fn request(
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Emitter;
         let _access=storage::access(&app).map_err(|e|e.to_string())?;
+        if action == "session" && label.starts_with("reader-") && payload["manual"] != true {
+            if let Some(id) = payload["id"].as_str() {
+                app.state::<desktop::Audio>().recording(&label, id);
+            }
+        }
         let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
-        if matches!(action.as_str(),"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
+        if (action=="cloud" && payload["op"]=="sync") || matches!(action.as_str(),"mobileVotes"|"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
             let _ = app.emit("nagi-learning",json!({"window":label}));
         }
         if action=="capture" && result["duplicate"]!=true {
             let _ = app.emit("nagi-captured",json!({"window":label,"session":payload["session"],"work":payload["work"],"card":result["card"],"example":result["example"]}));
-        } else if action=="session" && label!="main" {
+        } else if action=="session" && label!="main" && result["ignored"]!=true {
             let _ = app.emit_to("main","nagi-progress", &payload);
         }
         Ok(result)
@@ -428,7 +469,7 @@ async fn request(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
-    if edge::native_message() {return;}
+    if option_env!("VITE_NAGI_LOCAL") != Some("1") && edge::native_message() {return;}
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -441,6 +482,11 @@ pub fn run() {
                 }
             }
             let root = app.path().app_local_data_dir()?;
+            if option_env!("VITE_NAGI_LOCAL") == Some("1")
+                && app.config().identifier != "local.nagi.immersao.dev"
+            {
+                return Err("Perfil local não configurado. Compile com npm run local:build.".into());
+            }
             #[cfg(debug_assertions)]
             let root = std::env::var_os("NAGI_TEST_HOME")
                 .map(PathBuf::from)

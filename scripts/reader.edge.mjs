@@ -1,0 +1,376 @@
+import {mkdir} from 'node:fs/promises'
+import {expect} from 'vitest'
+
+export async function exerciseReader(browser,base){
+  const page=await browser.newPage({viewport:{width:1060,height:730},reducedMotion:'reduce'})
+  const errors=[]
+  page.setDefaultTimeout(9000)
+  page.on('pageerror',e=>errors.push(e.stack||e.message))
+  await page.route('**/src/main.tsx*',route=>route.fulfill({
+    contentType:'application/javascript',body:'import "/scripts/reader.fixture.jsx"'
+  }))
+  await page.addInitScript(()=>{
+    window.framesRequested=[]
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}}
+    window.__TAURI_INTERNALS__={
+      convertFileSrc:s=>s,metadata:{currentWindow:{label:'reader'},currentWebview:{label:'reader'}},
+      transformCallback:()=>1,unregisterCallback:()=>{},
+      invoke:async(cmd,{action,payload:p}={})=>{
+        if(cmd==='plugin:event|listen')return 1
+        if(action==='cloud'){
+          const settings=window.cloudOptions??={provider:'onedrive',folder:'D:\\OneDrive\\Estudos',automatic:false,pronunciation:false,media:false,dictionaries:false,last:0,report:null}
+          if(p.op==='save')Object.assign(settings,p)
+          if(p.op==='sync')Object.assign(settings,{last:Date.now(),report:{published:24,cards:2,examples:2,reviews:12,updated:1,uploaded:5,downloaded:3,dictionaries:0,missing:0,peers:1,conflicts:settings.last&&!p.choice?[{key:'sample',kind:'card',local:'桜\nDefinição · cerejeira',remote:'桜\nDefinição · flor de cerejeira'}]:[]}})
+          if(p.op==='disconnect')settings.folder=''
+          return {...settings}
+        }
+        if(action==='correctSession'){window.correction=p;return p.id}
+        if(action==='session'){(window.savedSessions??=[]).push(p);return p.id}
+        if(action==='audioOptions')return []
+        if(action==='frequencies'&&location.search==='?narrated')return []
+        if(action==='frequencies')return [{dict:'Acento',kind:'pitch',info:JSON.stringify({reading:'れんしゅう',pitches:[{position:0}]})}]
+        if(action==='readerTerms')return {cards:[],examples:[],decks:[{deck:'Imersão'}]}
+        const linked=['練習を','続ければ、','きっと上手になる。','もう一度やってみよう。','大丈夫だよ。','うん、頑張るよ！','私も一緒に滑る。','ありがとう。'].map((body,i)=>({s:10+i*2,e:12+i*2,body}))
+        if(action==='capture'){window.captured=p;localStorage.setItem('test.clip',JSON.stringify(p.clip));return {created:true}}
+        if(action==='captureDetails')return JSON.parse(localStorage.getItem('test.clip'))
+        if(action==='openWork'&&['?interval','?listening'].includes(location.search))return {path:'D:/tv.mkv',streams:[
+          {codec_type:'audio',codec_name:'aac',channels:2,tags:{language:'jpn'}},
+          {codec_type:'audio',codec_name:'aac',channels:2,tags:{language:'por'}},
+          {codec_type:'subtitle',codec_name:'subrip',tags:{language:'jpn'}}
+        ],linked}
+        if(action==='playback')return '/scripts/fixtures/Umibe.wav'
+        if(action==='annotations'&&location.search==='?narrated')return {audio:'/scripts/fixtures/Umibe.wav',chapters:[],pages:[],items:[
+          {field:'sync',value:JSON.stringify(['冬の朝、静かな町に雪が降っていた。','駅に着いたころには、もう空が明るくなっていた。','「海っていう名前だよ」と先生が言った。','氷の上で何度も転んだ。','それでも、もう一度立ち上がった。','朝の練習を終え、𠮷田さんと午後の練習について話した。','「一緒に滑ると、いつもより楽しいね。」','氷の上を進むたび、冷たい空気が頬に触れた。','きっと、明日もまたここに来る。','その日の夜、次の試合に向けて練習の計画を立てた。'].map((body,i)=>({s:2*i,e:2*i+2,body})))}
+        ]}
+        if(action==='lookup'&&location.search==='?interval')return [
+          {term:'練習',reading:'れんしゅう',source:'学習辞典',kind:'term',ref:'t/1',definition:'技能を身につけるために繰り返して習うこと。'},
+          {term:'練習',reading:'れんしゅう',source:'学習辞典',kind:'term',ref:'t/2',definition:'<ruby>練<rt>れん</rt>習<rt>しゅう</rt></ruby>を重ねる。'},
+        ]
+        if(action==='lookup'&&location.search==='?narrated')return [
+          {term:'って',reading:'って',source:'文型辞典',kind:'grammar',ref:'g/1',definition:'[意味]\n人や物の名前を紹介する表現。\n[接続]\n名詞 ＋ って\n[例文]\n「海っていう名前だよ。」'},
+          {term:'って',reading:'って',source:'文型辞典',kind:'grammar',ref:'g/2',definition:'って〈<ruby>伝<rt>でん</rt>聞<rt>ぶん</rt></ruby>〉\n人から聞いたことを伝える。\n❶ 明日は雪だって。\nhttps://example.org/main#test'}
+        ]
+        if(action==='lookup'&&location.search==='?journey')return [{term:'練習',reading:'れんしゅう',ref:'j/1',definition:'技能を身につけるために繰り返して習うこと。',source:'学習辞典',kind:'term'}]
+        if(action==='openWork'&&['?journey','?narrated'].includes(location.search))return {path:'D:/book.txt',content:[
+          '冬の朝、静かな町に雪が降っていた。','駅に着いたころには、もう空が明るくなっていた。',
+          location.search==='?narrated'?'「海っていう名前だよ」と先生が言った。':'「今日も早いね」と先生が言った。','氷の上で何度も転んだ。それでも、もう一度立ち上がった。',
+          '朝の練習を終え、𠮷田さんと午後の練習について話した。','「一緒に滑ると、いつもより楽しいね。」',
+          '氷の上を進むたび、冷たい空気が頬に触れた。','きっと、明日もまたここに来る。',
+          'その日の夜、次の試合に向けて練習の計画を立てた。'].join('\n')}
+        if(action==='openWork')return {path:'D:/book.txt',content:'最初の行。\nスケートの練習。\n最後の行。'}
+        if(action==='annotations')return {chapters:[],pages:[],items:[]}
+        if(action==='patterns'||action==='lookup')return []
+        if(action==='mpv'&&p.op==='frame'){
+          window.framesRequested.push(p.time)
+          if(location.search==='?interval') {
+            const video=document.createElement('video')
+            video.muted=true
+            const ready=new Promise(resolve=>{video.onseeked=()=>resolve(true);video.onerror=()=>resolve(false)})
+            video.src='/scripts/fixtures/Umibe.mp4'
+            video.currentTime=p.time
+            if(!await ready)return ''
+            const c=document.createElement('canvas')
+            c.width=320;c.height=180;c.getContext('2d').drawImage(video,0,0,320,180)
+            return c.toDataURL('image/jpeg')
+          }
+          const src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"></svg>')+'#'+p.time
+          if(p.time===5)return new Promise(resolve=>{window.releaseFirst=()=>resolve(src)})
+          return src
+        }
+        return null
+      }
+    }
+  })
+  const go=mode=>page.goto(base+'?'+mode)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  try {
+    await go('panel')
+    const inspect=()=>page.locator('.panel-trigger img').evaluate(async img=>{
+      await img.decode()
+      const ctx=document.createElement('canvas').getContext('2d')
+      ctx.drawImage(img,0,0,1,1)
+      const [r,,b]=ctx.getImageData(0,0,1,1).data
+      return [img.naturalWidth,img.naturalHeight,b>r?'blue':'red']
+    })
+    expect(await inspect()).toEqual([400,300,'blue'])
+    await button('Ajustar quadro').click()
+    const paper=page.locator('.panel-paper canvas')
+    await paper.waitFor()
+    await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity)
+      .map(a=>a.finished.catch(()=>{}))))
+    const box=await paper.boundingBox()
+    await page.mouse.move(box.x+box.width*.9,box.y+box.height*.4)
+    await page.mouse.down()
+    await page.mouse.move(box.x+box.width*.1,box.y+box.height*.1,{steps:5})
+    await page.mouse.up()
+    await button('Usar quadro').click()
+    const [width,height,color]=await inspect()
+    expect(color).toBe('red')
+    expect(Math.abs(width-320)).toBeLessThan(6)
+    expect(Math.abs(height-180)).toBeLessThan(6)
+    await button('Ajustar quadro').click()
+    await button('Restaurar sugestão').click()
+    await button('Cancelar').click()
+    expect(await inspect()).toEqual([width,height,color])
+    await button('Ajustar quadro').click()
+    await button('Restaurar sugestão').click()
+    await page.getByRole('slider',{name:'Esquerda'}).press('ArrowRight')
+    await button('Usar quadro').click()
+    expect(await inspect()).toEqual([399,300,'blue'])
+    await fits()
+
+    await go('clip')
+    await page.waitForFunction(()=>window.framesRequested.length>0)
+    expect(await button('Criar cartão').isDisabled()).toBe(true)
+    await page.getByRole('slider').press('Home')
+    await page.locator('.clip-frame img').waitFor()
+    await page.evaluate(()=>window.releaseFirst())
+    await page.getByLabel('Depois (s)').fill('1.5')
+    await button('Criar cartão').click()
+    const [clip,src]=await page.evaluate(()=>window.selected)
+    expect(clip).toMatchObject({s:3,e:8.5})
+    expect(src.endsWith('#3')).toBe(true)
+
+    await go('queue')
+    await page.getByRole('button',{name:/Atenção/}).click()
+    await page.getByLabel('Buscar na fila').fill('めだりすと')
+    expect(await page.getByRole('listitem').count()).toBe(2)
+    expect(await button('Reprocessar メダリスト 2').isDisabled()).toBe(true)
+    await button('Repetir falhas visíveis (1)').click()
+    expect(await page.evaluate(()=>window.changed)).toEqual({op:'batch',action:'missing',ids:['1']})
+    await page.setViewportSize({width:800,height:680})
+    await fits()
+
+    await go('session')
+    expect(await page.getByLabel('Segundos',{exact:true}).inputValue()).toBe('1')
+    expect(await button('Salvar correção').isDisabled()).toBe(true)
+    await page.getByLabel('Data da sessão').fill('2026-12-20')
+    await page.getByLabel('Observação').fill('teste')
+    await button('Salvar correção').click()
+    const change=await page.evaluate(()=>window.correction)
+    expect(change).toMatchObject({id:'session-id',work:'book',seconds:61,note:'teste',before:{seconds:61,note:'a'}})
+    expect(change.stamp-change.before.stamp).toBe(2*86400000)
+    expect(change).not.toHaveProperty('position')
+    await go('novel')
+    await page.locator('#seg-0').waitFor()
+    await page.keyboard.press('Control+f')
+    const field=page.getByLabel('Texto da busca')
+    await field.fill('すけーと')
+    await page.getByText('1 resultado',{exact:true}).waitFor()
+    await field.evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true})))
+    await field.evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true,cancelable:true})))
+    expect(await field.isVisible()).toBe(true)
+    await field.press('Enter')
+    await page.locator('#seg-1[aria-current=true]').waitFor()
+    const out='.test-output/reader/'
+    await mkdir(out,{recursive:true})
+    const shot=async(name)=>{
+      await page.evaluate(()=>document.fonts.ready)
+      await page.screenshot({path:out+name+'.png',animations:'disabled'})
+      await fits()
+    }
+    await page.setViewportSize({width:1152,height:768})
+    await go('card')
+    const source=page.locator('.card-citation .card-source')
+    await source.waitFor()
+    expect(await source.innerText()).toBe('メダリスト 第1巻')
+    expect(await page.locator('.card-source:is(button,a,[role=link]),.card-source :is(button,a),.source-link').count()).toBe(0)
+    await shot('cartao')
+    await button('Próximo exemplo').click()
+    await page.getByText('メダリスト 第7話',{exact:true}).waitFor()
+    expect(await source.evaluate(el=>el.closest('a,button,[role=link],[role=button]')===null)).toBe(true)
+    await shot('episodio')
+    await go('ocr-search')
+    await page.getByText('Texto disponível em 2 de 292 páginas').waitFor()
+    await field.fill('試合')
+    await page.getByText(/Nenhuma ocorrência no texto disponível/).waitFor()
+    await field.fill('練習')
+    await page.getByText('2 resultados',{exact:true}).waitFor()
+    await field.press('ArrowDown')
+    await shot('ocr')
+    await field.press('Enter')
+    expect(await page.evaluate(()=>window.selectedHit)).toMatchObject({index:17,start:3,end:5})
+    await go('journey')
+    await page.locator('#seg-0').waitFor()
+    const searchWord=async()=>{
+      await page.keyboard.press('Control+f')
+      await field.fill('練習')
+      await page.getByText('3 resultados',{exact:true}).waitFor()
+      await field.press('ArrowDown')
+    }
+    await searchWord()
+    await shot('busca')
+    await field.press('Enter')
+    await page.locator('#seg-5[aria-current=true]').waitFor()
+    const marked=page.locator('#seg-5 [data-occurrence=selected]')
+    expect(await marked.allTextContents()).toEqual(['練','習'])
+    expect(Number(await marked.first().getAttribute('data-character'))).toBe('朝の練習を終え、𠮷田さんと午後の'.length)
+    await shot('previa')
+    await page.getByTitle('Consultar 練習').click()
+    await page.locator('.minipop .popdef').first().waitFor()
+    const context=page.locator('.minipop .popcontext mark').first()
+    await context.waitFor()
+    expect(await context.evaluate(el=>el.previousSibling?.textContent)).toBe('朝の練習を終え、𠮷田さんと午後の')
+    await shot('consulta')
+    await page.keyboard.press('Escape')
+    await page.locator('.minipop').waitFor({state:'hidden'})
+    await button('Voltar à leitura').click()
+    await page.locator('#seg-0[aria-current=true]').waitFor()
+    await page.setViewportSize({width:620,height:620})
+    await searchWord()
+    await field.press('Enter')
+    await page.locator('.passage-preview').waitFor()
+    await shot('compacto')
+    await button('Continuar daqui').click()
+    await page.waitForFunction(()=>window.savedSessions?.length>0)
+    expect(await page.evaluate(()=>window.savedSessions.at(-1))).toMatchObject({position:5,readerSequence:1})
+    await page.keyboard.press('Control+f')
+    await field.fill('駅')
+    await page.getByText('1 resultado',{exact:true}).waitFor()
+    await field.press('Enter')
+    await page.locator('#seg-1[aria-current=true]').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('#seg-5[aria-current=true]').waitFor()
+    await page.setViewportSize({width:1366,height:880})
+    const cropShot=async(selector,name)=>{
+      await page.evaluate(()=>document.fonts.ready)
+      await page.locator(selector).screenshot({path:out+name+'.png',animations:'disabled'})
+    }
+    await go('interval')
+    await button('Ajustes de reprodução').click()
+    await cropShot('.reader-sheet','video')
+    await button('Legendas').click()
+    await cropShot('.reader-sheet','legendas')
+    await button('Recorte').click()
+    await page.getByLabel('Antes (s)').waitFor()
+    await button('Geral').click()
+    await page.locator('.sheet-tracks').click()
+    await cropShot('.reader-sheet','faixas')
+    await button('Fechar faixas').click()
+    const noHover=async el=>{
+      const measure=()=>el.evaluate(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor,getComputedStyle(e).webkitTextStroke])
+      const initial=await measure()
+      await el.hover()
+      expect(await measure()).toEqual(initial)
+      await el.click()
+      expect(await page.locator('.minipop').count()).toBe(0)
+    }
+    const caption = page.locator('.subline [data-character]').first()
+    await noHover(caption)
+    await caption.hover()
+    await page.keyboard.press('Shift')
+    await page.locator('.minipop .ordinal').nth(1).waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.minipop').waitFor({state:'hidden'})
+    await button('Alternar transcrição').click()
+    await cropShot('.reader-cues','transcricao')
+    await page.getByLabel('Filtrar falas').fill('大丈夫')
+    expect(await page.locator('.reader-cues .cue').count()).toBe(1)
+    await page.getByLabel('Filtrar falas').fill('')
+    await page.getByLabel('Marcar fala 3 para o cartão').check()
+    await page.getByLabel('Marcar fala 1 para o cartão').click()
+    await page.getByLabel('Antes (s)').fill('0.2')
+    await page.getByLabel('Depois (s)').fill('0.4')
+    await page.locator('.clip-frame img').waitFor()
+    await button('Repetir recorte').click()
+    await button('Ouvir').click()
+    await button('Parar').click()
+    await cropShot('.reader-cues','recorte')
+    await button('Criar cartão').click()
+    await page.locator('.minipop .ordinal').nth(1).waitFor()
+    const badges=await page.locator('.minipop .ordinal').evaluateAll(nodes=>nodes.map(b=>[getComputedStyle(b).color,getComputedStyle(b).backgroundColor]))
+    for(const [ink,bg] of badges)expect(ink).not.toBe(bg)
+    await button('Adicionar cartão').click()
+    await page.waitForFunction(()=>window.captured)
+    const data=await page.evaluate(()=>window.captured)
+    expect(data.clip).toMatchObject({start:10.3,end:16.9,delay:.5,lead:.2,tail:.4,track:0})
+    expect(data.clip.lines.length).toBe(3)
+    expect(data.captureId).toBeTruthy()
+    await go('origin')
+    await button('Recorte original').click()
+    await page.locator('.clip-info b').waitFor()
+    await cropShot('.clip-origin','origem')
+    await go('narrated')
+    const phrase=page.locator('#seg-2 [data-character]').nth(2)
+    await noHover(phrase)
+    await page.keyboard.press('Shift')
+    await page.locator('.minipop .sense-sections').first().waitFor()
+    expect(await page.locator('.minipop .ordinal').allTextContents()).toEqual(['1','2'])
+    expect(await page.locator('.minipop .glossbody ruby').count()).toBe(2)
+    expect(await page.locator('.minipop').innerText()).not.toMatch(/<rt>|https:/)
+    await cropShot('.minipop','dicionario')
+    await page.locator('.minipop .popdef').nth(1).click()
+    await page.locator('.minipop .poprow.picked .ordinal').filter({hasText:'2'}).waitFor()
+    expect(await page.locator('.minipop .ordinal').allTextContents()).toEqual(['1','2'])
+    await page.keyboard.press('Escape')
+    await button('Aparência do leitor').click()
+    await cropShot('.reader-sheet','livro')
+    await button('Vertical').click()
+    await button('Tema e fonte').click()
+    await cropShot('.reader-sheet','tipografia')
+    await button('Fechar aparência').click()
+    await page.getByLabel('Volume da narração').fill('0.4')
+    await button('Silenciar').click()
+    await button('Ativar áudio').click()
+    expect(await page.locator('audio').evaluate(el=>el.volume)).toBeCloseTo(.4)
+    await page.waitForFunction(()=>document.querySelector('audio').duration>10)
+    await button('Avançar 10 segundos').click()
+    await page.waitForFunction(()=>document.querySelector('audio').currentTime>=10)
+    await button('Voltar 10 segundos').click()
+    await button('Ouvir narração').click()
+    await button('Pausar').click()
+    const centered=async()=>{
+      const bar=await page.locator('.book-player').boundingBox()
+      expect(Math.abs(bar.x*2+bar.width-page.viewportSize().width)).toBeLessThan(3)
+      expect(bar.y+bar.height).toBeLessThan(page.viewportSize().height)
+      expect(await page.locator('.reader').evaluate(el=>el.scrollLeft)).toBe(0)
+    }
+    await centered()
+    await page.mouse.move(10,50)
+    await shot('narracao')
+    await button('Sincronizar narração').click()
+    await page.locator('.sync-review').waitFor()
+    await cropShot('.modal:has(.sync-editor)','conferencia')
+    await page.locator('.sync-review').getByRole('button',{name:'Próxima'}).click()
+    await page.locator('.sync-review').getByText('Fala 4 de 10').waitFor()
+    await button('Arquivos e sincronização').click()
+    await cropShot('.modal:has(.sync-editor)','sincronia')
+    await button('Conferir falas').click()
+    await page.locator('.sync-review').getByText('Fala 4 de 10').waitFor()
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({width:890,height:630})
+    await button('Aparência do leitor').click()
+    await centered()
+    await shot('livro-compacto')
+    await go('listening')
+    await page.locator('.listening').waitFor()
+    await shot('escuta')
+    await page.setViewportSize({width:1490,height:920})
+    await go('cloud')
+    await button('Sincronizar agora').waitFor()
+    const toggle=name=>page.getByRole('switch',{name,exact:true})
+    expect(await toggle('Dicionários').getAttribute('aria-checked')).toBe('false')
+    await toggle('Pronúncias').click()
+    await toggle('Mídias dos cartões').click()
+    await toggle('Sincronização automática').click()
+    await button('Salvar alterações').click()
+    await button('Sincronizar agora').click()
+    await page.locator('.cloud-stats').waitFor()
+    await cropShot('.cloud-panel','nuvem')
+    await button('Sincronizar agora').click()
+    await page.locator('.cloud-conflicts').waitFor()
+    await cropShot('.cloud-conflicts','conflitos')
+    await page.getByRole('button',{name:/Manter deste PC/}).click()
+    await page.locator('.cloud-conflicts').waitFor({state:'detached'})
+    await button('Desconectar').click()
+    await button('Google Drive').click()
+    expect(await button('Conectar pasta').isDisabled()).toBe(true)
+    expect(errors).toEqual([])
+  } catch(e){
+    throw new Error([e.message,...errors,await page.evaluate(()=>window.notice),
+      (await page.locator('body').innerText()).slice(0,420)].filter(Boolean).join('\n'))
+  } finally {
+    await page.close()
+  }
+}

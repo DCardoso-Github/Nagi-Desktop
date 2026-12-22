@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clipWindow, joinedCues, selectLine, validClip } from './subtitleRange'
+import { clipOrigin, clipClock, clipWindow, joinedCues, selectLine, validClip } from './subtitleRange'
 
 const lines = [
   { s: 1, e: 2.8, body: '🌸私が' },
@@ -21,8 +21,13 @@ describe('legendas consecutivas', () => {
     expect(joinedCues([], start)).toBeUndefined()
   })
   it('preserva falas sobrepostas e espaços em texto latino', () => {
-    const result = joinedCues([{ s: 0, e: 7, body: 'See' }, { s: 2, e: 3, body: 'you!' }],
-      { anchor: 1, edge: 0 })!
+    const result = joinedCues(
+      [
+        { s: 0, e: 7, body: 'See' },
+        { s: 2, e: 3, body: 'you!' },
+      ],
+      { anchor: 1, edge: 0 },
+    )!
     expect(result.cue).toEqual({ s: 0, e: 7, body: 'See you!' })
     expect(result.offsets).toEqual([0, 4])
   })
@@ -31,4 +36,16 @@ describe('legendas consecutivas', () => {
     expect(validClip(clipWindow({ s: 2, e: 92, body: '例' }, 0, 1, 0))).toBe(false)
     expect(validClip(clipWindow(lines[0], -4, 0, 0))).toBe(false)
   })
+})
+
+it('keeps the source cues and exact interval after reverse selection', () => {
+  const rows = ['🌊', '海に', '行く。'].map((body, i) => ({ s: 10 + 2 * i, e: 12 + 2 * i, body }))
+  const span = joinedCues(rows, { anchor: 2, edge: 0 })!
+  const options = { lead: 0.2, tail: 0.4, delay: 0.5, track: 1, subtitle: 0, duration: 18 }
+  const result = clipOrigin(rows, span, options)
+  expect(result.clip).toMatchObject({ ...options, start: 10.3, end: 16.9, lines: rows })
+  expect(span.offsets).toEqual([0, 2, 4])
+  expect(clipClock(result.clip.start)).toBe('0:10,3')
+  expect(clipOrigin(rows, span, { ...options, duration: 16 }).clip.end).toBe(16)
+  expect(clipOrigin(rows, span, { ...options, duration: Infinity }).clip.duration).toBeUndefined()
 })

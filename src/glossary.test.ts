@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { lexicalForms } from './senseNavigation'
 import type { Entry } from './core'
-import { rubyParts, glossary, positionPane, formLabel } from './glossary'
+import { dictionaryText, rubyParts, glossary, positionPane, formLabel } from './glossary'
 const word: Entry = {
   term: '歩く',
   reading: 'あるく',
@@ -65,4 +65,21 @@ describe('dictionary presentation', () => {
       expect(above.top + above.height).toBeLessThan(754)
     }
   })
+})
+
+it('cleans indexed HTML and keeps the original ruby readings as text', () => {
+  expect(dictionaryText('<ruby>伝<rt>でん</rt>聞<rt>ぶん</rt></ruby><br>「行くって」')).toBe(
+    '伝（でん）聞（ぶん）\n「行くって」',
+  )
+  expect(
+    dictionaryText('&lt;b&gt;意味&lt;/b&gt;<script>bad()</script>\nhttps://example.org/dict#1'),
+  ).toBe('意味')
+  expect(dictionaryText('3 < 5 > 1')).toBe('3 < 5 > 1')
+})
+
+it('hides index navigation and ads while retaining examples and literal prose', () => {
+  const entry =
+    '〜って\r\n google.com/search?q=って〈<ruby>伝<rt>でん</rt></ruby>〉 文法解説 \n (adsbygoogle = window.adsbygoogle || []).push({});\n · nihongo kyoushi link\n\n例文\n「友達だって」'
+  expect(dictionaryText(entry)).toBe('〜って\n\n例文\n「友達だって」')
+  expect(dictionaryText('www.example.com/dict\n例文\n3 < 4')).toBe('例文\n3 < 4')
 })

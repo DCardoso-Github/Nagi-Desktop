@@ -459,6 +459,9 @@
 }
 .capture-list button {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  justify-items: start;
   text-align: left;
   width: 100%;
   padding: 16px 8px;
@@ -467,6 +470,14 @@
   overflow-wrap: anywhere;
   font-size: 15px;
 }
+.capture-list button > .line {
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+.capture-list .capture-open { width: 16px; height: 16px; align-self: center; margin-left: auto; color: var(--dim) }
+.capture-list button:hover .capture-open { color: var(--accent) }
 .capture-list b {
   font-size: 22px;
 }
@@ -666,3 +677,32 @@
     max-width: 24vw;
   }
 }
+
+/* Radix mounts dialogs at body level. Keep the floating dock below them. */
+body:has(> .modal) .dock-wrap { z-index: 3 }
+body:has(> .modal) .dock-scrim { visibility: hidden }
+.capture-controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding-bottom:12px }
+.capture-controls select,.capture-controls [role="combobox"] { min-width:0; flex:1 }
+.capture-controls small { font-size:12px; font-variant-numeric:tabular-nums; color:var(--dim) }
+.dock-body:has(.capture-controls) header {padding:13px 12px; gap:2px}
+.dock-body:has(.capture-controls) header .icon {width:30px;height:32px}
+.dock-body:has(.capture-controls) h2 {margin:0;font-size:16px}
+.detached-shell>.page[data-space="Capturas"] { max-width:1000px; padding:18px clamp(14px,3vw,32px) 32px; margin-inline:auto; align-self:flex-start }
+.detached-shell .capture-controls { position:sticky; top:var(--bar-h); z-index:1; background:var(--paper); padding-block:12px }
+.detached-shell .capture-list { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
+.detached-shell .capture-list button { background:var(--panel); border:1px solid var(--line); padding:17px 20px; border-radius:15px; white-space:normal; line-height:1.65; gap:5px }
+.detached-shell .capture-list button:hover { border-color:var(--accent); background:var(--active) }
+.detached-shell .capture-list .line { align-items:baseline; gap:12px }
+.detached-shell .capture-list small { color:var(--dim); font-weight:500 }
+.detached-shell .capture-list button > span[lang=ja] { font-size:17px }
+
+@media (max-width: 590px) {
+  .titlebar:has(.detached-name) { gap: 4px; padding-inline: 8px }
+  .titlebar:has(.detached-name) .brand { gap: 0; font-size: 0; padding: 0 4px }
+  .titlebar:has(.detached-name) .actions { margin-right: 0 }
+  .titlebar .capture-qualifier { display: none }
+  .titlebar .detached-name { min-width:0; padding-left: 10px; font-size: 13px; white-space: normal; line-height: 1.2 }
+  .titlebar .detached-name svg { display: none }
+}
+
+.detached-name > span { pointer-events: none }

@@ -298,3 +298,11 @@ mod tests {
         Ok(())
     }
 }
+
+pub(crate) fn mobile_bank(c: &Connection) -> Result<Option<PathBuf>> {
+    let Some(bank) = configured(c)? else {return Ok(None)};
+    if !bank.embedded {return Ok(None)}
+    let path = PathBuf::from(bank.db.path().context("Banco de pronúncia indisponível.")?);
+    ensure!(path.file_name().is_some_and(|n|n=="android.db"),"Escolha o arquivo android.db do acervo.");
+    Ok(Some(path))
+}

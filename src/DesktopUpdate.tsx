@@ -14,8 +14,10 @@ type Update = {
 }
 type Operation = 'check' | 'prepare' | 'install'
 const preference = 'nagi.automaticUpdates'
+export const localBuild = import.meta.env.VITE_NAGI_LOCAL === '1'
 
 export function useDesktopUpdate(enabled: boolean) {
+  enabled = enabled && !localBuild
   const [automatic, setAutomatic] = useState(() => localStorage.getItem(preference) !== 'off')
   const [release, setRelease] = useState<Update>()
   const [busy, setBusy] = useState<Operation>()
@@ -54,6 +56,13 @@ export function useDesktopUpdate(enabled: boolean) {
 
 export function DesktopUpdate({ update }: { update: ReturnType<typeof useDesktopUpdate> }) {
   const { automatic, toggle, busy, error, release, run, enabled } = update
+  if (localBuild) return (
+    <div className="stack">
+      <h2>Nagi · {version} · Local</h2>
+      <p>Este perfil de testes é separado da sua instalação. As atualizações do GitHub estão desativadas.</p>
+      <small>Para atualizar o executável, feche esta janela e execute <code>npm run local:build</code> na pasta do projeto.</small>
+    </div>
+  )
   return (
     <div className="stack" aria-busy={!!busy}>
       <h2>Nagi · {version}</h2>

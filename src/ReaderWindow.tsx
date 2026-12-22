@@ -12,25 +12,35 @@ export const readerOptions = (
 export function ReaderWindow() {
   const win = getCurrentWindow()
   const [db, set] = useState(initial)
+  const [session] = useState(() => crypto.randomUUID())
   const [work, open] = useState<Work>()
   const [message, msg] = useState('')
   const [error, fail] = useState('')
   async function refresh() {
-    const next = await call<Data>('snapshot')
-    set(next)
+    // The reader fetches matching cards on demand when a term is selected.
+    // Never re-claim a checkpoint when another window publishes a change.
+    if (work) {
+      set((previous) => ({ ...previous }))
+      return
+    }
+    const next = await call<Pick<Data, 'works' | 'settings'>>('readerBegin', {
+      work: readerOptions!.id,
+      session,
+    })
+    set({ ...initial, ...next, readerSession: session })
     const item = next.works.find((w) => w.id === readerOptions!.id)
     if (!item) throw Error('Obra indisponível nesta coleção.')
-    open((old) => old ?? { ...item, position: readerOptions!.position ?? item.position })
+    open((old) => old ?? item)
   }
   useEffect(() => {
     void refresh().catch((e) => fail(notifyError(e)))
+    const syncStudy = () => set((previous) => ({ ...previous }))
     const change = listen<{ window: string }>('nagi-captured', ({ payload }) => {
-      if (payload.window !== win.label) void refresh().catch((e) => msg(notifyError(e)))
+      if (payload.window !== win.label) syncStudy()
     })
-    const syncStudy = () => void refresh().catch((e) => msg(notifyError(e)))
     window.addEventListener('nagi-learned', syncStudy)
     const learning = listen<{ window: string }>('nagi-learning', ({ payload }) => {
-      if (payload.window !== win.label) void refresh().catch((e) => msg(notifyError(e)))
+      if (payload.window !== win.label) syncStudy()
     })
     const check = window.setInterval(async () => {
       if (document.hidden) return
@@ -87,7 +97,12 @@ export function ReaderWindow() {
             </button>
           </div>
         ) : work ? (
-          <Reader work={work} api={{ db, refresh, msg }} exit={close} />
+          <Reader
+            work={work}
+            api={{ db, refresh, msg }}
+            exit={close}
+            initialPosition={readerOptions!.position}
+          />
         ) : (
           <div className="page">Abrindo a obra…</div>
         )}

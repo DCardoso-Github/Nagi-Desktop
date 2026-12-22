@@ -54,12 +54,10 @@
 .schedule-card p svg { flex:none }
 .schedule-card .filters { justify-content:flex-end }
 .storage-card [role=alert],.example-edit [role=alert] { color:var(--pink) }
-.modal.wide:has(.deck-tuning) { width:min(900px,95vw); padding:22px; background:var(--paper) }
 .modal .deck-tuning { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
 .deck-tuning section { display:flex; flex-direction:column; gap:15px; padding:18px; border-radius:16px; background:var(--panel); border:1px solid var(--line); min-width:0 }
 .deck-tuning .deck-limits,.deck-tuning footer { grid-column:1/-1 }
 .deck-tuning .deck-limits > div { margin:0 }
-.deck-tuning > section:nth-child(2) { grid-row:2/4 }
 .deck-tuning .deck-pair { grid-template-columns:1fr; gap:15px }
 .deck-tuning .deck-pair .toggle,.deck-tuning label.toggle { display:flex; align-items:center; gap:10px; color:var(--ink); padding:11px; border-radius:12px; background:var(--soft); font-size:13px }
 .deck-tuning label.toggle input { flex:none; accent-color:var(--brand) }

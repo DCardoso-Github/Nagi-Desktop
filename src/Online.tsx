@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { BookOpen, Check, Search, Play } from 'lucide-react'
+import { BookOpen, Check, Search, Play, Subtitles, Bookmark, ArrowLeftRight, ChevronRight } from 'lucide-react'
 import { call, notifyError, time, parseSubs, type Capture, type Cue, type Work } from './core'
 import { CaptureDialog, type Services } from './ui'
 type Source = { id: number; name: string; japanese_name?: string }
@@ -92,7 +92,9 @@ export function Online({ api, go }: { api: Services; go: (section: string) => vo
   return (
     <div className="online-sources">
       <div className="zone-tools">
-        {tabs.map((t) => (
+        {tabs.map((t,i) => {
+          const Icon=[Subtitles,Play,Bookmark,ArrowLeftRight][i]
+          return (
           <button
             key={t}
             aria-pressed={tab === t}
@@ -103,9 +105,9 @@ export function Online({ api, go }: { api: Services; go: (section: string) => vo
               watch('')
             }}
           >
-            {t}
-          </button>
-        ))}
+              <Icon/><span><b>{t}</b><small>{['Buscar legendas', 'Vídeos com transcrição', 'Notas do navegador','Regras de importação'][i]}</small></span><ChevronRight/>
+            </button>
+          )})}
       </div>
       {tab === 'Jimaku' && (
         <section className="panel stack">

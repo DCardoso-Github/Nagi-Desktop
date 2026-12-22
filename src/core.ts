@@ -1,6 +1,8 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 export type Work = {
+  fileRevision?: string | null
+  processingRevision?: number | null
   narrated?: number
   added?: number
   jumpTo?: number
@@ -16,7 +18,18 @@ export type Work = {
   cover: string
   series?: string
   edition?: string
+  editionId?: string | null
+  adaptationId?: string | null
+  adaptationTitle?: string | null
+  franchiseId?: string | null
+  franchiseTitle?: string | null
   part?: number
+  partPlan?: string | null
+  importBatch?: string | null
+  originalPath?: string | null
+  external?: number | null
+  fileOnline?: number | null
+  processingState?: string | null
   shelves?: string
   metadata?: string
   identity?: string
@@ -60,6 +73,7 @@ export type Card = {
   memo?: string | null
 }
 export type Example = {
+  has_clip?: number
   translation?: string
   prompt?: string
   focus?: string
@@ -113,6 +127,11 @@ export type Session = {
 }
 export type Next = { delay: number; grade: number }
 export type Data = {
+  readerSession?: string
+  deckNames?: string[]
+  libraryRevision?: number
+  drafts?: number
+  homeTotals?: { due: number; fresh: number; answers: { stamp: number; total: number }[] }
   instant?: import('./reviewQueue').Instant | null
   trash?: Pick<Work, 'id' | 'kind' | 'title'>[]
   works: Work[]
@@ -266,6 +285,10 @@ export function plainText(s: string) {
     .flatMap((s) => (s.length < 450 ? [s] : (s.match(/.{1,360}/gu) ?? [])))
 }
 export type Capture = {
+  captureId?: string
+  fileRevision?: string | null
+  processingRevision?: number | null
+  clip?: import('./subtitleRange').ClipOrigin
   session?: string
   work: Pick<Work, 'id'>
   sentence: string
@@ -276,6 +299,7 @@ export type Capture = {
   image?: string
   audio?: number
   audioStart?: number
+  exactClip?: boolean
   cue?: Cue & { before: string; after: string }
   lookup?: string
   grammar?: boolean

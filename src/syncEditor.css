@@ -1,0 +1,180 @@
+.modal.wide:has(.sync-editor) {
+  width: min(94vw, 740px);
+  max-width: 94vw;
+}
+.sync-editor {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  min-width: 0;
+  --sync-border: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.sync-editor svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.sync-editor .sync-summary,
+.sync-editor .sync-summary div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.sync-editor .sync-summary {
+  justify-content: space-between;
+}
+.sync-editor .sync-summary b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+.sync-editor .sync-summary small {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.sync-editor small,
+.sync-editor p {
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.55;
+  margin: 0;
+}
+.sync-editor small.error {
+  color: var(--red, #bf395b);
+}
+.sync-editor .sync-summary svg,
+.sync-editor h4 svg {
+  color: var(--accent);
+}
+.sync-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--soft);
+  padding: 4px;
+  border-radius: 13px;
+  gap: 4px;
+}
+.sync-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 10px;
+  color: var(--dim);
+  font-weight: 590;
+  font-size: 14px;
+  min-height: 40px;
+}
+.sync-switch button[aria-pressed='true'] {
+  background: var(--float);
+  color: var(--accent);
+  box-shadow: 0 1px 5px #08091b14;
+}
+.sync-switch button:not(:disabled):hover {
+  color: var(--accent);
+}
+.sync-switch button b {
+  font-size: 12px;
+  padding: 1px 5px;
+  background: var(--active);
+  border-radius: 5px;
+}
+.sync-editor :is(.sync-files, .sync-times, .sync-review) {
+  padding: 17px;
+  display: grid;
+  gap: 13px;
+  border: 1px solid var(--sync-border);
+  border-radius: 16px;
+  min-width: 0;
+}
+.sync-editor h4 {
+  font-size: 15px;
+  font-weight: 630;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.sync-editor .sync-files .filters,
+.sync-editor .sync-times .filters,
+.sync-editor .sync-review .filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.sync-editor .sync-fields {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.sync-editor .sync-fields label {
+  min-width: 114px;
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--dim);
+  font-weight: 550;
+}
+.sync-editor .sync-fields input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  height: 40px;
+  font-size: 15px;
+  min-width: 0;
+}
+.sync-editor .sync-review p[lang='ja'] {
+  background: var(--active);
+  border-radius: 12px;
+  font-size: 22px;
+  font-family: var(--jp);
+  line-height: 1.8;
+  text-align: center;
+  color: var(--ink);
+  padding: 20px 12px;
+  overflow-wrap: anywhere;
+}
+.sync-editor .sync-review input[type='range'] {
+  width: 100%;
+  min-height: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sync-editor .sync-review .spread {
+  justify-content: space-between;
+}
+.sync-editor .sync-review .spread b {
+  font-size: 14px;
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+}
+.sync-editor .sync-review .sync-fields button {
+  height: 40px;
+  min-width: 112px;
+}
+.sync-editor .sync-review select {
+  max-width: 100%;
+}
+.sync-editor .line button,
+.sync-editor .sync-fields button {
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .sync-editor .sync-summary {
+    flex-wrap: wrap;
+  }
+  .sync-switch button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .sync-switch button svg {
+    display: none;
+  }
+}

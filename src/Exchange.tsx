@@ -42,7 +42,8 @@ export function Exchange({
     [deck, select] = useState(initial)
   const [media, attach] = useState(true),
     [progress, track] = useState(history),
-    [dictionary, dict] = useState(false)
+    [dictionary, dict] = useState(false),
+    [voiceBank, setBank] = useState(false)
   const [works, take] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
     [error, fail] = useState(''),
@@ -124,6 +125,7 @@ export function Exchange({
         media,
         progress,
         dictionary,
+        voiceBank,
         works,
         options,
       })
@@ -232,12 +234,20 @@ export function Exchange({
                 </label>
                 <label className="line">
                   <input type="checkbox" checked={dictionary} onChange={(e) => dict(e.target.checked)} />{' '}
-                  Dicionários ativos para Android
+                  Todos os dicionários para Android
                 </label>
-                {dictionary && (
+                <label className="line">
+                  <input
+                    type="checkbox"
+                    checked={voiceBank}
+                    onChange={(e) => setBank(e.target.checked)}
+                  />
+                  Banco de pronúncias para Android
+                </label>
+                {(dictionary || voiceBank) && (
                   <small>
-                    Inclui as definições para consulta offline. Pode ocupar vários GB e levar alguns
-                    minutos.
+                    Para enviar só os recursos, escolha Sem cartões e desmarque o histórico. Reserve
+                    espaço para o pacote e a cópia extraída.
                   </small>
                 )}
                 <details>
@@ -283,7 +293,9 @@ export function Exchange({
             )}
             <button
               className="primary"
-              disabled={busy || (out && !deck && !progress && !works.length && !dictionary)}
+              disabled={
+                busy || (out && !deck && !progress && !works.length && !dictionary && !voiceBank)
+              }
               onClick={run}
             >
               {busy ? 'Preparando…' : modes[action]}

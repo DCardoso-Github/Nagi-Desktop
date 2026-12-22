@@ -1,3 +1,4 @@
+import { defaults, MangaPreferences } from './MangaPreferences'
 import { useState, useEffect, useRef, type RefObject, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -35,15 +36,6 @@ type Props = {
   msg: (message: string) => void
   children: ReactNode
 }
-const defaults = {
-  rtl: true,
-  fit: 'page',
-  spread: false,
-  upscale: false,
-  contrast: 100,
-  brightness: 100,
-  paper: 'black',
-}
 function options() {
   try {
     return {
@@ -54,8 +46,15 @@ function options() {
     return defaults
   }
 }
-function useEnhanced(source: string | undefined, active: boolean, report: Props['msg']) {
-  const [output, set] = useState({ src: '', url: '' })
+function useEnhanced(
+  source: string | undefined,
+  active: boolean,
+  report: Props['msg'],
+  method: string,
+  sharpness: number,
+) {
+  const [output, set] = useState({ src: '', url: '', mode: '' })
+  const mode = method + sharpness
   useEffect(() => {
     if (!active || !source) return
     const worker = new Worker(new URL('./upscale.worker.ts', import.meta.url), { type: 'module' })
@@ -68,7 +67,7 @@ function useEnhanced(source: string | undefined, active: boolean, report: Props[
         return
       }
       url = URL.createObjectURL(e.data)
-      set({ src: source, url })
+      set({ src: source, url, mode })
     }
     worker.onerror = () => {
       if (alive) report('Não foi possível ampliar esta página.')
@@ -77,7 +76,7 @@ function useEnhanced(source: string | undefined, active: boolean, report: Props[
       .then((r) => r.blob())
       .then((b) => createImageBitmap(b))
       .then((bitmap) => {
-        if (alive) worker.postMessage(bitmap, [bitmap])
+        if (alive) worker.postMessage({ image: bitmap, method, sharpness }, [bitmap])
         else bitmap.close()
       })
       .catch((e) => {
@@ -87,9 +86,10 @@ function useEnhanced(source: string | undefined, active: boolean, report: Props[
       alive = false
       worker.terminate()
       if (url) URL.revokeObjectURL(url)
+      set({ src: '', url: '', mode: '' })
     }
-  }, [active, source])
-  return active && source === output.src ? output.url : source
+  }, [active, source, mode])
+  return active && mode === output.mode && source === output.src ? output.url : source
 }
 export function MangaReader({
   id,
@@ -114,8 +114,8 @@ export function MangaReader({
   const spread = !isPdf && config.spread,
     hasNext = spread && index + 1 < total
   const [src1, src2] = [
-    useEnhanced(pages[index]?.src, config.upscale, msg),
-    useEnhanced(pages[index + 1]?.src, config.upscale && hasNext, msg),
+    useEnhanced(pages[index]?.src, config.upscale, msg, config.method, config.sharpness),
+    useEnhanced(pages[index + 1]?.src, config.upscale && hasNext, msg, config.method, config.sharpness),
   ]
   const view = useRef<HTMLDivElement>(null),
     hover = useRef<{
@@ -129,13 +129,14 @@ export function MangaReader({
     const v = { ...config, ...patch }
     set(v)
     localStorage.setItem('nagi.manga', JSON.stringify(v))
-    scale(1)
+    if (patch.fit || patch.spread !== undefined) scale(1)
   }
   const go = (n: number) => move(Math.min(total - 1, Math.max(0, n)))
   const turn = (step: number) => go(index + step * (spread ? 2 : 1))
   const enlarge = (n: number) => scale((v) => Math.min(4, Math.max(0.5, Math.round((v + n) * 10) / 10)))
   useEffect(() => {
     let live = true
+    if (!config.rememberZoom) scale(1)
     layout(null)
     hover.current = null
     view.current?.scrollTo({ top: 0, left: 0 })
@@ -159,7 +160,7 @@ export function MangaReader({
   }, [id, index, hasNext])
   function inspect() {
     const h = hover.current
-    if (!h || !h.element.isConnected || document.querySelector('[role=dialog]')) return
+    if (side || !h || !h.element.isConnected || document.querySelector('[role=dialog]')) return
     const page = h.n === index ? boxes : other
     const el = h.element
     const hit = locateBubble(
@@ -172,13 +173,14 @@ export function MangaReader({
     )
     if (!hit) return
     lookup(hit.text, hit.offset, h.n, el, hit.index, {
-      box:(page?.bubbles || pages[h.n]?.bubbles || [])[hit.index].box,
-      width:page?.width ?? (el instanceof HTMLImageElement ? el.naturalWidth : el.width),
-      height:page?.height ?? (el instanceof HTMLImageElement ? el.naturalHeight : el.height),
+      box: (page?.bubbles || pages[h.n]?.bubbles || [])[hit.index].box,
+      width: page?.width ?? (el instanceof HTMLImageElement ? el.naturalWidth : el.width),
+      height: page?.height ?? (el instanceof HTMLImageElement ? el.naturalHeight : el.height),
     })
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.isComposing) return
       if (e.key === 'Escape' && side && !document.querySelector('[role=dialog]')) {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -200,6 +202,7 @@ export function MangaReader({
       )
         return
 
+      if (side === 'view') return
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') turn((e.key === 'ArrowLeft') === rtl ? 1 : -1)
       else if (e.key === 'PageDown') turn(1)
       else if (e.key === 'PageUp') turn(-1)
@@ -217,7 +220,7 @@ export function MangaReader({
     function wake() {
       hide(false)
       clearTimeout(t)
-      t = window.setTimeout(() => hide(true), 2200)
+      if (config.hide) t = window.setTimeout(() => hide(true), 2200)
     }
     wake()
     window.addEventListener('pointermove', wake)
@@ -228,7 +231,7 @@ export function MangaReader({
       window.removeEventListener('pointermove', wake)
       window.removeEventListener('keydown', wake)
     }
-  }, [index])
+  }, [index, config.hide, side])
   const events = (n: number) => ({
     onPointerMove: (e: React.PointerEvent<HTMLImageElement | HTMLCanvasElement>) => {
       hover.current = { element: e.currentTarget, x: e.clientX, y: e.clientY, n }
@@ -247,7 +250,8 @@ export function MangaReader({
       }
       const r = view.current!.getBoundingClientRect(),
         x = (e.clientX - r.left) / r.width
-      if (zoom === 1 && fit === 'page' && (x < 0.3 || x > 0.7)) turn(x < 0.3 === rtl ? 1 : -1)
+      if (config.tap && zoom === 1 && fit === 'page' && (x < 0.3 || x > 0.7))
+        turn(x < 0.3 === rtl ? 1 : -1)
     },
   })
   const backward = rtl ? 1 : -1
@@ -265,7 +269,15 @@ export function MangaReader({
           style={{
             width: zoom * 100 + '%',
             height: zoom * 100 + '%',
-            filter: 'brightness(' + brightness + '%) contrast(' + contrast + '%)',
+            gap: spread ? config.gap : 0,
+            filter:
+              'brightness(' +
+              brightness +
+              '%) contrast(' +
+              contrast +
+              '%)' +
+              (config.gray ? ' grayscale(1)' : '') +
+              (config.invert ? ' invert(1)' : ''),
             flexDirection: rtl ? 'row-reverse' : 'row',
           }}
         >
@@ -345,72 +357,7 @@ export function MangaReader({
       </div>
       {side === 'ocr' && children}
       {side === 'view' && (
-        <aside className="manga-options stack">
-          <h3>Leitura de mangá</h3>
-          <label>
-            Sentido
-            <select
-              value={rtl ? 'rtl' : 'ltr'}
-              onChange={(e) => change({ rtl: e.target.value === 'rtl' })}
-            >
-              <option value="rtl">Direita para esquerda</option>
-              <option value="ltr">Esquerda para direita</option>
-            </select>
-          </label>
-          <label>
-            Ajustar
-            <select value={fit} onChange={(e) => change({ fit: e.target.value })}>
-              <option value="page">Página inteira</option>
-              <option value="width">Largura</option>
-              <option value="height">Altura</option>
-            </select>
-          </label>
-          <label>
-            Fundo
-            <select value={paper} onChange={(e) => change({ paper: e.target.value })}>
-              <option value="black">Preto</option>
-              <option value="gray">Cinza</option>
-              <option value="cream">Papel</option>
-            </select>
-          </label>
-          {!isPdf && (
-            <label className="line">
-              <input
-                type="checkbox"
-                checked={config.upscale}
-                onChange={(e) => change({ upscale: e.target.checked })}
-              />
-              Ampliar 2× com nitidez
-            </label>
-          )}
-          <label>
-            Contraste · {contrast}%
-            <input
-              type="range"
-              min="65"
-              max="165"
-              value={contrast}
-              onChange={(e) => change({ contrast: +e.target.value })}
-            />
-          </label>
-          <label>
-            Brilho · {brightness}%
-            <input
-              type="range"
-              min="50"
-              max="150"
-              value={brightness}
-              onChange={(e) => change({ brightness: +e.target.value })}
-            />
-          </label>
-          <small>
-            Posicione o cursor sobre um balão e pressione Shift para consultar. Use ← e → para virar as
-            páginas.
-          </small>
-          <button className="secondary" onClick={() => change(defaults)}>
-            Restaurar padrão
-          </button>
-        </aside>
+        <MangaPreferences config={config} change={change} pdf={isPdf} close={() => open('')} />
       )}
     </div>
   )

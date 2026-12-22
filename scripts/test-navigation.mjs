@@ -307,6 +307,7 @@ try {
     await page.keyboard.press('Escape')
   }
   await click('Revisar')
+  await click('Importar')
   await click('Baralhos prontos')
   await page.locator('.deck-options-grid').waitFor()
   assert.equal(await page.locator('.deck-options-grid button.primary').count(), 2)

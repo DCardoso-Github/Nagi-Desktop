@@ -191,6 +191,7 @@ async function comic(x: Source, notes: Info, job: Pick<Job, 'work' | 'revision'>
             view.height = Math.max(1, Math.round(scan.height * scale))
             view.getContext('2d')!.drawImage(scan, 0, 0, view.width, view.height)
             body = (await worker.recognize(view)).data.text.trim()
+            devices.add('Tesseract.js · CPU')
           } finally {
             if (scan instanceof ImageBitmap) scan.close()
           }
@@ -206,7 +207,7 @@ async function comic(x: Source, notes: Info, job: Pick<Job, 'work' | 'revision'>
           page: n,
           body: preset === undefined && (!cached || layout?.bubbles.length) ? body : undefined,
           layout,
-          label: devices.size ? 'OCR em lote · ' + [...devices].join(' → ') : undefined,
+          label: devices.size ? 'OCR em lote · ' + [...devices].join(' → ') : 'Conferindo páginas',
         }))
       )
         return null
