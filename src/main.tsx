@@ -1,4 +1,4 @@
-import { DesktopUpdate } from './DesktopUpdate'
+import { DesktopUpdate, useDesktopUpdate } from './DesktopUpdate'
 import { ComponentManager } from './ComponentManager'
 import { ImmersionHistory } from './ImmersionHistory'
 import { readerOptions, ReaderWindow } from './ReaderWindow'
@@ -64,6 +64,7 @@ import {
   NotebookPen,
   Plus,
   Search,
+  RefreshCw,
   Settings2,
   Sparkles,
   Timer,
@@ -1411,7 +1412,11 @@ function Progress({ api, db, log }: { api: Services; db: Data; log: (w: Work, s?
     </>
   )
 }
-function Settings({ api, seed }: { api: Services; seed: string }) {
+function Settings({ api, seed, update }: {
+  api: Services
+  seed: string
+  update: ReturnType<typeof useDesktopUpdate>
+}) {
   const [edgePath, setEdgePath] = useState('')
   const [saving, set] = useState(false)
   const [installed, available] = useState<boolean>()
@@ -1435,7 +1440,7 @@ function Settings({ api, seed }: { api: Services; seed: string }) {
       installingNow(false)
     }
   }
-  const [panel, to] = useState(seed === 'review' ? 4 : seed === 'components' ? 6 : 0)
+  const [panel, to] = useState(seed === 'review' ? 4 : seed === 'components' ? 6 : seed === 'updates' ? 5 : 0)
   async function backup() {
     try {
       const folder = await open({ directory: true })
@@ -1574,7 +1579,7 @@ function Settings({ api, seed }: { api: Services; seed: string }) {
       )}
       {panel === 5 && (
         <section className="panel">
-          <DesktopUpdate />
+          <DesktopUpdate update={update} />
           <p>Windows e Android · Transferências pela rede local ou por arquivo .nagi.</p>
           <h3>Componentes e atribuição</h3>
           <p>
@@ -1645,6 +1650,7 @@ function App() {
   }
   const api = { db, refresh, msg }
   const sandbox = setting(db, 'showcase') === '1'
+  const update = useDesktopUpdate(ready && !sandbox && isTauri())
   const edgeMarker = setting(db, 'edge-change')
   useEffect(() => {
     if (!ready || sandbox || focus || !isTauri()) return
@@ -2343,6 +2349,13 @@ function App() {
                 )}
               </section>
             )}
+            {!focus && update.release?.downloaded && tab !== 'Configurações' && (
+              <div className="line filters" role="status">
+                <button className="secondary" onClick={() => go('Configurações', 'updates')}>
+                  <RefreshCw /> Nagi {update.release.version} pronto para instalar
+                </button>
+              </div>
+            )}
             {home && <Home api={api} go={go} open={openDetail} stage={stage} now={clock} />}
             {(tab === 'Biblioteca' || !!subsection) &&
               (detail ? (
@@ -2389,7 +2402,7 @@ function App() {
               />
             )}
             {tab === 'Progresso' && <Progress api={api} db={db} log={(w, old) => record({ w, old })} />}
-            {tab === 'Configurações' && <Settings api={api} seed={seed} />}
+            {tab === 'Configurações' && <Settings api={api} seed={seed} update={update} />}
           </main>
         )}
         <div id="study-panel" style={{ display: 'contents' }} />

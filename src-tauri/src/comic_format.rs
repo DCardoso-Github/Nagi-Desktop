@@ -11,15 +11,15 @@ fn image_spine(xml: &str) -> Result<bool> {
         match reader.read_event()? {
             Event::Start(e) | Event::Empty(e) => {
                 let attr = |key: &str| {
-                    e.attributes().flatten().find(|a| a.key.as_ref() == key.as_bytes())
+                    e.attributes().flatten().find(|a| a.key.as_ref() == key)
                         .map(|a| a.value.into_owned()).unwrap_or_default()
                 };
                 match e.local_name().as_ref() {
-                    b"item" if attr("media-type").starts_with(b"image/") => {
+                    "item" if attr("media-type").starts_with("image/") => {
                         let id = attr("id");
                         if !id.is_empty() { images.insert(id); }
                     }
-                    b"itemref" if attr("linear") != b"no" => spine.push(attr("idref")),
+                    "itemref" if attr("linear") != "no" => spine.push(attr("idref")),
                     _ => (),
                 }
             }

@@ -78,7 +78,7 @@ fn ready(app: &tauri::AppHandle, root: &Path) -> Result<()> {
 pub fn run(app: &tauri::AppHandle, root: &Path, p: &Value) -> Result<Value> {
     let _guard = UPDATE.try_lock().map_err(|_| anyhow::anyhow!("Atualização em andamento."))?;
     let op = required(p, "op")?;
-    ensure!(matches!(op,"check"|"install"), "Operação inválida.");
+    ensure!(matches!(op,"check"|"prepare"|"install"), "Operação inválida.");
     let response = curl()?.args(["--max-time","30","--max-filesize","2000000","--url",LATEST])
         .output().context("Não foi possível consultar o GitHub.")?;
     ensure!(response.status.success(), "GitHub indisponível. Confira a conexão ou tente novamente mais tarde.");
@@ -86,16 +86,19 @@ pub fn run(app: &tauri::AppHandle, root: &Path, p: &Value) -> Result<Value> {
     let Some(asset) = release(&doc, CURRENT)? else {
         return Ok(json!({"current":CURRENT}));
     };
-    if op == "check" {
-        return Ok(json!({"current":CURRENT,"version":asset.number,"size":asset.size,
-                         "notes":text(&doc,"body").chars().take(2500).collect::<String>(),
-                         "digest":asset.hash}));
-    }
-    ensure!(text(p,"version") == asset.number && text(p,"digest") == asset.hash,
-        "A versão mudou. Verifique as atualizações novamente.");
-    ensure!(!std::env::args_os().any(|arg| arg == "--demo"), "Atualize pelo perfil principal.");
-    ready(app,root)?;
+    let info = |downloaded: bool| json!({"current":CURRENT,"version":asset.number,
+        "size":asset.size, "notes":text(&doc,"body").chars().take(2500).collect::<String>(),
+        "digest":asset.hash,"downloaded":downloaded});
     let dir = root.join("atualizacoes");
+    if op == "check" {
+        return Ok(info(verify(&dir.join(&asset.name), &asset).is_ok()));
+    }
+    ensure!(!std::env::args_os().any(|arg| arg == "--demo"), "Atualize pelo perfil principal.");
+    if op == "install" {
+        ensure!(text(p,"version") == asset.number && text(p,"digest") == asset.hash,
+            "A versão mudou. Verifique as atualizações novamente.");
+        ready(app,root)?;
+    }
     fs::create_dir_all(&dir)?;
     let target = dir.join(&asset.name);
     if verify(&target,&asset).is_err() {
@@ -114,9 +117,12 @@ pub fn run(app: &tauri::AppHandle, root: &Path, p: &Value) -> Result<Value> {
             return Err(error);
         }
     }
+    // The background operation may download, but only an explicit install can exit Nagi.
+    if op == "prepare" { return Ok(info(true)); }
     ready(app,root)?;
     verify(&target,&asset)?;
-    std::process::Command::new(&target).current_dir(&dir).spawn()
+    std::process::Command::new(&target).current_dir(&dir)
+        .args(["/P", "/UPDATE", "/R"]).spawn()
         .context("Não foi possível abrir o instalador. Confira as permissões do Windows.")?;
     app.exit(0);
     Ok(json!(true))

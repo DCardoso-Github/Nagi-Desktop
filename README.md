@@ -15,7 +15,7 @@ Biblioteca pessoal de imersão em japonês para Windows. Leia ou assista a uma o
 
 ## Atualizações no Windows
 
-Quem usa a versão 0.22.0 deve instalar a 0.22.1 pelo link acima, mantendo a instalação anterior. A partir da 0.22.1, abra **Configurações → Sobre → Verificar atualizações**. Confira as novidades e selecione **Baixar e instalar**. O Nagi confere o endereço oficial, o tamanho e o SHA-256 fornecido pelo GitHub, abre o instalador e fecha o aplicativo. A instalação preserva os dados no perfil do Windows. A verificação depende da conta que publica no GitHub. O instalador ainda não possui assinatura Authenticode.
+Quem usa a versão 0.22.0 deve executar o instalador acima, mantendo a instalação anterior. A partir da 0.22.1, o Nagi procura e baixa novas versões estáveis do GitHub ao abrir, ao reconectar e a cada quatro horas. Clique no aviso e em **Instalar e reiniciar** quando concluir sua leitura ou processamento. Em **Configurações → Sobre**, é possível desativar o download automático ou verificar agora. O Nagi confere o endereço oficial, o tamanho e o SHA-256 fornecido pelo GitHub antes de executar o instalador. A instalação preserva os dados no perfil do Windows. A verificação depende da conta que publica no GitHub. O instalador ainda não possui assinatura Authenticode.
 
 ## Mangás e novels
 
