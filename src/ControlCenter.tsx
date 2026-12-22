@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { AudioLines, Blocks, Brain, CalendarClock, ChevronRight, CircleHelp, Database,
+import { AudioLines, Blocks, Brain, CalendarClock, Search, X, CircleHelp, Database,
   FolderInput, FolderTree, Globe2, HardDrive, Info, Palette, RotateCcw, Save,
   ScanSearch, TimerReset, Target, RefreshCw } from 'lucide-react'
 import { call, finishCaptures, notifyError } from './core'
+import { Picker } from './design/Picker'
 import { setting } from './jlpt'
 import { Modal, type Services } from './ui'
 
@@ -19,12 +20,69 @@ const entries = [
   [5, Info, 'Sobre', 'Versão e atualizações'],
 ] as const
 
+const aliases = [
+  'tema tamanho dicionário livros legendas entrelinhas leitura', 'tts voz áudio voicevox',
+  'anilist myanimelist mal metadados', 'armazenamento pasta arquivos cópias importar exportar',
+  'fsrs agendamento retenção', 'github atualizar instalador', 'gpu cuda motores', 'navegador web',
+]
+export function initialPanel(seed: string) {
+  const found = entries.find(([id]) => seed === 'panel-' + id)
+  return found?.[0] ?? (seed === 'review' ? 4 : seed === 'components' ? 6 : seed === 'updates' ? 5 : 0)
+}
+export function SettingsMenu({ open }: { open: (seed: string) => void }) {
+  return <Picker menu label="Ir para um ajuste" onChoose={id => open('panel-' + id)}
+    items={entries.map(([value,Icon,label]) => ({ value, label, icon: <Icon aria-hidden/> }))}/>
+}
+
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+const sections = [
+  ['Estudo', entries.slice(0,3)],
+  ['Biblioteca', entries.slice(3,5)],
+  ['Aplicativo', entries.slice(5)],
+] as const
+
 export function SettingsNav({ panel, choose }: { panel: number; choose: (id: number) => void }) {
-  return <nav className="settings-nav" aria-label="Configurações do Nagi">
-    {entries.map(([id,Icon,label,hint]) => <button key={id} aria-current={panel === id ? 'page' : undefined}
-      onClick={() => choose(id)}>
-      <span><Icon /></span><div><b>{label}</b><small>{hint}</small></div><ChevronRight />
-    </button>)}
+  const [query, filter] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.key.toLowerCase() !== 'f' || e.isComposing ||
+        document.querySelector('[role=dialog]')) return
+      e.preventDefault()
+      input.current?.focus()
+      input.current?.select()
+    }
+    window.addEventListener('keydown',key,true)
+    return () => window.removeEventListener('keydown',key,true)
+  }, [])
+  const terms = fold(query).trim().split(/\s+/)
+  const matches = entries.filter(([id,,name,hint]) =>
+    terms.every(q => fold(name + ' ' + hint + ' ' + aliases[id]).includes(q)))
+  return <nav className="n-rail" aria-label="Configurações do Nagi">
+    <div className="n-search">
+      <Search aria-hidden/>
+      <input ref={input} type="search" aria-label="Filtrar ajustes" placeholder="Filtrar ajustes"
+        value={query} onChange={e => filter(e.target.value)}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') { e.preventDefault(); filter('') }
+          if (e.key === 'Enter' && matches.length) choose(matches[0][0])
+        }}/>
+      {query ? <button aria-label="Limpar filtro" onClick={() => { filter(''); input.current?.focus() }}><X/></button>
+        : <kbd>Ctrl F</kbd>}
+    </div>
+    {sections.map(([title, group]) => {
+      const visible = group.filter(item => matches.includes(item))
+      if (!visible.length) return null
+      return <div key={title} className="n-category">
+        <strong>{title}</strong>
+        {visible.map(([id,Icon,label,hint]) => <button key={id}
+          aria-current={panel === id ? 'page' : undefined} onClick={() => choose(id)}>
+          <Icon aria-hidden/><span>{label}<small>{hint}</small></span>
+        </button>)}
+      </div>
+    })}
+    {!matches.length && <p role="status">Nenhum ajuste encontrado.</p>}
   </nav>
 }
 

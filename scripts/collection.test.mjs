@@ -1,6 +1,7 @@
 // The Windows CI runner has Edge. The Rust integration suite independently
 // checks the same boundary with real files and a temporary SQLite profile.
 import { expect, it } from 'vitest'
+import { exerciseSettings } from './settings.edge.mjs'
 import { exerciseReader } from './reader.edge.mjs'
 const run = process.env.NAGI_BROWSER_TESTS === '1' ||
   (process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true')
@@ -70,6 +71,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     const button=name=>page.getByRole('button',{name,exact:true})
     const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
     await button('Continuar').waitFor()
+    await exerciseSettings(page)
     await fits()
     await button('Biblioteca').click()
     await page.getByRole('searchbox',{name:'Buscar na biblioteca'}).fill('夏')

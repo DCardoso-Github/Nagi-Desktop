@@ -1,7 +1,7 @@
 {
   "name": "nagi-immersao",
   "private": true,
-  "version": "0.23.0",
+  "version": "0.24.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@floating-ui/react-dom": "2.1.10",
     "@fontsource-variable/inter": "^5.2.0",
     "@fontsource-variable/manrope": "^5.2.0",
     "@radix-ui/react-dialog": "^1.3.6",

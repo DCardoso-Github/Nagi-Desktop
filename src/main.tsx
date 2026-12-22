@@ -153,6 +153,7 @@ import './update.css'
 import './desktop22.css'
 import './desktop23.css'
 import './collectionFlow.css'
+import './design/system.css'
 import { libraryIndex, queryLibrary, sectionCount } from './libraryIndex'
 import { Artwork } from './Artwork'
 import { PartEditor } from './PartEditor'
@@ -160,7 +161,7 @@ import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
 import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
-import { SettingsNav, SchedulePanel, StoragePanel } from './ControlCenter'
+import { SettingsNav, SettingsMenu, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
 import { Trash2 } from 'lucide-react'
@@ -1466,7 +1467,7 @@ function Settings({ api, seed, update }: {
       installingNow(false)
     }
   }
-  const [panel, to] = useState(seed === 'review' ? 4 : seed === 'components' ? 6 : seed === 'updates' ? 5 : 0)
+  const [panel, to] = useState<number>(() => initialPanel(seed))
   async function backup() {
     try {
       const folder = await open({ directory: true })
@@ -1481,7 +1482,8 @@ function Settings({ api, seed, update }: {
     }
   }
   return (
-    <div className="settings-frame">
+    <div className="n-settings">
+      <div className="n-heading"><h1>Configurações</h1><span>Nagi 2 · Prévia 1</span></div>
       <SettingsNav panel={panel} choose={to} />
       <div className="settings-content stack" key={panel}>
       {panel === 0 && <AppearanceSettings />}
@@ -2266,11 +2268,14 @@ function App() {
         navigation={<div role="navigation" aria-label="Menu principal" className="top-navigation">
           {primary.map(([name,Icon,shortcut])=>{
             const label=name==='Configurações'?'Ajustes':labelOf(name)
-            return <Tip key={name} title={label+' · '+shortcut}>
+            const item = <Tip key={name} title={label+' · '+shortcut}>
               <button aria-label={label} aria-current={area===name?'page':undefined} onClick={()=>go(name)}>
                 <Icon/><span>{label}</span>
               </button>
             </Tip>
+            return name === 'Configurações'
+              ? <div key={name} className="n-split">{item}<SettingsMenu open={seed => go(name,seed)}/></div>
+              : item
           })}
           <Tip title="Lixeira"><button className="top-bin" aria-label="Lixeira" onClick={()=>showBin('all')}><Trash2/><span>Lixeira</span></button></Tip>
           <Tip title="Atalhos de teclado · ?"><button className="top-help" aria-label="Atalhos de teclado" onClick={()=>shortcuts(true)}><Keyboard/></button></Tip>
@@ -2285,7 +2290,7 @@ function App() {
           <Reader key={w.id} work={w} api={api} exit={() => read(null)} />
         ) : (
           <main className="page" data-space={tab} key={tab + nonce}>
-            {!focus && !detail && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
+            {!focus && !detail && tab !== 'Configurações' && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
               <header className="heading">
                 <div>
                   <span className="page-emblem"><PageIcon /></span>
