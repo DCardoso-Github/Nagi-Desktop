@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react'
+import { open } from '@tauri-apps/plugin-dialog'
+import { listen } from '@tauri-apps/api/event'
+import { AudioLines, Blocks, Brain, CalendarClock, ChevronRight, CircleHelp, Database,
+  FolderInput, FolderTree, Globe2, HardDrive, Info, Palette, RotateCcw, Save,
+  ScanSearch, TimerReset, Target, RefreshCw } from 'lucide-react'
+import { call, finishCaptures, notifyError } from './core'
+import { setting } from './jlpt'
+import { Modal, type Services } from './ui'
+
+const entries = [
+  [0, Palette, 'Aparência', 'Japonês, fontes e temas'],
+  [1, AudioLines, 'Pronúncia', 'Vozes e dicionários'],
+  [4, Brain, 'Revisão', 'Memória e intervalos'],
+  [2, ScanSearch, 'Identificação', 'Catálogos e metadados'],
+  [3, Database, 'Dados', 'Biblioteca e backup'],
+  [6, Blocks, 'Componentes', 'OCR, voz e modelos'],
+  [7, Globe2, 'Microsoft Edge', 'Extensão e capturas'],
+  [5, Info, 'Sobre', 'Versão e atualizações'],
+] as const
+
+export function SettingsNav({ panel, choose }: { panel: number; choose: (id: number) => void }) {
+  return <nav className="settings-nav" aria-label="Configurações do Nagi">
+    {entries.map(([id,Icon,label,hint]) => <button key={id} aria-current={panel === id ? 'page' : undefined}
+      onClick={() => choose(id)}>
+      <span><Icon /></span><div><b>{label}</b><small>{hint}</small></div><ChevronRight />
+    </button>)}
+  </nav>
+}
+
+const defaults = { retention: 90, retry: 1, maximum: 36500, cooldown: 30 }
+const rules = [
+  ['retention', Target, 'Retenção desejada', '%', 75, 98, 'Uma meta maior costuma aumentar a carga de revisões.'],
+  ['maximum', CalendarClock, 'Intervalo máximo', 'dias', 1, 36500, 'Limita quando o FSRS agenda a próxima revisão após um acerto.'],
+  ['retry', TimerReset, 'Reaprender após erro', 'min', 1, 1440, 'Tempo até a próxima tentativa quando você escolhe Errei.'],
+  ['cooldown', RefreshCw, 'Intervalo mínimo do Instant', 'min', 1, 1440, 'Evita repetir cedo demais cartões com previsão de memória.'],
+] as const
+export function SchedulePanel({ api }: { api: Services }) {
+  const [config, set] = useState<typeof defaults>(() => {
+    try { return { ...defaults, ...JSON.parse(setting(api.db, 'review.schedule','{}')) } }
+    catch { return defaults }
+  })
+  const [busy, wait] = useState(false)
+  async function save() {
+    wait(true)
+    try {
+      await call('setting',{ key:'review.schedule', value:JSON.stringify(config) })
+      await api.refresh()
+      api.msg('Agendamento atualizado para as próximas revisões.')
+    } catch (e) { api.msg(notifyError(e)) }
+    finally { wait(false) }
+  }
+  return <form className="panel schedule-card stack" onSubmit={(e) => {e.preventDefault();void save()}}>
+    <h2><Brain /> Memória e agendamento</h2>
+    <div className="plan-banner">
+      <strong>{config.retention}%</strong>
+      <div><b>FSRS-7 · RWKV-Instant</b><small>Meta de retenção para todos os baralhos</small></div>
+    </div>
+    <div className="schedule-grid">{rules.map(([k,Icon,name,unit,min,max,help]) =>
+      <label key={k}><span><Icon /> {name}</span><small>{help}</small>
+        <div><input type="number" required min={min} max={max} value={config[k] || ''}
+          onChange={e => set({ ...config, [k]: Number(e.target.value) })} /><b>{unit}</b></div>
+      </label>)}</div>
+    <p className="line"><CircleHelp /> O Instant prioriza previsões abaixo da meta. Sem previsão, vale o vencimento do FSRS. Ajuste os limites de cada baralho em Revisar.</p>
+    <div className="line filters">
+      <button type="button" className="textbtn" onClick={() => set(defaults)}><RotateCcw /> Restaurar padrão</button>
+      <button className="primary" disabled={busy}><Save /> Salvar agendamento</button>
+    </div>
+  </form>
+}
+
+export function StoragePanel({ api }: { api: Services }) {
+  const [paths, show] = useState<{root:string;library:string}>()
+  const [action, choose] = useState<'organize' | 'move'>()
+  const [folder, setFolder] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [step, status] = useState('')
+  const [error, fail] = useState('')
+  useEffect(() => {
+    void call<{root:string;library:string}>('storage',{op:'info'}).then(show).catch(e => fail(notifyError(e)))
+    const off = listen<string>('storage-progress', e => status(e.payload))
+    return () => { void off.then(fn => fn()).catch(() => {}) }
+  },[])
+  async function pick() {
+    try {
+      const target = await open({directory:true, multiple:false, title:'Escolha onde criar a pasta Nagi'})
+      if (!target) return
+      setFolder(target)
+      fail('')
+      choose('move')
+    } catch (e) { fail(notifyError(e)) }
+  }
+  async function run() {
+    if (!action || busy) return
+    fail('')
+    setBusy(true)
+    status('Aguarde a conclusão')
+    try {
+      await finishCaptures()
+      const result=await call<{count:number}>('storage',{op:action,folder})
+      if (action === 'move') { status('Reiniciando o Nagi…');return }
+      await api.refresh()
+      api.msg(result.count ? 'Organização concluída · ' + result.count + ' registros atualizados.' : 'A biblioteca já está organizada.')
+      choose(undefined)
+    } catch (e) { fail(notifyError(e)) }
+    finally { setBusy(false) }
+  }
+  return <section className="panel stack storage-card">
+    <h2><HardDrive /> Armazenamento</h2>
+    {paths && <>
+      <div className="location"><small>Dados, cartões e dicionários</small><strong>{paths.root}</strong></div>
+      <div className="location"><small>Cópias das obras</small><strong>{paths.library}</strong></div>
+      <p>As novas importações são separadas por tipo e obra. Organize as cópias antigas sem alterar os arquivos de origem.</p>
+      <div className="line filters">
+        <button className="primary" onClick={() => {fail('');choose('organize')}}><FolderTree /> Organizar biblioteca</button>
+        <button className="secondary" onClick={pick}><FolderInput /> Alterar pasta</button>
+      </div>
+    </>}
+    {!action && error && <small role="alert">{error}</small>}
+    {action && <Modal title={action==='move'?'Transferir dados e biblioteca':'Organizar biblioteca'}
+      close={() => {if(!busy)choose(undefined)}}>
+      <div className="stack">
+        {action==='move' ? <>
+          <b style={{overflowWrap:'anywhere'}}>{folder.replace(/[\\/]$/, '')}\\Nagi</b>
+          <p>O Nagi criará uma nova pasta com as obras, cartões, históricos, dicionários e componentes. Você precisa de espaço para a cópia completa. A pasta anterior será mantida.</p>
+          <small>Após conferir os arquivos, o aplicativo reiniciará na nova pasta. Mantenha a unidade conectada.</small>
+        </> : <>
+          <b>Biblioteca → Tipo → Obra → Episódios ou volumes</b>
+          <p>Os arquivos já copiados receberão nomes organizados. As legendas e narrações vinculadas acompanham a obra. Seus originais ficam no lugar.</p>
+        </>}
+        {busy ? <><progress aria-label="Transferindo" /><small role="status">{step}</small></> :
+          <small>Feche os leitores e aguarde a fila de processamento antes de começar.</small>}
+        {error && <p role="alert">{error}</p>}
+        <div className="line filters">
+          <button className="secondary" disabled={busy} onClick={() => choose(undefined)}>Cancelar</button>
+          <button className="primary" disabled={busy} onClick={run}>{action==='move'?'Copiar e reiniciar':'Organizar agora'}</button>
+        </div>
+      </div>
+    </Modal>}
+  </section>
+}

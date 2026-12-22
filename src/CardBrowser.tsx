@@ -1,5 +1,6 @@
 import { useCardTrash } from './CardTrash'
-import { Trash2, RotateCcw } from 'lucide-react'
+import { CardFields, fields } from './CardFields'
+import { Trash2, RotateCcw, Maximize2, Minimize2, CalendarDays, Activity, Library, GraduationCap, BookOpen, CalendarPlus, CircleCheck, CircleX, CalendarClock, Sparkles, Brain, ListChecks, PencilLine } from 'lucide-react'
 import { useState, useMemo, useRef, useDeferredValue } from 'react'
 import {
   ArrowDown,
@@ -54,23 +55,14 @@ type Operation = keyof typeof actions
 type Column = keyof typeof columns
 const keys = Object.keys(columns) as Column[]
 const date = (n: number) => (n ? new Date(n).toLocaleDateString('pt-BR') : '—')
-const fields = (c: Card) => ({
-  term: c.term,
-  reading: c.reading,
-  definition: c.definition,
-  deck: c.deck,
-  labels: c.labels || '',
-  memo: c.memo || '',
-  related: c.related || '',
-})
-const labels = {
-  term: 'Termo',
-  reading: 'Leitura',
-  definition: 'Definição',
-  deck: 'Baralho',
-  labels: 'Etiquetas',
-  memo: 'Nota pessoal',
-  related: 'Expressões relacionadas',
+const filterIcons:Record<string,typeof Tags> = {
+  Hoje:CalendarDays,Estado:Activity,Baralhos:Layers3,Tipo:BookOpen,JLPT:GraduationCap,Etiquetas:Tags,Obras:Library,
+  'Pesquisas salvas':Bookmark,Adicionados:CalendarPlus,Estudados:CircleCheck,Erros:CircleX,
+  'A revisar':CalendarClock,Novos:Sparkles,Aprendendo:Brain,'Em revisão':ListChecks,Suspensos:Pause,
+}
+function FilterIcon({name}:{name:string}) {
+  const Icon=filterIcons[name] || SquareStack
+  return <Icon aria-hidden />
 }
 const size = 80
 export function CardBrowser({
@@ -107,6 +99,7 @@ export function CardBrowser({
     [focus, choose] = useState(''),
     [picked, select] = useState(new Set<string>())
   const [preview, view] = useState<Card[]>()
+  const [expandedEditor, enlarge] = useState(false)
   const [drafts, edit] = useState<Record<string, ReturnType<typeof fields>>>({})
   const [batch, act] = useState<{ op: Operation; ids: string[] }>(),
     [value, write] = useState('')
@@ -180,7 +173,7 @@ export function CardBrowser({
   }
   const filters = (name: string, items: string[][], expanded = false) => (
     <details open={expanded}>
-      <summary>{name}</summary>
+      <summary><FilterIcon name={name}/>{name}<ChevronDown/></summary>
       {items.map(([label, key, deck]) => (
         <div
           className="filter-item"
@@ -206,7 +199,7 @@ export function CardBrowser({
             aria-pressed={q === key}
             onClick={() => search(key)}
           >
-            {label}
+            <FilterIcon name={filterIcons[label]?label:name}/><span>{label}</span>
           </button>
           {name === 'Pesquisas salvas' && (
             <button aria-label="Excluir pesquisa" onClick={() => save(saved.filter((s) => s !== key))}>
@@ -417,8 +410,8 @@ export function CardBrowser({
               </>
             ) : (
               <>
-                <strong>{num(list.length)} cartões</strong>
-                <small>{grouped ? num(rows.length) + ' termos' : 'Sem agrupamento'}</small>
+                <strong>{num(list.length)} {list.length===1?'cartão':'cartões'}</strong>
+                <small>{grouped ? num(rows.length) + (rows.length===1?' termo':' termos') : 'Sem agrupamento'}</small>
               </>
             )}
           </div>
@@ -528,7 +521,8 @@ export function CardBrowser({
                           lang={k === 'term' || k === 'reading' ? 'ja' : undefined}
                         >
                           {k === 'term' && drafts[c.id] ? '• ' : ''}
-                          {display(c, k)}
+                          {k==='due'?<span className="card-status" data-state={status(c)}>{display(c,k)}</span>:display(c,k)}
+                          {k==='term' && c.level && <small className="jlpt-pill">{c.level}</small>}
                           {k === 'term' && g.length > 1 && <small> ×{g.length}</small>}
                         </td>
                       ))}
@@ -563,7 +557,7 @@ export function CardBrowser({
         </section>
         {right && card && (
           <form
-            className="browser-editor"
+            className={'browser-editor'+(expandedEditor?' expanded':'')}
             onSubmit={(e) => {
               e.preventDefault()
               apply(
@@ -573,8 +567,9 @@ export function CardBrowser({
             }}
           >
             <header>
-              <b>Editar cartão</b>
+              <b><PencilLine/> Editar cartão</b>
               <small>{mastery(card)}</small>
+              <button className="icon" type="button" title={expandedEditor?'Recolher editor':'Ampliar editor'} onClick={()=>enlarge(!expandedEditor)}>{expandedEditor?<Minimize2/>:<Maximize2/>}</button>
               <button
                 type="button"
                 className="icon"
@@ -590,34 +585,7 @@ export function CardBrowser({
                   Ver os {active.length} cartões deste termo
                 </button>
               )}
-              {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => {
-                const change = (v: string) => edit({ ...drafts, [card.id]: { ...form, [k]: v } })
-                return (
-                  <label key={k}>
-                    {labels[k]}
-                    {k === 'definition' || k === 'memo' ? (
-                      <textarea
-                        rows={k === 'definition' ? 4 : 2}
-                        value={form[k]}
-                        onChange={(e) => change(e.target.value)}
-                      />
-                    ) : (
-                      <input
-                        list={k === 'deck' ? 'browser-decks' : undefined}
-                        lang={k === 'term' || k === 'reading' ? 'ja' : undefined}
-                        placeholder={k === 'labels' ? 'Separar por vírgula' : ''}
-                        value={form[k]}
-                        onChange={(e) => change(e.target.value)}
-                      />
-                    )}
-                  </label>
-                )
-              })}
-              {groups.examples(card, '', '').map((ex) => (
-                <p key={ex.id} lang="ja">
-                  {ex.sentence}
-                </p>
-              ))}
+              <CardFields db={db} card={card} form={form} change={v=>edit({...drafts,[card.id]:v})}/>
             </div>
             <footer>
               <button
@@ -635,6 +603,7 @@ export function CardBrowser({
                   !drafts[card.id] ||
                   !form.deck.trim() ||
                   !form.term.trim() ||
+                  form.exampleEdits.some(v=>v.offset16<0) ||
                   !form.definition.trim()
                 }
               >

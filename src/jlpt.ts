@@ -48,7 +48,7 @@ export function course(db: Data, index: Syllabus) {
     db.settings.filter((s) => s.key.startsWith('study:')).map((s) => [s.key.slice(6), s.value]),
   )
   const compiled = new Map<string, { rank: number; count: number }>()
-  const seen = new Set<string>()
+  const knownWords = new Map<string, Set<string>>()
   for (const card of db.cards) {
     const id = card.kind === 'grammar' ? 'g' + grammarKey(card.term) : 'v' + wordKey(card)
     const old = compiled.get(id)
@@ -57,7 +57,14 @@ export function course(db: Data, index: Syllabus) {
       states.findIndex((s) => s === mastery(card)),
     )
     compiled.set(id, { rank, count: (old?.count || 0) + 1 })
-    if (card.kind === 'term') for (const k of card.term) seen.add(k)
+    if (card.kind === 'term') for (const k of new Set(norm(card.term).match(/\p{Script=Han}/gu)||[])) {
+      const code='k'+k
+      const past=compiled.get(code)
+      const words=knownWords.get(k) || new Set<string>()
+      if (rank===2) words.add(norm(card.term))
+      knownWords.set(k,words)
+      compiled.set(code,{rank:words.size>=2?2:Math.min(1,Math.max(past?.rank||0,rank)),count:(past?.count||0)+1})
+    }
   }
   const items: Topic[] = []
   const used = new Set<string>()
@@ -68,7 +75,7 @@ export function course(db: Data, index: Syllabus) {
     if (used.has(key) || !levels.includes(m.level)) return
     used.add(key)
     const found = compiled.get(key)
-    const automatic = states[found?.rank ?? (area === 'Kanji' && seen.has(m.term) ? 1 : 0)]
+    const automatic = states[found?.rank ?? 0]
     items.push({
       ...m,
       area,

@@ -169,14 +169,24 @@ pub(super) fn adopt(c: &Connection, key: &str, path: &Path, hash: &str) -> Resul
 }
 pub(super) fn side(c: &Connection, key: &str, k: &str, path: &str, pinned: bool) -> Result<String> {
     let signature = attachment_signature(k, path);
+    let library = root(c)?;
     let dest = if path.is_empty() {
         String::new()
+    } else if Path::new(path).starts_with(library.parent().unwrap().join("prepared")) {
+        // A rendered audiobook is shared with its listening entry, never duplicate it.
+        path.to_owned()
     } else {
         let source = Path::new(path);
         let (raw, _, _) = data::work(c,key)?;
         let main = Path::new(&raw);
         let title = stem(main);
-        let dir = folder(&root(c)?, k, &title)?;
+        let dir = if main.starts_with(&library) && main.strip_prefix(&library)?.components().count() == 3 {
+            let dir = main.parent().unwrap();
+            ordinary(dir)?;
+            dir.to_owned()
+        } else {
+            folder(&library, k, &title)?
+        };
         let name = side_name(source, &title);
         let pair = study::AUDIO.contains(&ext(source).as_str()).then_some("Escuta");
         place(c,source,&dir,&name,None,pair)?.to_string_lossy().into_owned()

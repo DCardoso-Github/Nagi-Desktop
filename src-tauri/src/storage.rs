@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(resolve(&src)?,dest);
         assert!(transfer(&src,&src,&target, |_|{}).is_err());
         assert!(sound.is_file());
-        let new_sound=dest.join("media/例.mp3");
+        let new_sound=dest.join("media").join("例.mp3");
         assert_eq!(fs::read(&new_sound)?,b"clip");
         let copied=data::open(&dest)?;
         assert_eq!(Path::new(&data::work(&copied,"abc")?.0),new_sound);

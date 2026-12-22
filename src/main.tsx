@@ -135,6 +135,7 @@ import { LayoutGrid, List, PanelsTopLeft, DoorOpen, FolderSync } from 'lucide-re
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { WorkPage, Tile, StudyCalendar, Decks, titleOf } from './Shelves'
 import { Goals } from './StudyPath'
+import { JlptProgress } from './JlptProgress'
 import { activity, setting } from './jlpt'
 
 import { createPortal } from 'react-dom'
@@ -148,6 +149,8 @@ import { ReviewHub } from './ReviewHub'
 import './collection.css'
 import './edition.css'
 import './update.css'
+import './desktop22.css'
+import { SettingsNav, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { Trash2 } from 'lucide-react'
 // Keep keyboard shortcuts stable even when a section is put on hold.
@@ -158,19 +161,19 @@ const primary = [
   ['Biblioteca', LibraryBig, 'Ctrl 2'],
   ['Progresso', TrendingUp, 'Ctrl 9'],
   ['Dicionários', BookOpenText, 'Ctrl 4'],
-  ['Mais', Ellipsis, ''],
+  ['Ferramentas', Wrench, 'Ctrl 3'],
+  ['Configurações', Gear, 'Ctrl ,'],
 ] as const
 const nav = [
   ...primary,
-  ['Configurações', Gear, 'Ctrl ,'],
   ['Pastas', FolderPlus, ''],
   ['Buscar frases', SearchIcon, ''],
 ] as const
 type Nav = (typeof nav)[number][0]
 const labelOf = (n: Nav) => (n === 'Revisão' ? 'Revisar' : n === 'Biblioteca' ? 'Imersão' : n)
 const availablePin = (p: Pin) => nav.some(([tab]) => tab === p.tab)
-const tools: Nav[] = ['Pastas', 'Buscar frases', 'Configurações']
-const areaOf = (page: Nav) => (tools.includes(page) ? 'Mais' : page)
+const tools: Nav[] = ['Biblioteca', 'Pastas', 'Buscar frases']
+const areaOf = (page: Nav) => (tools.includes(page) ? 'Biblioteca' : page)
 function Add({
   api,
   close,
@@ -1372,8 +1375,9 @@ function Progress({ api, db, log }: { api: Services; db: Data; log: (w: Work, s?
   const [panel, to] = useState(0)
   return (
     <>
-      <Sections tabs={['Visão geral', 'Calendário', 'Histórico de imersão']} current={panel} set={to} />
-      {panel === 0 && (
+      <Sections tabs={['JLPT', 'Atividade', 'Calendário', 'Histórico de imersão']} current={panel} set={to} />
+      {panel === 0 && <JlptProgress api={api}/>}
+      {panel === 1 && (
         <div className="stack">
           <div className="progress-strip">
             <div>
@@ -1407,8 +1411,8 @@ function Progress({ api, db, log }: { api: Services; db: Data; log: (w: Work, s?
           {goals && <Goals api={api} close={() => edit(false)} />}
         </div>
       )}
-      {panel === 1 && <StudyCalendar db={db} />}
-      {panel === 2 && <ImmersionHistory db={db} log={log} />}
+      {panel === 2 && <StudyCalendar db={db} />}
+      {panel === 3 && <ImmersionHistory db={db} log={log} />}
     </>
   )
 }
@@ -1455,31 +1459,16 @@ function Settings({ api, seed, update }: {
     }
   }
   return (
-    <div className="stack">
-      <Sections
-        tabs={[
-          'Aparência',
-          'Pronúncia',
-          'Identificação',
-          'Dados',
-          'Revisão',
-          'Sobre',
-          'Componentes',
-          'Edge',
-        ]}
-        current={panel}
-        set={to}
-      />
+    <div className="settings-frame">
+      <SettingsNav panel={panel} choose={to} />
+      <div className="settings-content stack" key={panel}>
       {panel === 0 && <AppearanceSettings />}
       {panel === 1 && <Pronunciation api={api} />}
       {panel === 2 && <IdentitySettings api={api} />}
+      {panel === 3 && <StoragePanel api={api} />}
       {panel === 3 && (
         <section className="panel">
-          <h2>Dados neste computador</h2>
-          <p>
-            O Nagi guarda uma cópia dos arquivos importados no perfil local do Windows. O backup de
-            estudo não inclui a pasta Biblioteca.
-          </p>
+          <h2>Backup de estudos</h2>
           <button className="primary" disabled={saving} onClick={backup}>
             <Database />
             {saving ? 'Copiando…' : 'Exportar cópia local'}
@@ -1490,17 +1479,7 @@ function Settings({ api, seed, update }: {
           </p>
         </section>
       )}
-      {panel === 4 && (
-        <section className="panel">
-          <h2>Revisão espaçada</h2>
-          <p>
-            Use Errei (1) se não lembrou e Bom (2) se acertou. O objetivo de retenção do FSRS-7 é 90%. O
-            RWKV-Instant calcula quais cartões revisar. Errei traz o cartão de volta após um minuto. Com
-            Bom, ele pode voltar depois de 30 minutos se a previsão cair para 90% ou menos. Se o modelo
-            estiver indisponível, a fila seguirá os vencimentos do FSRS-7.
-          </p>
-        </section>
-      )}
+      {panel === 4 && <SchedulePanel api={api} />}
       {panel === 6 && (
         <>
         <ComponentManager api={api} />
@@ -1594,6 +1573,7 @@ function Settings({ api, seed, update }: {
           </p>
         </section>
       )}
+      </div>
     </div>
   )
 }
@@ -1688,7 +1668,7 @@ function App() {
   const [fixed, fix] = usePreference(db, 'library-pin', false)
   const origins = useRef<string[]>([])
   const area = areaOf(tab)
-  const peers = area === 'Mais' ? tools : []
+  const peers = area === 'Biblioteca' ? tools : []
 
   const detail =
     tab === 'Biblioteca' && seed.startsWith('id:')
@@ -2206,7 +2186,7 @@ function App() {
                         />
                       )}
                       <Icon />
-                      <span>{labelOf(n)}</span>
+                      <span>{compact && n === 'Configurações' ? 'Ajustes' : labelOf(n)}</span>
                     </button>
                   </Tip>
                 </React.Fragment>
@@ -2284,13 +2264,14 @@ function App() {
                     </div>
                   )}
                 </div>
-                {!focus && area !== tab && peers.length > 0 && (
+                {!focus && peers.length > 0 && (
                   <div className="local-tabs" aria-label={area}>
                     {peers.map((n) => (
                       <button key={n} aria-pressed={n === tab} onClick={() => go(n)}>
-                        {n}
+                        {n === 'Biblioteca' ? 'Coleção' : n}
                       </button>
                     ))}
+                    <button onClick={() => discover(true)} title="Explorar obras"><Globe2 /> Catálogos</button>
                   </div>
                 )}
                 {(tab === 'Cartões' || (area === 'Revisão' && !!seed)) && (
@@ -2307,47 +2288,9 @@ function App() {
                 )}
               </header>
             )}
-            {tab === 'Mais' && (
-              <section className="hubs">
-                {peers.map((n, i) => {
-                  const Icon = nav.find(([t]) => t === n)![1]
-                  const hints = [
-                    'Organizar a coleção',
-                    'Encontrar exemplos nas obras',
-                    'Aparência, áudio e dados',
-                  ]
-                  return (
-                    <button key={n} onClick={() => go(n)} data-origin={n}>
-                      <Icon />
-                      <b>{n}</b>
-                      <small>{hints[i]}</small>
-                      <ChevronRight />
-                    </button>
-                  )
-                })}
-                {tab === 'Mais' && (
-                  <>
-                    <button onClick={() => discover(true)}>
-                      <Globe2 />
-                      <b>Explorar obras</b>
-                      <small>Pesquisar nos catálogos</small>
-                      <ChevronRight />
-                    </button>
-                    <button onClick={() => customize(true)}>
-                      <PinIcon />
-                      <b>Atalhos</b>
-                      <small>Fixar páginas e baralhos</small>
-                      <ChevronRight />
-                    </button>
-                    <button onClick={() => toggleCapture(true)}>
-                      <PanelRight />
-                      <b>Capturas</b>
-                      <small>Cartões da imersão</small>
-                      <ChevronRight />
-                    </button>
-                  </>
-                )}
-              </section>
+            {tab === 'Ferramentas' && (
+              <Studio api={api} section={seed || 'mangas'} go={(id) => go('Ferramentas', id)}
+                detail={openDetail} openWork={stage} />
             )}
             {!focus && update.release?.downloaded && tab !== 'Configurações' && (
               <div className="line filters" role="status">
@@ -2493,7 +2436,7 @@ function App() {
       )}
       {groupEdit && <GroupDialog api={api} w={groupEdit} close={() => editGroup(undefined)} />}
       {preparation && (
-        <Modal wide title="Preparar arquivos" close={() => prepare(undefined)}>
+        <Modal wide title="Ferramentas" close={() => prepare(undefined)}>
           <Studio
             api={api}
             section={preparation.section}

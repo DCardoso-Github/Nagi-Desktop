@@ -54,6 +54,14 @@ describe('Navegador e opções', () => {
       ids(scheduled(db, cards, now, { limit: 0, order: 'mix' }, () => ({ limit: 0, newDaily: 1 }))),
     ).toEqual(['quatro', 'cinco', 'tres', 'dois'])
   })
+  it('prioriza baixa estabilidade antes de aplicar o limite e mantém apenas um irmão',()=>{
+    const cards=[{...card('a',4),stability:12},{...card('b',3),stability:2},card('c')]
+    const opts={limit:0,reviewOrder:'weak' as const,burySiblings:true,reviewDaily:1}
+    expect(ids(scheduled({...initial,cards},cards,now,opts,()=>opts))).toEqual(['b'])
+    const again={...initial,cards,reviews:[{card:'a',stamp:now-500,grade:1}]}
+    expect(ids(scheduled(again,cards,now,opts,()=>opts))).toEqual(['a'])
+    expect(ids(scheduled({...initial,cards},cards,now,{...opts,order:'new'},()=>opts))).toEqual(['c'])
+  })
   it('desconta os cartões já estudados e permite repetir um erro no mesmo dia', () => {
     const reviewed = { ...cards[0], reps: 1 }
     const today = {

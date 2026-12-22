@@ -56,6 +56,13 @@ describe('Trilha JLPT', () => {
       { source: 'A', status: 'Dominado', level: 'N1' },
     ])
   })
+  it('não transforma um cartão novo em kanji aprendido nem duplica evidências',()=>{
+    const a=card('海','うみ')
+    const item=(cards:typeof a[])=>course({...initial,cards},training).find(t=>t.key==='k海')
+    expect(item([{...a,mastery:'',reps:0}])).toMatchObject({cards:1,status:'Novo'})
+    expect(item([a,a])).toMatchObject({status:'Aprendendo'})
+    expect(item([a,card('海辺','うみべ')])).toMatchObject({status:'Dominado'})
+  })
   it('prioriza ajuste manual e restaura os estados de revisão', () => {
     const db = { ...initial, cards: [card('海', 'うみ')] }
     const tracked = (value: string) =>

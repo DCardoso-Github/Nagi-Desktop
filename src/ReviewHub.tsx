@@ -1,6 +1,6 @@
 import { Exchange, ExchangeButton } from './Exchange'
 import { useCardTrash } from './CardTrash'
-import { Trash2 } from 'lucide-react'
+import { Trash2, CalendarRange, ListOrdered, PanelTop, SlidersVertical, Copy, Save, RotateCcw } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import {
   Archive,
@@ -50,9 +50,9 @@ function Options({
   const [, save] = usePreference<DeckOptions | null>(db, 'deck-options.' + deck, null)
   const [options, change] = useState(() => optionsFor(db, deck))
   return (
-    <Modal title={deck || 'Todos os baralhos'} close={close}>
+    <Modal wide title={deck || 'Todos os baralhos'} close={close}>
       <form
-        className="stack"
+        className="stack deck-tuning"
         onSubmit={(e) => {
           e.preventDefault()
           save(options)
@@ -60,7 +60,7 @@ function Options({
         }}
       >
         <section className="deck-limits">
-          <h3>Limites</h3>
+          <h3><CalendarRange/> Limites diários e sessão</h3>
           <div>
             {(
               [
@@ -86,7 +86,7 @@ function Options({
             Zero libera todos. Os limites diários valem por baralho e reiniciam à meia-noite.
           </small>
         </section>
-        <h3>Apresentação</h3>
+        <section><h3><ListOrdered/> Ordem de estudo</h3>
         <div className="deck-pair">
           <label>
             Ordem da fila
@@ -109,9 +109,25 @@ function Options({
             >
               <option value="old">Mais antigos primeiro</option>
               <option value="recent">Mais recentes primeiro</option>
+              <option value="shuffle">Aleatória por dia</option>
             </select>
           </label>
         </div>
+        <div className="deck-pair">
+          <label>Prioridade das revisões
+            <select value={options.reviewOrder||'risk'} onChange={e=>change({...options,reviewOrder:e.target.value as DeckOptions['reviewOrder']})}>
+              <option value="risk">Risco de esquecimento</option>
+              <option value="oldest">Maior atraso</option>
+              <option value="weak">Menor estabilidade</option>
+            </select>
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={!!options.burySiblings} onChange={e=>change({...options,burySiblings:e.target.checked})}/>
+            Adiar cartões do mesmo termo e leitura para outro dia
+          </label>
+        </div>
+        </section>
+        <section><h3><PanelTop/> Apresentação do cartão</h3>
         <label className="toggle">
           <input
             type="checkbox"
@@ -136,6 +152,9 @@ function Options({
             <option value="true">Leitura para treinar a escrita</option>
           </select>
         </label>
+        </section>
+        <section>
+        <h3><SlidersVertical/> Gerenciar baralho</h3>
         <div className="deck-more">
           <button
             type="button"
@@ -157,7 +176,7 @@ function Options({
         </div>
         {deck && (
           <label>
-            Copiar opções de
+            <span><Copy/> Copiar opções de</span>
             <select
               value=""
               onChange={(e) => {
@@ -173,6 +192,7 @@ function Options({
             </select>
           </label>
         )}
+        </section>
         <footer>
           <button
             className="textbtn"
@@ -184,10 +204,10 @@ function Options({
               } else change({ limit: 0 })
             }}
           >
-            {deck ? 'Herdar opções padrão' : 'Restaurar padrão'}
+            <RotateCcw/>{deck ? 'Herdar opções padrão' : 'Restaurar padrão'}
           </button>
           <button className="primary" type="submit">
-            Salvar
+            <Save/> Salvar
           </button>
         </footer>
       </form>

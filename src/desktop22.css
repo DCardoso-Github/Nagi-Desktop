@@ -1,0 +1,10 @@
+/* Desktop 0.22.2 */
+.settings-frame { display:grid; grid-template-columns:minmax(212px,20%) minmax(0,1fr); gap:24px; align-items:start }
+.settings-nav { display:grid; padding:8px; border-radius:18px; border:1px solid var(--line); background:var(--panel) }
+.settings-nav button { display:flex; align-items:center; gap:12px; text-align:left; padding:12px; border-radius:13px }
+.settings-nav button > div { flex:1; display:grid; gap:4px }
+.settings-nav button[aria-current],.settings-nav button:hover { color:var(--accent); background:var(--active) }
+.settings-nav button > span { display:grid; place-items:center; width:36px; height:36px; background:var(--soft); border-radius:12px }
+.settings-nav button[aria-current] > span { background:var(--brand); color:white }
+.settings-nav button > svg { width:14px }
+.settings-nav small { font-size:11px }
