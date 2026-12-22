@@ -23,6 +23,10 @@ O local padrão é `%LOCALAPPDATA%\local.nagi.immersao`. Em **Configurações �
 
 **Alterar pasta** cria uma subpasta `Nagi` no destino escolhido, copia e verifica os arquivos do perfil, ajusta os caminhos internos e reinicia. Reserve espaço para a cópia completa. O perfil anterior fica preservado. Se a unidade estiver desconectada, reconecte-a antes de abrir. O WebView e a referência à pasta ativa permanecem no perfil local do Windows.
 
+## Lixeira
+
+Abra **Lixeira** na lateral ou pela busca de comandos. Os cartões excluídos com o baralho ficam agrupados em **Todos**. Em **Ver cartões**, pesquise e selecione apenas os que deseja recuperar. Use **Restaurar** para devolvê-los à coleção ou **Apagar** para conferir a exclusão definitiva. **Esvaziar lixeira** abrange obras, baralhos e cartões e requer confirmação. A exclusão de uma obra preserva os arquivos de origem e os cartões associados. Pastas monitoradas podem voltar a importar arquivos ainda presentes na origem.
+
 ## Estudo e JLPT
 
 Em vídeos, pressione **T** para abrir a transcrição. Marque a primeira e a última fala do trecho, ouça o intervalo e clique na palavra na frase reunida. O áudio inclui as margens configuradas, com limite total de 90 segundos.

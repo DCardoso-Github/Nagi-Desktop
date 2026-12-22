@@ -115,11 +115,14 @@ fn purge_work(tx:&Connection,id:&str)->Result<()> {
        WHERE w.id=?1 AND m.source<>w.path UNION SELECT subtitle FROM works WHERE id=?1
        UNION SELECT path FROM narration WHERE work=?1",[id])?;
     tx.execute("DELETE FROM example_source WHERE example IN (SELECT id FROM examples WHERE work=?)",[id])?;
+    if tx.prepare("SELECT 1 FROM sqlite_master WHERE name='comic_checks'")?.exists([])? {
+        tx.execute("DELETE FROM comic_checks WHERE work=?",[id])?;
+    }
     tx.execute("DELETE FROM chapter_sets WHERE book=?1 OR listening=?1",[id])?;
     tx.execute("DELETE FROM chapter_pending WHERE book=?",[id])?;
     tx.execute("DELETE FROM changes WHERE object=?1 OR object IN (SELECT id FROM sessions WHERE work=?1)",[id])?;
     for table in ["sessions","catalog","tracking","annotations","narration","parts","files","jobs","pages",
-                  "shelves","passages","identifications","media_origins","comic_checks"] {
+                  "shelves","passages","identifications","media_origins"] {
         tx.execute(&format!("DELETE FROM {table} WHERE work=?"),[id])?;
     }
     if tx.prepare("SELECT 1 FROM examples WHERE work=?")?.exists([id])? {

@@ -1072,3 +1072,65 @@ fn four_grades_replay_when_binary_is_restored() -> Result<()> {
     assert_eq!(review::next(&db,card,stamp())?.as_array().unwrap().len(),2);
     Ok(())
 }
+
+#[test]
+fn recycle_checks_current_membership_and_preserves_other_cards_and_sources() -> Result<()> {
+    let root=sandbox()?;
+    let mut c=data::open(&root)?;
+    let mut original=capture();
+    let first=data::capture(&root,&mut c,&original)?;
+    original["deck"]=json!("Imersão::B");
+    let second=data::capture(&root,&mut c,&original)?;
+    let sound=root.join("media").join(format!("{}.wav",uuid::Uuid::new_v4()));
+    std::fs::write(&sound,b"shared")?;
+    c.execute("UPDATE cards SET word_audio=?",[sound.to_string_lossy()])?;
+    review::grade(&mut c,&json!({"id":"before","card":second["card"],"reps":0,"grade":3,"example":second["example"]}))?;
+    recycle::change(&mut c,&json!({"op":"deck","deck":"Imersão","count":2}))?;
+    let bin=recycle::all(&c)?;
+    let find=|id:&Value|bin.as_array().unwrap().iter().find(|r|r["id"]==*id).unwrap().clone();
+    let item=find(&first["card"]);
+    let stale=bin.as_array().unwrap().iter().find(|r|r["kind"]=="deck").unwrap().clone();
+    recycle::apply(&mut c,&root,&json!({"op":"restore","items":[item]}))?;
+    let purge=|items:Value|json!({"op":"purge","confirmed":true,"items":items});
+    assert!(recycle::apply(&mut c,&root,&purge(json!([stale]))).is_err());
+    assert!(recycle::apply(&mut c,&root,&purge(json!([find(&second["card"]),item]))).is_err());
+    let deck=recycle::all(&c)?.as_array().unwrap().iter().find(|r|r["kind"]=="deck").unwrap().clone();
+    assert_eq!(deck["amount"],1);
+    assert!(recycle::apply(&mut c,&root,&json!({"op":"purge","items":[deck]})).is_err());
+    recycle::apply(&mut c,&root,&purge(json!([deck])))?;
+    assert!(sound.is_file());
+    data::trash(&mut c,&json!({"ids":["fixture"],"restore":false}))?;
+    let works=recycle::all(&c)?;
+    assert_eq!(works[0]["kind"],"work");
+    recycle::apply(&mut c,&root,&json!({"op":"restore","items":works}))?;
+    assert_eq!(recycle::all(&c)?,json!([]));
+    data::trash(&mut c,&json!({"ids":["fixture"],"restore":false}))?;
+    let items=recycle::all(&c)?;
+    recycle::apply(&mut c,&root,&purge(items))?;
+    let state=data::snapshot(&c,&dict::db(&root)?)?;
+    assert_eq!(state["cards"][0]["id"],first["card"]);
+    assert_eq!(state["examples"].as_array().unwrap().len(),1);
+    assert_eq!(state["reviews"],json!([]));
+    assert_eq!(state["trash"],json!([]));
+    assert_eq!(state["works"],json!([]));
+    assert!(sound.is_file());
+    assert!(!c.prepare("PRAGMA foreign_key_check")?.exists([])?);
+    Ok(())
+}
+
+#[test]
+fn delete_managed_work_never_deletes_the_original() -> Result<()> {
+    let root=sandbox()?;
+    let mut db=data::open(&root)?;
+    let path=root.join("original.txt");
+    std::fs::write(&path,"海を見た。")?;
+    let key=data::add_work(&mut db,&json!({"path":path,"title":"海","kind":"Novel"}))?;
+    let copy=data::work(&db,key.as_str().unwrap())?.0;
+    data::trash(&mut db,&json!({"ids":[key],"restore":false}))?;
+    let items=recycle::all(&db)?;
+    recycle::apply(&mut db,&root,&json!({"op":"purge","confirmed":true,"items":items}))?;
+    assert!(path.exists());
+    assert!(!Path::new(&copy).exists());
+    assert_eq!(recycle::all(&db)?,json!([]));
+    Ok(())
+}

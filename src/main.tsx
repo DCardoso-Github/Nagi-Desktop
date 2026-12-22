@@ -152,6 +152,7 @@ import './update.css'
 import './desktop22.css'
 import { SettingsNav, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
+import { RecycleBin } from './CardTrash'
 import { Trash2 } from 'lucide-react'
 // Keep keyboard shortcuts stable even when a section is put on hold.
 const primary = [
@@ -1583,7 +1584,7 @@ function App() {
   const [folderEdit, editFolder] = useState<{ one?: Work; folder?: string }>(),
     [preparation, prepare] = useState<{ section: string; work?: Work }>(),
     [removal, removeWork] = useState<{ work: Work; series: string[]; all: boolean }>(),
-    [bin, showBin] = useState(false),
+    [bin, showBin] = useState<'all'|'work'>(),
     [moving, setMoving] = useState(false),
     [help, shortcuts] = useState(false)
   const scroll = useRef<number[]>([])
@@ -1758,6 +1759,7 @@ function App() {
       enter(true)
   }
   const commands = [
+    { name: 'Lixeira', keys: '', run: () => showBin('all') },
     { name: 'Personalizar atalhos', keys: '', run: () => customize(true) },
     { name: 'Capturas da imersão', keys: 'Ctrl Shift C', run: () => toggleCapture(!capture) },
     ...pins.map((p) => ({ name: 'Atalho · ' + p.label, keys: '', run: () => launch(p) })),
@@ -1913,7 +1915,6 @@ function App() {
   if (sort === 'Título') items.sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'pt-BR'))
   if (sort === 'Nota') items.sort((a, b) => (b.rating || 0) - (a.rating || 0))
   const grouped = collections(items, db.settings)
-  const trashedManga = (db.trash || []).filter((w) => w.kind === 'Mangá')
   async function trash(ids: string[], restore: boolean) {
     setMoving(true)
     try {
@@ -2025,7 +2026,7 @@ function App() {
                 className="icon"
                 title="Lixeira da coleção"
                 aria-label="Lixeira da coleção"
-                onClick={() => showBin(true)}
+                onClick={() => showBin('work')}
               >
                 <Trash2 />
               </button>
@@ -2200,6 +2201,11 @@ function App() {
                   </button>
                 </Tip>
               ))}
+              <Tip title="Lixeira">
+                <button title="Lixeira" aria-label="Lixeira" onClick={()=>showBin('all')}>
+                  <Trash2/><span>Lixeira</span>
+                </button>
+              </Tip>
               <Tip title="Personalizar atalhos">
                 <button title="Personalizar atalhos" onClick={() => customize(true)}>
                   <PinIcon />
@@ -2487,30 +2493,7 @@ function App() {
           </div>
         </Modal>
       )}
-      {bin && (
-        <Modal title="Lixeira da coleção" close={() => showBin(false)}>
-          <div className="stack">
-            {!db.trash?.length && <p>A lixeira está vazia.</p>}
-            {trashedManga.length > 1 && (
-              <button className="secondary" disabled={moving}
-                onClick={() => trash(trashedManga.map((w) => w.id), true)}>
-                Restaurar todos os mangás ({trashedManga.length})
-              </button>
-            )}
-            {db.trash?.map((w) => (
-              <div className="line" key={w.id}>
-                <span className="grow">
-                  {w.title}
-                  <small> · {w.kind}</small>
-                </span>
-                <button className="secondary" disabled={moving} onClick={() => trash([w.id], true)}>
-                  Restaurar
-                </button>
-              </div>
-            ))}
-          </div>
-        </Modal>
-      )}
+      {bin && <RecycleBin initial={bin==='all'?undefined:'work'} api={api} close={()=>showBin(undefined)}/>}
       <ContextMenu
         work={(id, e) => {
           const w = db.works.find((w) => w.id === id)
