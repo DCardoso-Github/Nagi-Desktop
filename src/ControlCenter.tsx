@@ -28,7 +28,7 @@ export function SettingsNav({ panel, choose }: { panel: number; choose: (id: num
   </nav>
 }
 
-const defaults = { retention: 90, retry: 1, maximum: 36500, cooldown: 30 }
+const defaults = { retention: 90, retry: 1, maximum: 36500, cooldown: 30, four:false }
 const rules = [
   ['retention', Target, 'Retenção desejada', '%', 75, 98, 'Uma meta maior costuma aumentar a carga de revisões.'],
   ['maximum', CalendarClock, 'Intervalo máximo', 'dias', 1, 36500, 'Limita quando o FSRS agenda a próxima revisão após um acerto.'],
@@ -56,6 +56,13 @@ export function SchedulePanel({ api }: { api: Services }) {
       <strong>{config.retention}%</strong>
       <div><b>FSRS-7 · RWKV-Instant</b><small>Meta de retenção para todos os baralhos</small></div>
     </div>
+    <label className="answer-count"><b>Botões de resposta</b>
+      <small>Use as teclas numéricas na ordem dos botões. O treino livre continua com duas respostas.</small>
+      <select value={config.four?'4':'2'} onChange={e=>set({...config,four:e.target.value==='4'})}>
+        <option value="2">2 · Errei e Bom</option>
+        <option value="4">4 · Errei, Difícil, Bom e Fácil</option>
+      </select>
+    </label>
     <div className="schedule-grid">{rules.map(([k,Icon,name,unit,min,max,help]) =>
       <label key={k}><span><Icon /> {name}</span><small>{help}</small>
         <div><input type="number" required min={min} max={max} value={config[k] || ''}

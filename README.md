@@ -4,7 +4,7 @@
 
 Biblioteca pessoal de imersão em japonês para Windows. Leia ou assista a uma obra, consulte uma palavra com Shift e guarde a frase em um cartão de revisão.
 
-**[Baixar o instalador para Windows x64](https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.1/Nagi-Desktop-0.22.1-x64-setup.exe)** · [Android](https://github.com/DCardoso-Github/Nagi-Mobile) · [Extensão do Edge](https://github.com/DCardoso-Github/Nagi-Web)
+**[Baixar o instalador para Windows x64](https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.2/Nagi-Desktop-0.22.2-x64-setup.exe)** · [Android](https://github.com/DCardoso-Github/Nagi-Mobile) · [Extensão do Edge](https://github.com/DCardoso-Github/Nagi-Web)
 
 ## Primeiro uso
 
@@ -16,6 +16,20 @@ Biblioteca pessoal de imersão em japonês para Windows. Leia ou assista a uma o
 ## Atualizações no Windows
 
 Quem usa a versão 0.22.0 deve executar o instalador acima, mantendo a instalação anterior. A partir da 0.22.1, o Nagi procura e baixa novas versões estáveis do GitHub ao abrir, ao reconectar e a cada quatro horas. Clique no aviso e em **Instalar e reiniciar** quando concluir sua leitura ou processamento. Em **Configurações → Sobre**, é possível desativar o download automático ou verificar agora. O Nagi confere o endereço oficial, o tamanho e o SHA-256 fornecido pelo GitHub antes de executar o instalador. A instalação preserva os dados no perfil do Windows. A verificação depende da conta que publica no GitHub. O instalador ainda não possui assinatura Authenticode.
+
+## Biblioteca e dados
+
+O local padrão é `%LOCALAPPDATA%\local.nagi.immersao`. Em **Configurações → Dados**, confira os caminhos ativos. **Organizar biblioteca** agrupa as cópias antigas em `Biblioteca\Tipo\Obra` e mantém o vínculo com cada episódio, volume, legenda e narração. As novas importações já usam a estrutura. Os arquivos de origem permanecem intactos.
+
+**Alterar pasta** cria uma subpasta `Nagi` no destino escolhido, copia e verifica os arquivos do perfil, ajusta os caminhos internos e reinicia. Reserve espaço para a cópia completa. O perfil anterior fica preservado. Se a unidade estiver desconectada, reconecte-a antes de abrir. O WebView e a referência à pasta ativa permanecem no perfil local do Windows.
+
+## Estudo e JLPT
+
+Em vídeos, pressione **T** para abrir a transcrição. Marque a primeira e a última fala do trecho, ouça o intervalo e clique na palavra na frase reunida. O áudio inclui as margens configuradas, com limite total de 90 segundos.
+
+**Progresso → JLPT** cruza os cartões com os níveis disponíveis, de N5 a N1. Escolha uma área e um nível para filtrar a grade, examinar exemplos e priorizar itens de estudo. A cobertura é estimada. A presença de uma palavra em cartão novo ou de uma estrutura nos exemplos não significa domínio. Para kanji, o nível vem da palavra mais básica na lista e o domínio automático requer duas palavras distintas dominadas.
+
+Em **Configurações → Revisão**, escolha duas ou quatro respostas e ajuste retenção, intervalo máximo e reaprendizagem. Em **Revisar**, personalize limites, ordem, irmãos, áudio e frente por baralho.
 
 ## Mangás e novels
 
@@ -30,9 +44,10 @@ Na prévia, escolha o catálogo automático ou **MyAnimeList** via Jikan. Os res
 | Imersão | Abrir vídeo, mangá, novel ou narração, consultar uma palavra e guardar o trecho com mídia |
 | Revisar | Escolher um baralho, revelar o verso, escutar palavra e frase e avaliar a resposta |
 | Cartões | Filtrar, editar, mover, restaurar cartões da lixeira ou reiniciar o aprendizado |
-| Progresso | Consultar histórico por obra e tipo de mídia, tempo de escuta, caracteres lidos e revisões |
+| Ferramentas | Trabalhar com OCR, áudio, fila e fontes externas também acessíveis na importação e no menu de contexto |
+| Progresso | Explorar o JLPT, consultar histórico por obra e tipo de mídia, tempo de escuta, caracteres lidos e revisões |
 | Transferir dados | Exportar seus cartões com anexos e histórico ou parear um Android na rede local |
-| Configurações → Edge | Registrar a conexão local para a extensão consultar seus dicionários e salvar cartões |
+| Configurações → Microsoft Edge | Registrar a conexão local para a extensão consultar seus dicionários e salvar cartões |
 
 Os motores de transcrição, OCR de mangás e alinhamento aparecem em **Configurações → Componentes**. O Nagi baixa e verifica cada pacote ao selecioná-lo. A instalação dos motores de OCR e alinhamento reutiliza o mesmo runtime ONNX.
 
@@ -55,4 +70,4 @@ npm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-O [release 0.22.1](https://github.com/DCardoso-Github/Nagi-Desktop/releases/tag/v0.22.1) inclui o instalador e os hashes SHA-256. O executável Windows desta versão é distribuído sem assinatura Authenticode. O pareamento Android exige que os dois dispositivos estejam na mesma rede. A disponibilidade de áudio e imagem de streaming depende das permissões de captura do navegador.
+O [release 0.22.2](https://github.com/DCardoso-Github/Nagi-Desktop/releases/tag/v0.22.2) inclui o instalador e os hashes SHA-256. O executável Windows desta versão é distribuído sem assinatura Authenticode. O pareamento Android exige que os dois dispositivos estejam na mesma rede. A disponibilidade de áudio e imagem de streaming depende das permissões de captura do navegador.

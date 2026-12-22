@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookMarked, Brain, CalendarRange, CheckCheck, ChevronRight, CircleHelp, GraduationCap, Grid3X3, Languages, Library, Search, Target, TrendingUp } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, BookMarked, Brain, CalendarRange, CheckCheck, ChevronRight, CircleHelp, GraduationCap, Grid3X3, Languages, Library, Search, Target, TrendingUp } from 'lucide-react'
 import { call, num, notifyError, type Data } from './core'
 import { areas, course, levels, setting, states, type Area, type Syllabus, type Topic } from './jlpt'
 import { type Services } from './ui'
@@ -53,6 +53,12 @@ export function JlptProgress({api}:{api:Services}) {
   const [filter,by]=useState(-1)
   const [q,search]=useState('')
   const [page,turn]=useState(0)
+  const saved=setting(db,'jlpt.saved','[]')
+  const pinned=useMemo(()=>{
+    try {const values:unknown=JSON.parse(saved); if(Array.isArray(values))return new Set<string>(values.filter(v=>typeof v==='string'))}catch{}
+    return new Set<string>()
+  },[saved])
+  const [favorites,prioritize]=useState(false)
   const [key,open]=useState('')
   const [busy,wait]=useState(false)
   useEffect(()=>{let alive=true;void call<Syllabus>('jlpt').then(data=>{if(alive)setIndex(data)}).catch(e=>{if(alive)fail(notifyError(e))});return ()=>{alive=false}},[])
@@ -63,9 +69,20 @@ export function JlptProgress({api}:{api:Services}) {
     return {n,items,counts}
   }),[topics,area])
   const {items,counts}=groups.find(g=>g.n===level)!
+  const priority=useMemo(()=>topics.filter(t=>pinned.has(t.key)),[topics,pinned])
+  const sample=useMemo(()=>favorites?priority.filter(t=>t.area===area):items,[favorites,priority,area,items])
+  const corpus=useMemo(()=>db.examples.map(e=>e.sentence).join('\n'),[db])
+  const sightings=useMemo(()=>{
+    const found=new Set<string>()
+    if(area==='Gramática') for(const t of sample){
+      const phrase=t.term.replace(/[〜～~…]/gu,'').trim()
+      if(phrase.length>=2 && corpus.includes(phrase)) found.add(t.key)
+    }
+    return found
+  },[corpus,area,sample])
   const query=norm(q)
-  const list=useMemo(()=>items.filter(t=>(filter===-1 || status(t)===filter) &&
-    (!query||norm([t.term,t.reading,...(t.related||[])].join(' ')).includes(query))),[items,query,filter])
+  const list=useMemo(()=>sample.filter(t=>(filter===-1 || (filter===4?sightings.has(t.key):status(t)===filter)) &&
+    (!query||norm([t.term,t.reading,...(t.related||[])].join(' ')).includes(query))),[sample,query,filter,sightings])
   const kanji=area==='Kanji'
   const size=kanji?144:36
   const current=Math.min(page,Math.max(0,Math.ceil(list.length/size)-1))
@@ -96,12 +113,12 @@ export function JlptProgress({api}:{api:Services}) {
           return <button key={a} aria-pressed={a===area} onClick={()=>{choose(a);clear()}}><Icon/>{a}<small>{num(topics.filter(t=>t.level===level && t.area===a).length)}</small></button>
         })}</div>
         <div className="study-counts">{statusNames.map((name,i)=>
-          <button key={name} aria-pressed={filter===i} data-step={i} onClick={()=>{by(i===filter?-1:i);reset()}}>
+          <button key={name} aria-pressed={filter===i} data-step={i} onClick={()=>{prioritize(false);by(i===filter?-1:i);reset()}}>
             <small><i/>{name}</small><b>{num(counts[i])}</b></button>)}</div>
       </div>
       <div className="study-levels">
         <header><h3><Library/> Cobertura por nível</h3><small>Domínio</small></header>
-        {groups.map(({n,counts,items})=><button key={n} onClick={()=>{select(n);clear()}} aria-pressed={n===level}>
+        {groups.map(({n,counts,items})=><button key={n} onClick={()=>{select(n);prioritize(false);clear()}} aria-pressed={n===level}>
           <b>{n}{target===n && <Target/>}</b>
           <span className="level-track">{[3,2,1,0].map(i=><i key={i} data-step={i} title={num(counts[i])+' · '+statusNames[i]} style={{flex:counts[i]}}/>)}</span>
           <small>{num(counts[3])} / {num(items.length)}</small><b>{percent(counts[3],items.length)}</b><ChevronRight/>
@@ -109,17 +126,25 @@ export function JlptProgress({api}:{api:Services}) {
       </div>
     </section>
     <section className="study-explorer panel">
-      <header><h3><Brain/> {area} · {level} <small>{num(list.length)}</small></h3>
+      <div className="study-bookmarks">
+        <button aria-pressed={favorites} onClick={()=>{prioritize(!favorites);clear()}}>
+          <Bookmark/> Prioridades · {num(priority.length)}
+        </button>
+        {!!priority.length && <><progress aria-label="Domínio das prioridades" max={priority.length} value={priority.filter(t=>status(t)===3).length}/><small>{num(priority.filter(t=>status(t)===3).length)} de {num(priority.length)} em domínio</small></>}
+        {!priority.length && <small>Selecione um item e marque o que quer estudar a seguir.</small>}
+        {area==='Gramática' && <button aria-pressed={filter===4} onClick={()=>{by(filter===4?-1:4);reset()}}>Nos exemplos · {num(sightings.size)}</button>}
+      </div>
+      <header><h3><Brain/> {area} · {favorites?'Prioridades de N5 a N1':level} <small>{num(list.length)}</small></h3>
         <label className="study-query"><Search/><input value={q} placeholder="Termo, leitura ou palavra" onChange={e=>{search(e.target.value);reset()}}/></label>
-        <select aria-label="Estado de estudo" value={filter} onChange={e=>{by(+e.target.value);reset()}}><option value={-1}>Todos os estados</option>{statusNames.map((s,i)=><option key={i} value={i}>{s}</option>)}</select>
+        <select aria-label="Estado de estudo" value={filter} onChange={e=>{by(+e.target.value);reset()}}><option value={-1}>Todos os estados</option>{area==='Gramática' && <option value={4}>Nos exemplos</option>}{statusNames.map((s,i)=><option key={i} value={i}>{s}</option>)}</select>
       </header>
       <div className="study-inspector">
         <div>
           <div className={kanji?'kanji-matrix':'topic-cells'}>{visible.map(t=>
             <button lang="ja" key={t.key} title={t.term+' · '+legends[status(t)]} data-step={status(t)} aria-pressed={t===active} onClick={()=>open(t.key)}>
-              {!kanji && <i/>}<b>{t.term}</b>{!kanji && t.reading!==t.term && <small>{t.reading}</small>}
+              {!kanji && <i/>}<b>{t.term}{pinned.has(t.key) && !kanji && <Bookmark/>}</b>{!kanji && t.reading!==t.term && <small>{t.reading}</small>}
             </button>)}</div>
-          {!list.length && <p>Nenhum item neste filtro. <button className="textbtn" onClick={clear}>Limpar filtros</button></p>}
+          {!list.length && <p>Nenhum item neste filtro. <button className="textbtn" onClick={()=>{prioritize(false);clear()}}>Limpar filtros</button></p>}
           {list.length>size && <footer>
             <button className="icon" aria-label="Página anterior" disabled={!current} onClick={()=>turn(current-1)}><ArrowLeft/></button>
             {current+1} / {Math.ceil(list.length/size)}
@@ -127,9 +152,14 @@ export function JlptProgress({api}:{api:Services}) {
           </footer>}
         </div>
         {active && <aside>
-          <small data-step={status(active)}><i/>{legends[status(active)]} · {active.cards} {active.cards===1?'cartão':'cartões'}</small>
+          <small data-step={status(active)}><i/>{active.level} · {legends[status(active)]} · {active.cards} {active.cards===1?'cartão':'cartões'}</small>
           <strong lang="ja">{active.term}</strong>
           {active.reading!==active.term && <span lang="ja">{active.reading}</span>}
+          <button className="secondary" disabled={busy} aria-pressed={pinned.has(active.key)} onClick={()=>{
+            const values=new Set(pinned)
+            if(values.has(active.key))values.delete(active.key);else values.add(active.key)
+            void persist('jlpt.saved',JSON.stringify([...values]))
+          }}><Bookmark/>{pinned.has(active.key)?'Remover das prioridades':'Priorizar estudo'}</button>
           {active.meaning && <p>{active.meaning}</p>}
           {active.related && <p lang="ja">{active.related.join('　')}</p>}
           <label><CheckCheck/> Domínio
@@ -140,11 +170,11 @@ export function JlptProgress({api}:{api:Services}) {
           <small>Em {num(examples.length)} exemplos da coleção · busca literal</small>
           {examples.slice(0,3).map(e=><p lang="ja" key={e.id}>{e.sentence}</p>)}
           {!examples.length && active.example && <p lang="ja">{active.example}</p>}
-          {active.source && <small>{active.source}</small>}
+          {active.source &&  <small>{active.source}</small>}
         </aside>}
       </div>
       <details><summary><CircleHelp/> Como o Nagi calcula o domínio</summary>
-        <p>O Nagi usa os níveis dos dicionários e das lições disponíveis. {index.words.length?'':'Sem lista de vocabulário, usamos apenas as lições iniciais. '}A cobertura é uma estimativa de estudo, sem equivalência com a nota do exame.</p>
+        <p>O Nagi usa os níveis dos dicionários e das lições disponíveis. {index.words.length?'':'Sem lista de vocabulário, usamos apenas as lições iniciais. '}A cobertura é uma estimativa de estudo, sem equivalência com a nota do exame. O filtro de gramática procura sequências literais de pelo menos dois caracteres nos exemplos. Uma ocorrência pode ter outro sentido e não concede domínio.</p>
         <p>O melhor cartão do termo e leitura conta uma vez. Domínio automático exige 3 revisões, estabilidade de 21 dias e revisão em dia. A marcação manual tem prioridade. O nível do kanji vem da palavra mais básica. Duas palavras distintas dominadas indicam domínio estimado do kanji.</p>
       </details>
     </section>

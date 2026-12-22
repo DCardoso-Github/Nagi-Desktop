@@ -1051,3 +1051,24 @@ fn multiple_captions_edit_and_schedule_are_transactional() -> Result<()> {
     assert_eq!(next[1]["delay"],86_400_000);
     Ok(())
 }
+
+#[test]
+fn four_grades_replay_when_binary_is_restored() -> Result<()> {
+    let root=sandbox()?;
+    let mut db=data::open(&root)?;
+    let item=data::capture(&root,&mut db,&capture())?;
+    let card=required(&item,"card")?;
+    db.execute("INSERT OR REPLACE INTO settings VALUES('review.schedule',?)",
+        [json!({"four":true}).to_string()])?;
+    let opts=review::next(&db,card,stamp())?;
+    assert_eq!(opts.as_array().unwrap().len(),4);
+    for (i,grade) in [2,4].into_iter().enumerate(){
+        let saved=review::grade(&mut db,&json!({"id":format!("grade-{i}"),"grade":grade,"reps":i,"card":card}))?;
+        assert_eq!(saved["grade"],grade);
+    }
+    db.execute("DELETE FROM settings WHERE key='review.schedule'",[])?;
+    review::replay(&db,card)?;
+    assert_eq!(db.query_row("SELECT reps FROM cards WHERE id=?",[card],|r|r.get::<_,i64>(0))?,2);
+    assert_eq!(review::next(&db,card,stamp())?.as_array().unwrap().len(),2);
+    Ok(())
+}

@@ -19,6 +19,9 @@ pub fn queue(conn: &Connection) -> Value {
     scores
 }
 pub fn next(conn: &Connection, id: &str, now: i64) -> Result<Value> {
+    choices(conn, id, now, false)
+}
+fn choices(conn: &Connection, id: &str, now: i64, replaying:bool) -> Result<Value> {
     let (last, s, d, f): (i64, Option<f32>, Option<f32>, Option<f32>) = conn.query_row(
         "SELECT last_review,stability,difficulty,fast FROM cards WHERE id=?",
         [id],
@@ -43,9 +46,11 @@ pub fn next(conn: &Connection, id: &str, now: i64) -> Result<Value> {
     let maximum = config["maximum"].as_i64().unwrap_or(36500).clamp(1,36500);
     let retry = config["retry"].as_i64().unwrap_or(1).clamp(1,1440);
     let n = FSRS::default().next_states_with_elapsed_days(memory, retention, elapsed as f32)?;
-    // Expose a binary choice, preserving FSRS's numerical rating codes.
-    let results = [(1, n.again), (3, n.good)]
+    // Old histories must remain replayable after switching back to two buttons.
+    let all = replaying || config["four"].as_bool().unwrap_or(false);
+    let results = [(1, n.again), (2, n.hard), (3, n.good), (4, n.easy)]
         .into_iter()
+        .filter(|(grade,_)| all || matches!(*grade,1|3))
         .map(|(grade, n)| {
             let m = n.memory;
             let delay = if grade == 1 {
@@ -69,7 +74,7 @@ pub fn grade(conn: &mut Connection, v: &Value) -> Result<Value> {
     let card = required(v, "card")?;
     let op = required(v, "id")?;
     let grade = v["grade"].as_i64().unwrap_or(0);
-    ensure!(matches!(grade, 1 | 3), "Nota inválida");
+    ensure!(matches!(grade, 1..=4), "Nota inválida");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     if tx
         .prepare("SELECT 1 FROM reviews WHERE id=?")?
@@ -87,7 +92,9 @@ pub fn grade(conn: &mut Connection, v: &Value) -> Result<Value> {
         "Este cartão foi atualizado. Reabra a revisão."
     );
     let now = stamp();
-    let n = &next(&tx, card, now)?[usize::from(grade == 3)];
+    let choices = next(&tx, card, now)?;
+    let n = choices.as_array().unwrap().iter().find(|n|n["grade"]==grade)
+        .ok_or_else(||anyhow::anyhow!("Nota indisponível no modo de revisão atual."))?;
     let due = now + n["delay"].as_i64().unwrap();
     let ms = v["duration"].as_i64().unwrap_or(0).clamp(0, 600_000);
     let s = n["stability"].as_f64().unwrap();
@@ -140,10 +147,10 @@ pub fn replay(c: &Connection, card: &str) -> Result<()> {
         let at = r["stamp"].as_i64().unwrap();
         let grade = r["grade"].as_i64().unwrap();
         ensure!(
-            matches!(grade, 1 | 3),
+            matches!(grade, 1..=4),
             "O histórico contém notas de uma versão antiga. A importação foi cancelada."
         );
-        let n = &next(c, card, at)?[usize::from(grade == 3)];
+        let n = &choices(c, card, at, true)?[(grade - 1) as usize];
         let due = at + n["delay"].as_i64().unwrap();
         let (s, d, f) = (
             n["stability"].as_f64(),

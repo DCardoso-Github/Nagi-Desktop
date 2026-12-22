@@ -1015,9 +1015,9 @@ function Browse({
         e.preventDefault()
         flip(true)
       }
-      if (back && next.length === 2 && !e.ctrlKey && !e.altKey) {
-        if (e.key === '1') rate(1)
-        if (e.key === '2') rate(3)
+      if (back && /^[1-4]$/.test(e.key) && !e.ctrlKey && !e.altKey) {
+        const choice=next[Number(e.key)-1]
+        if (choice) rate(choice.grade)
       }
     }
     window.addEventListener('keydown', keys)
@@ -1236,24 +1236,24 @@ function Browse({
                           browse={(card, tab) => pick({ card, tab })}
                           msg={msg}
                         />
-                        <div className="grades">
-                          {next.map((n) => (
+                        <div className={next.length===4?'grades four':'grades'}>
+                          {next.map((n,i) => (
                             <button
                               disabled={busy}
                               key={n.grade}
                               onClick={() => rate(n.grade)}
-                              title={n.grade === 1 ? 'Não lembrei' : 'Lembrei corretamente'}
+                              title={['','Não lembrei','Lembrei com dificuldade','Lembrei corretamente','Lembrei sem esforço'][n.grade]}
                             >
                               {n.grade === 1 ? <RotateCcw /> : <Check />}
-                              <b>{n.grade === 1 ? 'Errei' : 'Bom'}</b>
+                              <b>{['','Errei','Difícil','Bom','Fácil'][n.grade]}</b>
                               <small>
                                 {practice
                                   ? 'Treino'
-                                  : db.instant && n.grade === 3
+                                  : db.instant && n.grade > 1 && next.length===2
                                     ? 'Estimativa FSRS · ' + lengthLabel(n.delay)
                                     : lengthLabel(n.delay)}
                               </small>
-                              <kbd>{n.grade === 1 ? '1' : '2'}</kbd>
+                              <kbd>{i+1}</kbd>
                             </button>
                           ))}
                         </div>
@@ -2345,7 +2345,7 @@ function App() {
               />
             )}
             {tab === 'Progresso' && <Progress api={api} db={db} log={(w, old) => record({ w, old })} />}
-            {tab === 'Configurações' && <Settings api={api} seed={seed} update={update} />}
+            {tab === 'Configurações' && <Settings key={seed} api={api} seed={seed} update={update} />}
           </main>
         )}
         <div id="study-panel" style={{ display: 'contents' }} />
@@ -2537,7 +2537,7 @@ function App() {
               { name: 'Alternar transcrição', keys: 'T' },
               { name: 'Dicionário na revisão', keys: 'Shift + apontar' },
               { name: 'Revelar resposta', keys: 'Espaço' },
-              { name: 'Errei ou Bom', keys: '1 / 2' },
+              { name: 'Avaliar conforme os botões', keys: '1 a 2 ou 1 a 4' },
             ].map((x) => (
               <div key={x.name}>
                 <span>{x.name}</span>
