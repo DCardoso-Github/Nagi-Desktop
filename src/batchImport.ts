@@ -20,6 +20,26 @@ export type ImportRow = {
   state:'ready'|'done'|'exists'|'error'
   error?:string
 }
+export type ImportDraft={
+  rows:ImportRow[]
+  external:boolean
+  confirmed:{digest:string;work:string;trashed:number}[]
+}
+
+// Never trust UI states or work IDs from a previous run. Only this batch's
+// committed, active records can be undone after recovery.
+export function resumeRows(draft:ImportDraft):ImportRow[]{
+  const confirmed=new Map(draft.confirmed.map(item=>[item.digest,item]))
+  return draft.rows.map(row=>{
+    const saved=confirmed.get(row.inspection?.digest||'')
+    const ready:ImportRow={...row,state:'ready',work:undefined,checked:true,error:undefined}
+    if(!saved)return ready
+    if(saved.trashed)return {...ready,state:'exists',checked:false,
+      inspection:row.inspection&&{...row.inspection,duplicate:'trash'}}
+    return {...ready,state:'done',checked:false,work:saved.work}
+  })
+}
+
 export function newPaths(rows:ImportRow[], paths:string[]) {
   const id=(path:string)=>path.replaceAll('/','\\').toLowerCase()
   const seen=new Set(rows.map(r=>id(r.path)))
@@ -74,7 +94,9 @@ export function reviewBatch(rows:ImportRow[]){
     digests.set(row.inspection.digest,row.path)
     selected.push(row)
   }
-  const issues=conflicts(selected.map(r=>({id:r.path,kind:r.kind,plan:r.plan})))
+  const done=rows.filter(r=>r.state==='done')
+  const issues=conflicts([...done,...selected].map(r=>({id:r.path,kind:r.kind,plan:r.plan})))
+  for(const row of done)issues.delete(row.path)
   const editions=new Set(selected.map(r=>JSON.stringify([r.kind,normalizeTitle(r.plan.title)])))
   return {issues,duplicates,selected,editions:editions.size,
     bytes:selected.reduce((sum,r)=>sum+(r.inspection?.bytes??0),0)}

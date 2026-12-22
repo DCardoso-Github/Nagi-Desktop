@@ -287,9 +287,11 @@ function Spotlight({row,stage,open,go}:Omit<Actions,'api'>&{row?:ReturnType<type
       <span className="spotlight-type"><Icon/>{work.kind} {update&&<b>Nova parte</b>}</span>
       <h2 lang="ja" title={name}>{name}</h2>
       <p>{position}</p>
+      {work.fileOnline===0?<small className="missing-file" title={work.path}>Arquivo indisponível · {work.path}</small>:
+        work.processingState==='running'&&<button className="textbtn" onClick={()=>go('Biblioteca','tarefas')}>Em processamento · Ver fila</button>}
       <div className="line wrap">
         {!!work.path&&<button className="primary" data-origin={'play'+work.id} onClick={()=>stage(work)}>
-          <Play fill="currentColor"/>{current?'Continuar':'Começar'}
+          <Play fill="currentColor"/>{work.fileOnline===0?'Reconectar':current?'Continuar':'Começar'}
         </button>}
         <button className="textbtn" data-origin={work.id} onClick={()=>open(work)}>Ver obra <ChevronRight/></button>
       </div>

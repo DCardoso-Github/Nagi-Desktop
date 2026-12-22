@@ -57,11 +57,12 @@ export type Go = (
   n: 'Início' | 'Biblioteca' | 'Dicionários' | 'Revisão' | 'Cartões' | 'Progresso' | 'Configurações',
   seed?: string,
 ) => void
-export const titleOf = (w: Work) =>
-  (decision(w)?.customTitle ? plannedTitle(decision(w)!,w.kind) : '') ||
-  (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
-  meta(w).title ||
-  w.title
+export function titleOf(w: Work) {
+  const reviewed=decision(w)
+  if(reviewed)return plannedTitle(reviewed,w.kind)
+  return (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
+    meta(w).title || w.title
+}
 const mediaLabel = (w: Work) =>
   w.kind === 'Novel' ? 'Novel' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
 function unitOf(w: Work) {
@@ -221,7 +222,7 @@ export function WorkPage({
             {available && (
               <button className="primary" onClick={() => stage(w)}>
                 <Play fill="currentColor" />
-                {w.position ? 'Continuar' : 'Abrir obra'}
+                {w.fileOnline===0?'Reconectar':w.position ? 'Continuar' : 'Abrir obra'}
               </button>
             )}
             {db.examples.some((e) => e.work === w.id) && (

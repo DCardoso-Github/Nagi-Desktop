@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { type Work } from './core'
-import { checkedRow, compareRows, reviewBatch, type ImportRow } from './batchImport'
+import { resumeRows, checkedRow, compareRows, reviewBatch, type ImportRow } from './batchImport'
 import { collections, partOf } from './series'
 import { libraryIndex, queryLibrary, sectionCount } from './libraryIndex'
 import { conflicts, suggestPart } from './partPlan'
@@ -48,6 +48,28 @@ it('distingue formatos e temporadas e mantém um grupo ao pesquisar um volume',(
   expect(conflicts(episodes).size).toBe(0)
   expect(suggestPart('Kaze (2020) [1080p].mkv','Vídeo').number).toBeNull()
   expect(suggestPart('C:/Série/０３.cbz','Mangá')).toMatchObject({title:'Série',number:3})
+})
+
+it('combina pasta, situação, narração e disponibilidade na mesma parte',()=>{
+  const first={...work(row(1)),shelves:'Estudos',fileOnline:0,external:1}
+  const next={...work(row(2)),shelves:'Estudos',narrated:1,fileOnline:1,status:'Concluída'}
+  const index=libraryIndex([first,next],[],'')
+  const options={section:'Todas',filter:'Mangá',shelf:'@Estudos',sort:'Adição',q:'',status:'Em andamento'}
+  expect(queryLibrary(index,{...options,media:'Com narração'})).toHaveLength(0)
+  expect(queryLibrary(index,{...options,media:'Indisponíveis'})[0].resume.id).toBe(first.id)
+  expect(queryLibrary(index,{...options,media:'Na origem'})[0].items).toHaveLength(2)
+})
+
+it('retoma só o que falta e restringe o desfazer aos itens ativos do lote',()=>{
+  const rows=[row(1),row(2),row(3)]
+  const resumed=resumeRows({external:false,rows,confirmed:[
+    {work:'a',digest:'Mangá1',trashed:0},{work:'b',digest:'Mangá2',trashed:1}
+  ]})
+  expect(resumed.map(x=>x.state)).toEqual(['done','exists','ready'])
+  expect(resumed.filter(x=>x.work).map(x=>x.work)).toEqual(['a'])
+  expect(reviewBatch(resumed).selected.map(x=>x.plan.number)).toEqual([3])
+  resumed[2].plan.number=1
+  expect(reviewBatch(resumed).issues.size).toBe(1)
 })
 
 it('pula repetidos por conteúdo e promove a cópia ao desmarcar a primeira',()=>{

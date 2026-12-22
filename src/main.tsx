@@ -1671,13 +1671,20 @@ function App() {
   const [section, sectionTo] = useState('Todas')
 
   const [sort, order] = useState('Recentes')
+  const [statusFilter,setStatusFilter]=useState('')
+  const [mediaFilter,setMediaFilter]=useState('')
+  function clearScope(){
+    showShelf('')
+    setStatusFilter('')
+    setMediaFilter('')
+  }
 
   const [finder, showFinder] = useState(false),
     [seed, setSeed] = useState(''),
     [nonce, version] = useState(0)
   const [db, set] = useState<Data>(initial),
     [tab, navigate] = useState<Nav>('Início'),
-    [add, adding] = useState(false),
+    [add, adding] = useState<boolean|'batch'>(false),
     [w, read] = useState<Work | null>(null),
     [log, record] = useState<{ w: Work; old?: Session } | null>(null),
     [toast, say] = useState(''),
@@ -1783,7 +1790,7 @@ function App() {
       sectionTo(query.slice(5))
       group('')
       search('')
-      showShelf('')
+      clearScope()
     }
     scroll.current[index] = window.scrollY
     origins.current[index] = (document.activeElement as HTMLElement)?.dataset?.origin ?? ''
@@ -1823,7 +1830,7 @@ function App() {
     sectionTo('Todas')
     group('')
     search('')
-    showShelf('')
+    clearScope()
     go('Biblioteca', 'pasta:' + name)
   }
   const launch = (p: Pin) => {
@@ -1848,6 +1855,7 @@ function App() {
     { name: 'Capturas da imersão', keys: 'Ctrl Shift C', run: () => toggleCapture(!capture) },
     ...pins.map((p) => ({ name: 'Atalho · ' + p.label, keys: '', run: () => launch(p) })),
     { name: 'Adicionar obra', keys: 'Ctrl O', run: () => adding(true) },
+    { name: 'Importar em lote', keys: '', run: () => adding('batch') },
     { name: 'Preparar mangás · OCR', keys: 'Ctrl Shift M', run: () => prepare({ section: 'mangas' }) },
     {
       name: 'Sincronizar audiobook · SubThx',
@@ -1969,6 +1977,17 @@ function App() {
   const stage = async (item: Work) => {
     showFinder(false)
     if (!item.path) return openDetail(item)
+    if (item.fileOnline===0) {
+      try {
+        const file=await choose(mediaFiles,'Reconectar · '+item.title)
+        if(!file)return
+        await manageLibrary('reconnect',{work:item.id,previous:item.path,path:file})
+        await refresh()
+        wake()
+        msg('Arquivo reconectado. A posição foi preservada.')
+      } catch(e){msg(notifyError(e))}
+      return
+    }
     if (!isTauri()) return read(item)
     try {
       await call('readerWindow', { id: item.id, position: item.jumpTo })
@@ -1980,8 +1999,9 @@ function App() {
   const bookIndex=React.useMemo(()=>showingCollection?libraryIndex(db.works,db.settings,folder):[],
     [showingCollection,db.works,db.settings,folder])
   const totals=React.useMemo(()=>mediaSections.map(name=>sectionCount(bookIndex,name)),[bookIndex])
-  const grouped=React.useMemo(()=>queryLibrary(bookIndex,{section,filter,shelf:folder?'':shelf,sort,q}),
-    [bookIndex,section,filter,shelf,folder,sort,q])
+  const grouped=React.useMemo(()=>queryLibrary(bookIndex,{section,filter,shelf:folder?'':shelf,sort,q,
+    status:statusFilter,media:mediaFilter}),
+    [bookIndex,section,filter,shelf,folder,sort,q,statusFilter,mediaFilter])
   function organizeParts(work:Work){
     const series=collections(db.works,db.settings).find(g=>g.items.some(x=>x.id===work.id))
     if(series)arrangeParts(series)
@@ -2004,7 +2024,7 @@ function App() {
   function options(menu: Work, e?: MouseEvent) {
     openMenu(e, [
       { name: 'Abrir ficha', Icon: BookOpen, run: () => openDetail(menu) },
-      ...(menu.path ? [{ name: 'Continuar', Icon: BookMarked, run: () => stage(menu) }] : []),
+      ...(menu.path ? [{ name: menu.fileOnline===0?'Reconectar':'Continuar', Icon: BookMarked, run: () => stage(menu) }] : []),
       ...(menu.path
         ? [
             {
@@ -2126,10 +2146,11 @@ function App() {
           </div>
           <div className="collection-results">
             <small role="status">{num(grouped.length)} {grouped.length===1?'obra':'obras'}</small>
-            {(shelf || filter || sort !== 'Recentes') && (
+            <button className="textbtn" onClick={()=>adding('batch')}><FolderPlus/>Importar em lote</button>
+            {(shelf || filter || statusFilter || mediaFilter || sort !== 'Recentes') && (
             <button className="textbtn" onClick={() => showFilters(true)}>
               <SlidersHorizontal />
-              {[shelf, filter, sort].filter(Boolean).join(' · ')}
+              {[shelf.replace(/^@/,''),filter,statusFilter,mediaFilter,sort].filter(Boolean).join(' · ')}
             </button>
           )}
           </div>
@@ -2150,7 +2171,7 @@ function App() {
                   onClick={() => {
                     search('')
                     group('')
-                    showShelf('')
+                    clearScope()
                     sectionTo('Todas')
                   }}
                 >
@@ -2193,7 +2214,8 @@ function App() {
                         {!!a.chapterCount && <small>{a.chapterCount} capítulos · Audiobook</small>}
                         {a.chapterWarning && <small className="error">{a.chapterWarning}</small>}
                         <small>
-                          {[a.kind,partOf(a).number!=null?partOf(a).label:'',a.progress||a.status].filter(Boolean).join(' · ')}
+                          {[a.kind,partOf(a).number!=null?partOf(a).label:'',a.progress||a.status,
+                            a.fileOnline===0?'Indisponível':a.external?'Na origem':a.originalPath?'Cópia local':''].filter(Boolean).join(' · ')}
                         </small>
                         <WorkDetails work={a} db={db} />
                       </div>
@@ -2400,11 +2422,16 @@ function App() {
                         {s}
                       </option>
                     ))}
-                    {statuses.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
                   </select>
                 )}
+                <select aria-label="Situação" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+                  <option value="">Todas as situações</option>
+                  {statuses.map(s=><option key={s}>{s}</option>)}
+                </select>
+                <select aria-label="Mídia" value={mediaFilter} onChange={e=>setMediaFilter(e.target.value)}>
+                  <option value="">Todas as mídias</option>
+                  {['Com narração','Cópias','Na origem','Indisponíveis','Em processamento','Sem arquivo'].map(s=><option key={s}>{s}</option>)}
+                </select>
                 <select aria-label="Tipo de obra" value={filter} onChange={(e) => group(e.target.value)}>
                   <option value="">Todos os tipos</option>
                   {kinds
@@ -2414,7 +2441,7 @@ function App() {
                     ))}
                 </select>
                 <select aria-label="Ordenar por" value={sort} onChange={(e) => order(e.target.value)}>
-                  {['Recentes', 'Título', 'Nota'].map((n) => (
+                  {['Recentes', 'Adição', 'Título', 'Nota'].map((n) => (
                     <option key={n}>{n}</option>
                   ))}
                 </select>
@@ -2423,7 +2450,7 @@ function App() {
                   onClick={() => {
                     search('')
                     group('')
-                    showShelf('')
+                    clearScope()
                     order('Recentes')
                     showFilters(false)
                   }}
@@ -2556,7 +2583,7 @@ function App() {
           find={go}
         />
       )}
-      {add && (
+      {add==='batch'?<BatchImport api={api} paths={[]} close={()=>adding(false)} back={()=>adding(true)}/>:add && (
         <Add
           volumes={(section) => {
             adding(false)

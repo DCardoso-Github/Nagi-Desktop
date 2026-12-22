@@ -145,6 +145,10 @@ pub(super) fn chapter(c: &Connection, src: &Path, title: &str, index: usize) -> 
     place(c, src, &dir, &format!("{:02} - {}", index + 1, stem(src)), None, Some("Escuta"))
 }
 pub(super) fn adopt(c: &Connection, key: &str, path: &Path, hash: &str) -> Result<()> {
+    // A scan or an explicit re-open must not convert a reference into a copy.
+    if c.prepare("SELECT 1 FROM library_decisions WHERE work=? AND external=1")?.exists([key])? {
+        return Ok(());
+    }
     let library = root(c)?;
     if path.starts_with(&library) || path.starts_with(library.parent().unwrap().join("prepared")) {
         return Ok(());

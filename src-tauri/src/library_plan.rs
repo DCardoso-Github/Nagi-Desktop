@@ -69,6 +69,84 @@ pub(super) fn remember(c: &Connection, key: &str, p: &Value) -> Result<()> {
     Ok(())
 }
 
+// Reconnect only to an exact content match. An old file reappearing at the
+// original path is safe as well, but never displace an existing other file.
+pub(super) fn reconnect(c: &mut Connection, p: &Value) -> Result<Value> {
+    let key = required(p, "work")?;
+    let raw = required(p, "path")?;
+    let path = Path::new(raw);
+    ensure!(kind(path).is_some(), "Formato não reconhecido.");
+    media::verify_file(raw, &[ext(path).as_str()])?;
+    let sig = signature(path)?;
+    let hash = fingerprint(path)?;
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (current, digest): (String,String) = tx.query_row(
+        "SELECT w.path,f.digest FROM works w JOIN files f ON w.id=f.work WHERE w.id=?
+        AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)",[key],
+        |r| Ok((r.get(0)?,r.get(1)?))).context("Obra indisponível.")?;
+    ensure!(current==required(p,"previous")? && (!Path::new(&current).is_file() || current==raw),
+        "O arquivo voltou a ficar disponível. Atualize a biblioteca.");
+    ensure!(ext(Path::new(&current))==ext(path) && hash==digest,
+        "Este arquivo não corresponde ao original. Selecione a mesma parte.");
+    ensure!(existing(&tx,raw)?.is_none_or(|id|id==key), "Arquivo ligado a outra obra.");
+    if current==raw {
+        ensure!(signature(path)?==sig, "Arquivo alterado.");
+        tx.execute("UPDATE files SET online=1,signature=? WHERE work=?",params![sig,key])?;
+        refresh(&tx,key)?;
+    } else {
+        ensure!(!managed::local(&tx,path)?, "Escolha o arquivo de origem fora da biblioteca.");
+        relocate(&tx,key,raw,&sig)?;
+    }
+    tx.commit()?;
+    Ok(json!(true))
+}
+
+// One local checkpoint per confirmed batch. Reconcile it with committed works
+// on resume, including a crash between adding a work and updating the UI.
+pub(super) fn draft(c: &Connection, p: &Value) -> Result<Value> {
+    let op = text(p, "op");
+    if op == "listImports" {
+        let list = rows(c, "SELECT batch,saved,json_array_length(payload,'$.rows') total,
+            json_extract(payload,'$.rows[0].plan.title') title
+            FROM import_drafts ORDER BY saved DESC", [])?;
+        let folder = Path::new(c.path().context("Perfil sem arquivo")?)
+            .parent().context("Perfil não encontrado")?.join("Biblioteca");
+        return Ok(json!({"list":list,"root":folder}));
+    }
+    let batch = required(p, "batch")?;
+    ensure!(Uuid::parse_str(batch).is_ok(), "Lote inválido.");
+    match op {
+        "saveImport" => {
+            let entries = p["rows"].as_array().context("Lote inválido.")?;
+            ensure!(!entries.is_empty(), "Lote vazio.");
+            let mut digests = BTreeSet::new();
+            for row in entries {
+                required(row, "path")?;
+                validate(&row["plan"], required(row, "kind")?)?;
+                ensure!(digests.insert(required(&row["inspection"], "digest")?), "Há arquivos repetidos.");
+            }
+            let payload = json!({"external":p["external"] == true,"rows":entries});
+            c.execute("INSERT INTO import_drafts(batch,payload,saved) VALUES(?,?,?)
+                ON CONFLICT(batch) DO UPDATE SET payload=excluded.payload,saved=excluded.saved",
+                params![batch,payload.to_string(),stamp()])?;
+        }
+        "resumeImport" => {
+            let raw: String = c.query_row("SELECT payload FROM import_drafts WHERE batch=?",
+                [batch], |r| r.get(0)).context("O lote já foi concluído ou descartado.")?;
+            let mut payload: Value = serde_json::from_str(&raw)?;
+            payload["confirmed"] = rows(c, "SELECT f.digest,d.work,
+                EXISTS(SELECT 1 FROM settings WHERE key='trash:'||d.work) trashed
+                FROM library_decisions d JOIN files f ON f.work=d.work WHERE d.batch=?", [batch])?;
+            return Ok(payload);
+        }
+        "dismissImport" => {
+            c.execute("DELETE FROM import_drafts WHERE batch=?", [batch])?;
+        }
+        _ => bail!("Ação de lote inválida."),
+    }
+    Ok(Value::Null)
+}
+
 // Validate the whole selection before applying a swap. The optimistic check
 // prevents a second window from silently overwriting a newer edit.
 pub(super) fn organize(c: &mut Connection, p: &Value) -> Result<Value> {
@@ -116,6 +194,7 @@ mod tests {
         let mut db = data::open(&root.join("profile"))?;
         let batch = id();
         let mut changes = Vec::new();
+        let mut snapshot = Vec::new();
         for n in [2, 1] {
             let src = root.join(format!("メダリスト 第{n}巻.cbz"));
             fs::write(&src, format!("volume {n}"))?;
@@ -126,6 +205,8 @@ mod tests {
                 "plan":{"title":"メダリスト","axis":"volume","number":n}});
             assert!(data::add_work(&mut db, &args).is_err());
             args["digest"] = check["digest"].clone();
+            snapshot.push(json!({"path":src, "kind":"Mangá", "inspection":check,"plan":args["plan"]}));
+            draft(&db,&json!({"op":"saveImport","batch":batch,"rows":snapshot}))?;
             let key = data::add_work(&mut db, &args)?;
             let work = key.as_str().unwrap();
             let saved = data::work(&db, work)?.0;
@@ -136,6 +217,22 @@ mod tests {
             changes.push(json!({"work":work,"previous":args["plan"].to_string(),"previousNumber":n,
                 "plan":{"title":"メダリスト","axis":"volume","number":3-n}}));
         }
+        drop(db);
+        let mut db = data::open(&root.join("profile"))?;
+        assert_eq!(draft(&db,&json!({"op":"listImports"}))?["list"][0]["total"],2);
+        let resume = json!({"op":"resumeImport","batch":batch});
+        let saved = draft(&db, &resume)?;
+        assert_eq!(saved["confirmed"].as_array().unwrap().len(),2);
+        assert_eq!(saved["rows"][0]["plan"]["number"],2);
+        let original = root.join("メダリスト 第1巻.cbz");
+        let replacement = root.join("nova origem.cbz");
+        fs::rename(&original,&replacement)?;
+        let item = changes[1]["work"].as_str().unwrap();
+        let mut relink = json!({"work":item,"previous":original,"path":root.join("メダリスト 第2巻.cbz")});
+        assert!(reconnect(&mut db,&relink).is_err());
+        relink["path"] = json!(replacement);
+        reconnect(&mut db,&relink)?;
+        assert_eq!(Path::new(&data::work(&db,item)?.0),replacement);
         let mut duplicate = changes.clone();
         duplicate[1]["plan"]["number"] = json!(1);
         assert!(organize(&mut db,&json!({"items":duplicate})).is_err());
@@ -148,6 +245,12 @@ mod tests {
         data::trash(&mut db,&json!({"ids":[changes[0]["work"]],"restore":false}))?;
         let first = root.join("メダリスト 第2巻.cbz");
         assert_eq!(inspect_file(&db,first.to_str().unwrap())?["duplicate"],"trash");
+        let saved = draft(&db, &resume)?;
+        assert!(saved["confirmed"].as_array().unwrap().iter().any(|r|
+            r["work"]==changes[0]["work"] && r["trashed"]==1));
+        draft(&db,&json!({"op":"dismissImport","batch":batch}))?;
+        assert!(draft(&db,&resume).is_err());
+        assert!(data::work(&db,changes[1]["work"].as_str().unwrap()).is_ok());
         Ok(())
     }
 }

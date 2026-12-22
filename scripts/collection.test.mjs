@@ -23,6 +23,7 @@ it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', a
         sessions:[{id:'s',work:'first',stamp:Date.now(),seconds:90,manual:0}],
         works:[{id:'first',title:'夏の手紙',kind:'Novel',status:'Em andamento',path:'D:/book.txt',
           progress:'Trecho 3',changed:1,position:3,subtitle:'',cover:''}]}
+      let saved,failOnce=true
       window.__TAURI_INTERNALS__={
         convertFileSrc:s=>s,
         transformCallback:()=>1,
@@ -35,7 +36,18 @@ it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', a
             return {digest:(novel?'n':'m')+p.path.match(/（(.)）/)[1],bytes:48,
               duplicate:'',kind:novel?'Novel':'Mangá'}
           }
+          if(action==='library'){
+            if(p.op==='saveImport')saved=structuredClone(p)
+            if(p.op==='dismissImport')saved=undefined
+            if(p.op==='listImports')return {root:'D:/Biblioteca',list:saved?[{
+              batch:saved.batch,saved:Date.now(),title:saved.rows[0].plan.title,total:saved.rows.length
+            }]:[]}
+            if(p.op==='resumeImport')return {...saved,confirmed:db.works.filter(w=>w.batch===p.batch)
+              .map(w=>({digest:w.digest,work:w.id,trashed:0}))}
+          }
           if(action==='addWork'){
+            if(failOnce&&p.digest==='m３'){failOnce=false;throw Error('Arquivo indisponível')}
+            if(db.works.some(w=>w.digest===p.digest))throw Error('Já importado')
             db.works.push({...db.works[0],...p,id:p.digest,position:0,progress:'',partPlan:JSON.stringify(p.plan)})
             return p.digest
           }
@@ -63,8 +75,17 @@ it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', a
     await page.setViewportSize({width:920,height:720})
     await fits()
     await button('Importar 6').click()
+    await page.getByText('Arquivo indisponível',{exact:true}).waitFor()
+    await page.locator('.import-view footer').getByText('Fechar',{exact:true}).click()
+    await button('Adicionar obra').click()
+    await page.locator('.batch-entry').click()
+    await button('Retomar lote').click()
+    await button('Importar 1').click()
+    await page.getByText(/Importação concluída/).waitFor()
+    expect(await page.locator('.import-file').count()).toBe(6)
     await button('Desfazer lote').waitFor()
     await button('Desfazer lote').click()
+    expect(await page.locator('.import-view .arrange-line').count()).toBe(6)
     await button('Enviar à lixeira').click()
     await page.getByRole('dialog').waitFor({state:'hidden'})
     await fits()

@@ -21,6 +21,8 @@ export type Work = {
   importBatch?: string | null
   originalPath?: string | null
   external?: number | null
+  fileOnline?: number | null
+  processingState?: string | null
   shelves?: string
   metadata?: string
   identity?: string

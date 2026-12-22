@@ -7,11 +7,12 @@ import { base, call, mediaFiles, notifyError, num } from './core'
 import { library, wake } from './processing'
 import { NumberFields } from './PartEditor'
 import { type ImportRow, importRow, importQueue, newPaths, pending, checkedRow, compareRows,
-  reviewBatch, type Inspection, updatePlan } from './batchImport'
+  reviewBatch, type Inspection, updatePlan, type ImportDraft, resumeRows } from './batchImport'
 
 const sizeText=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toLocaleString('pt-BR',{maximumFractionDigits:2})+' GB':
   Math.ceil(bytes/1024**2).toLocaleString('pt-BR')+' MB'
 const perPage=45
+type DraftInfo={batch:string;saved:number;total:number;title:string}
 type Props={api:Services;paths:string[];close:()=>void;back:()=>void}
 export function BatchImport({api,paths,close,back}:Props) {
   const [rows,set]=useState<ImportRow[]>([])
@@ -25,7 +26,10 @@ export function BatchImport({api,paths,close,back}:Props) {
   const [filter,filterBy]=useState(false)
   const [external,link]=useState(false)
   const [undo,confirmUndo]=useState(false)
-  const [batch]=useState(()=>crypto.randomUUID())
+  const [batch,setBatch]=useState<string>(()=>crypto.randomUUID())
+  const [drafts,setDrafts]=useState<DraftInfo[]>([])
+  const [discard,confirmDiscard]=useState('')
+  const [root,setRoot]=useState('')
   const stop=useRef(false)
   const started=useRef(false)
   const review=reviewBatch(rows)
@@ -85,18 +89,45 @@ export function BatchImport({api,paths,close,back}:Props) {
     finally{wait(false);say(stop.current?'Conferência interrompida.':'')}
   }
   useEffect(()=>{if(paths.length&&!started.current){started.current=true;void add(paths)}},[])
+  useEffect(()=>{
+    let active=true
+    library<{list:DraftInfo[];root:string}>('listImports').then(info=>{
+      if(active&&info){setDrafts(info.list);setRoot(info.root)}
+    }).catch(e=>{if(active)fail(notifyError(e))})
+    return ()=>{active=false}
+  },[])
+  async function dismiss(id:string){
+    await library('dismissImport',{batch:id})
+    setDrafts(old=>old.filter(d=>d.batch!==id))
+  }
+  async function recover(id:string,remove=false){
+    begin()
+    try{
+      if(remove){await dismiss(id);return}
+      const draft=await library<ImportDraft>('resumeImport',{batch:id})
+      set(resumeRows(draft))
+      setBatch(id)
+      link(draft.external)
+      turn(0)
+      say('Lote recuperado. Os arquivos pendentes serão verificados de novo ao importar.')
+    }catch(e){fail(notifyError(e))}
+    finally{wait(false);confirmDiscard('')}
+  }
   async function run() {
     if(busy||!selected.length||issues.size)return
     begin()
     filterBy(false)
     plan(selected.length)
-    let changed=false
+    let changed=false,processed=0,failed=false
     try {
+      await library('saveImport',{batch,external,rows:[...completed,...selected]})
       await importQueue(selected,row=>{
         say('Importando '+base(row.path))
         return call<string|null>('addWork',{title:row.title.trim(),path:row.path,kind:row.kind,skipExisting:true,
           batch,external,digest:row.inspection?.digest,plan:{...row.plan,title:row.plan.title.trim()}})
       },(row,n)=>{
+        processed=n
+        if(row.state==='error')failed=true
         if(row.state==='done')changed=true
         set(old=>old.map(r=>r.path===row.path?row:
           row.state!=='error'&&pending(r)&&r.inspection?.digest===row.inspection?.digest?
@@ -104,8 +135,12 @@ export function BatchImport({api,paths,close,back}:Props) {
         progress(n)
       },()=>stop.current)
       if(changed){wake();await api.refresh()}
-    }catch(e){fail(notifyError(e))}
-    finally{wait(false);say(stop.current?'Importação interrompida. Os itens concluídos foram mantidos.':'')}
+      if(processed===selected.length&&!failed){
+        await dismiss(batch)
+        say('Importação concluída. Confira os itens abaixo ou abra a biblioteca.')
+      }else say('Progresso salvo neste dispositivo. Para retomar depois, abra Importar em lote.')
+    }catch(e){say('');fail(notifyError(e))}
+    finally{wait(false)}
   }
   async function revert(){
     const ids=completed.flatMap(row=>row.work?[row.work]:[])
@@ -113,6 +148,7 @@ export function BatchImport({api,paths,close,back}:Props) {
     try{
       await call('trash',{ids,restore:false})
       await api.refresh()
+      await dismiss(batch)
       api.msg('Itens deste lote enviados à lixeira. Os originais foram preservados.')
       close()
     }catch(e){fail(notifyError(e))}finally{wait(false)}
@@ -135,6 +171,18 @@ export function BatchImport({api,paths,close,back}:Props) {
         {rows.length>0&&<button className="textbtn" aria-pressed={sort} onClick={()=>{order(!sort);turn(0)}}>
           <ArrowDown01/>{sort?'Ordem dos arquivos':'Ordenar por parte'}</button>}
       </div>
+      {!rows.length&&!busy&&!!drafts.length&&<section className="import-drafts" aria-label="Importações interrompidas">
+        <strong>Importações interrompidas</strong>
+        {drafts.map(d=><article key={d.batch}>
+          <RefreshCw/>
+          <div><strong>{d.title}</strong><small>{discard===d.batch?'Os itens já importados ficarão na biblioteca.':
+            num(d.total)+' no lote · '+new Date(d.saved).toLocaleString('pt-BR')}</small></div>
+          {discard===d.batch?<><button className="textbtn" onClick={()=>confirmDiscard('')}>Cancelar</button>
+            <button className="secondary" onClick={()=>void recover(d.batch,true)}>Descartar pendências</button></>:
+          <><button className="textbtn" onClick={()=>confirmDiscard(d.batch)}>Descartar</button>
+            <button className="secondary" onClick={()=>void recover(d.batch)}>Retomar lote</button></>}
+        </article>)}
+      </section>}
       {!rows.length&&!busy&&<div className="batch-intro"><Layers3/><b>Vídeos, mangás, novels e áudio</b>
         <p>Inclua arquivos ou uma pasta com subpastas. Confira os títulos e a numeração antes de importar.
           Para reunir faixas em um audiolivro, use Escuta.</p></div>}
@@ -186,8 +234,8 @@ export function BatchImport({api,paths,close,back}:Props) {
                   onChange={p=>patch(updatePlan(row,p))}/>
               </div>}
               {!reason&&row.checked&&row.inspection&&<small className="import-destination">
-                {external?'Manter na origem · ':({'Mangá':'Mangás','Novel':'Novels','Vídeo':'Animes e vídeos','Escuta':'Audiobooks'} as Record<string,string>)[row.kind]+' / '}
-                {row.title}{external?'':file.match(/\.[^.]+$/)?.[0]}
+                {external?'Manter na origem · ':'Destino previsto · '+({'Mangá':'Mangás','Novel':'Novels','Vídeo':'Animes e vídeos','Escuta':'Audiobooks'} as Record<string,string>)[row.kind]+' / '}
+                {external?row.path:row.plan.title+' / '+row.title+(file.match(/\.[^.]+$/)?.[0]||'')}
               </small>}
               {(issue||row.error)&&<small role="alert">{issue||row.error}</small>}
             </article>
@@ -204,7 +252,7 @@ export function BatchImport({api,paths,close,back}:Props) {
             <button aria-pressed={external} disabled={busy||!!completed.length} onClick={()=>link(true)}><Link2/>Manter na origem</button>
           </div>
           <small>{external?'O arquivo precisa permanecer acessível no local atual.':
-            sizeText(review.bytes)+' em arquivos principais. Os originais serão preservados.'}</small>
+            sizeText(review.bytes)+' em arquivos principais · '+(root||'Biblioteca')}</small>
         </div>}
       </>}
       {busy&&<progress max={total||1} value={total?done:undefined}/>}

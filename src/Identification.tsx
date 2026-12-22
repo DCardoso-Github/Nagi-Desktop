@@ -10,6 +10,7 @@ import {
   localInfo,
   matchTitle,
 } from './identity'
+import { decision, identityFor } from './partPlan'
 import { books, meta, providers } from './Catalog'
 import { Modal, type Services } from './ui'
 import { BookSearch } from 'lucide-react'
@@ -38,6 +39,11 @@ async function readLocal(w: Work) {
     }
   }
   return identifyName(w, tags)
+}
+
+function reviewedIdentity(w:Work, detected?:Identity) {
+  const plan=decision(w)
+  return plan ? {...identityFor(plan,w.kind),author:detected?.author,year:detected?.year} : detected
 }
 
 const catalogs = (kind: string) =>
@@ -94,7 +100,8 @@ export function useIdentifications(api: Services) {
       let wait = 2200
       if (w)
         try {
-          const local = await readLocal(w).catch(() => localInfo(w) || identifyName(w))
+          const detected = await readLocal(w).catch(() => localInfo(w) || identifyName(w))
+          const local = reviewedIdentity(w,detected) || detected
           if (stop) return
           const canSearch = active && local.title.length <= 100 && /[\p{L}]/u.test(local.title)
           const info = canSearch
@@ -150,7 +157,7 @@ export function IdentitySettings({ api }: { api: Services }) {
   )
 }
 export function identityLabel(w: Work) {
-  const i = localInfo(w)
+  const i = reviewedIdentity(w,localInfo(w) || undefined)
   if (!i) return ''
   const name = meta(w).title || i.title
   return [name !== w.title ? name : null, i.author, partCounter(i), !w.metadata ? i.year : null]
@@ -161,7 +168,7 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
   const [show, set] = useState(false)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
-  const local = localInfo(w)
+  const local = reviewedIdentity(w,localInfo(w) || undefined)
   const [query, search] = useState(local?.title || w.title)
   const [provider, setProvider] = useState('')
   const [manual, setManual] = useState<Candidate[]>()

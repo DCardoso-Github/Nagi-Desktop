@@ -189,7 +189,10 @@ pub fn identify(
             }
             ensure!(data::work(&tx, work)?.0 == file, "A obra foi movida.");
             tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover) VALUES(?,?,?,?,?,?)",params![work,p["local"].to_string(),chosen.map(Value::to_string),state,p["suggestions"].to_string(),cover])?;
-            library::managed::finish_title(tx, work, text(p, "copyTitle"))?;
+            // A delayed catalog lookup must not rename a reviewed copy. Explicit
+            // rename requests use their own command above.
+            let reviewed = tx.prepare("SELECT 1 FROM library_decisions WHERE work=?")?.exists([work])?;
+            library::managed::finish_title(tx, work, if reviewed { "" } else { text(p, "copyTitle") })?;
         }
         _ => bail!("Comando de identificação desconhecido"),
     }

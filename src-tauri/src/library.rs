@@ -821,6 +821,8 @@ pub fn action(
     let work = text(p, "work");
     let rev = p["revision"].as_i64().unwrap_or(-1);
     match text(p, "op") {
+        "listImports" | "saveImport" | "resumeImport" | "dismissImport" => return plan::draft(c, p),
+        "reconnect" => return plan::reconnect(c,p),
         "inspectImport" => return plan::inspect_file(c, required(p,"path")?),
         "organizeParts" => return plan::organize(c, p),
         "importPaths" => {
