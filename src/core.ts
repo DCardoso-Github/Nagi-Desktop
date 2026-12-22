@@ -17,6 +17,10 @@ export type Work = {
   series?: string
   edition?: string
   part?: number
+  partPlan?: string | null
+  importBatch?: string | null
+  originalPath?: string | null
+  external?: number | null
   shelves?: string
   metadata?: string
   identity?: string

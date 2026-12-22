@@ -168,6 +168,9 @@ pub(super) fn adopt(c: &Connection, key: &str, path: &Path, hash: &str) -> Resul
     Ok(())
 }
 pub(super) fn side(c: &Connection, key: &str, k: &str, path: &str, pinned: bool) -> Result<String> {
+    if c.prepare("SELECT 1 FROM library_decisions WHERE work=? AND external=1")?.exists([key])? {
+        return Ok(path.to_owned());
+    }
     let signature = attachment_signature(k, path);
     let library = root(c)?;
     let dest = if path.is_empty() {

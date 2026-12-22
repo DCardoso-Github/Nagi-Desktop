@@ -27,6 +27,8 @@ fn stem(p: &Path) -> String {
 // A fixed-layout comic is an EPUB too. Check the small OPF, not the entire set of pages.
 #[path = "comic_format.rs"]
 mod comic_format;
+#[path = "library_plan.rs"]
+mod plan;
 use comic_format::comic_epub;
 
 fn kind(p: &Path) -> Option<&'static str> {
@@ -94,7 +96,7 @@ fn book_number(path: &Path) -> Option<i32> {
 fn recover_volumes(c: &mut Connection) -> Result<usize> {
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let books = rows(&tx, "SELECT p.work,m.source FROM parts p JOIN works w ON p.work=w.id
-        JOIN media_origins m ON m.work=p.work WHERE p.number IS NULL AND w.kind IN ('Mangá','Novel')", [])?;
+        JOIN media_origins m ON m.work=p.work WHERE p.number IS NULL AND NOT EXISTS(SELECT 1 FROM library_decisions WHERE work=w.id) AND w.kind IN ('Mangá','Novel')", [])?;
     let mut count = 0;
     for row in books.as_array().into_iter().flatten() {
         let Some(n) = book_number(Path::new(text(row, "source"))) else {continue};
@@ -164,7 +166,9 @@ fn assign(c: &Connection, work: &str, path: &Path, k: &str) -> Result<()> {
         .unwrap_or(&cleaned)
         .split(|x: char| !x.is_ascii_digit())
         .rev()
-        .find_map(|x| x.parse::<i32>().ok()));
+        .find(|x| !x.is_empty())
+        .filter(|x| x.len() <= 3 && !matches!(*x, "480" | "720"))
+        .and_then(|x| x.parse::<i32>().ok()));
     c.execute(
         "INSERT OR IGNORE INTO parts VALUES(?,?,?)",
         params![work, ed, num],
@@ -339,7 +343,7 @@ fn insert(c: &Connection, p: &Value, hash: &str, sig: &str) -> Result<String> {
     let key = id();
     let path = required(p, "path")?;
     let k = required(p, "kind")?;
-    let k = if k == "Novel" && (kind(Path::new(path)) == Some("Mangá") || comic_epub(Path::new(path))) {
+    let k = if p["plan"].is_null() && k == "Novel" && (kind(Path::new(path)) == Some("Mangá") || comic_epub(Path::new(path))) {
         "Mangá"
     } else {
         k
@@ -357,7 +361,12 @@ fn insert(c: &Connection, p: &Value, hash: &str, sig: &str) -> Result<String> {
         ],
     )?;
     register(c, &key, Path::new(path), k, hash, sig, false)?;
-    managed::adopt(c, &key, Path::new(path), hash)?;
+    if !p["plan"].is_null() {
+        plan::remember(c, &key, p)?;
+    }
+    if p["plan"].is_null() || p["external"] != true {
+        managed::adopt(c, &key, Path::new(path), hash)?;
+    }
     let sub = text(p, "subtitle");
     let auto = companion(Path::new(path), k).unwrap_or_default();
     attach(
@@ -402,7 +411,12 @@ fn relocate(c: &Connection, key: &str, path: &str, sig: &str) -> Result<()> {
     let digest: String =
         c.query_row("SELECT digest FROM files WHERE work=?", [key], |r| r.get(0))?;
     ensure!(sig == signature(Path::new(path))?, "Origem alterada");
-    managed::adopt(c, key, Path::new(path), &digest)?;
+    if c.prepare("SELECT 1 FROM library_decisions WHERE work=? AND external=1")?.exists([key])? {
+        c.execute("UPDATE works SET path=? WHERE id=?", params![path,key])?;
+        c.execute("UPDATE files SET signature=?,online=1 WHERE work=?",params![sig,key])?;
+    } else {
+        managed::adopt(c, key, Path::new(path), &digest)?;
+    }
     c.execute("UPDATE editions SET location=? WHERE id=(SELECT edition FROM parts WHERE work=?) AND NOT EXISTS(SELECT 1 FROM editions e2 WHERE e2.location=? AND e2.kind=editions.kind)",params![Path::new(path).parent().unwrap_or(Path::new(path)).to_string_lossy(),key,Path::new(path).parent().unwrap_or(Path::new(path)).to_string_lossy()])?;
     event(c, "moved", key, &json!({"path":path}))?;
     refresh(c, key)
@@ -412,6 +426,10 @@ pub fn manual(c: &mut Connection, p: &Value) -> Result<Value> {
     let path = Path::new(raw);
     let sig = signature(path)?;
     let hash = fingerprint(path)?;
+    if !p["plan"].is_null() {
+        plan::validate_import(p, path, &hash)?;
+        ensure!(sig == signature(path)?, "O arquivo mudou durante a importação.");
+    }
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let found = existing(&tx, raw)?;
     if p["skipExisting"] == true {
@@ -803,6 +821,8 @@ pub fn action(
     let work = text(p, "work");
     let rev = p["revision"].as_i64().unwrap_or(-1);
     match text(p, "op") {
+        "inspectImport" => return plan::inspect_file(c, required(p,"path")?),
+        "organizeParts" => return plan::organize(c, p),
         "importPaths" => {
             let dir = Path::new(required(p, "folder")?);
             ensure!(dir.is_absolute() && dir.is_dir(), "Pasta indisponível");
