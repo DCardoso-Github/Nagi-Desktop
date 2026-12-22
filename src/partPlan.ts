@@ -7,6 +7,8 @@ export type PartPlan = {
   number: number | null
   season?: number | null
   customTitle?: boolean
+  titleFromFolder?: boolean
+  manualNumber?: boolean
 }
 
 export function decision(w: Work): PartPlan | undefined {
@@ -22,17 +24,19 @@ export function decision(w: Work): PartPlan | undefined {
 export function suggestPart(path: string, kind: string): PartPlan {
   const raw = base(path).replace(/\.[^.]+$/, '')
   const folders = path.split(/[/\\]/).slice(0,-1)
-  const directory = folders.at(-1) || ''
+  const directory = (folders.at(-1) || '').normalize('NFKC')
   const seasonDir = /^(?:season|temporada|シーズン|s)\s*\d+$/i.test(directory)
   const parent = (seasonDir ? folders.at(-2) : directory) || ''
   const initial = identifyName({path,kind,title:raw,edition:directory})
   const generic = /^(?:[a-z]:|downloads?|videos?|vídeos?|mangás?|mangas?|novels?|animes?|books?|arquivos|desktop|áudio)$/i
-  const numeric = /^\d{1,4}$/.test(raw.normalize('NFKC'))
-  const info = numeric && !generic.test(parent) && parent
-    ? identifyName({path, kind, title:raw, series:parent, edition:directory}) : initial
+  const name=raw.normalize('NFKC').replace(/\[[^\]]*\]/g,'').replace(/[_.]+/g,' ').trim()
+  const onlyPart=/^(?:(?:s\d+\s*e|ep(?:isode)?|e|episódio|vol(?:ume)?|v|cap(?:ítulo)?|ch(?:apter)?)\s*[-#]?\s*\d+|第\s*\d+\s*[巻話章]|\d{1,4}|\(\d{1,3}\))$/i.test(name)
+  const titleFromFolder=!!parent&&!generic.test(parent)&&onlyPart&&
+    (initial.chapter!=null||initial.episode!=null||initial.volume!=null)
+  const info=initial
   const axis = kind === 'Vídeo' ? 'episode' : kind === 'Escuta' ||
     (info.chapter != null && info.volume == null) ? 'chapter' : 'volume'
-  return { title: info.title || raw, axis, number: info[axis] ?? null,
+  return { title: titleFromFolder?parent:info.title || raw,titleFromFolder, axis, number: info[axis] ?? null,
     season: axis === 'episode' ? info.season ?? null : null }
 }
 export function identityFor(plan: PartPlan, kind: string): Identity {

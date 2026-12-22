@@ -11,6 +11,7 @@ export type Inspection = {
 
 export type ImportRow = {
   plan:PartPlan
+  sourceTitle?:string
   inspection?:Inspection
   work?:string
   path:string
@@ -53,7 +54,7 @@ export function newPaths(rows:ImportRow[], paths:string[]) {
 }
 export function importRow(path:string,kind:string=mediaKind(path)):ImportRow {
   const plan=suggestPart(path,kind)
-  return {path,kind,plan,title:plannedTitle(plan,kind),checked:true,state:'ready'}
+  return {path,kind,plan,sourceTitle:plan.title,title:plannedTitle(plan,kind),checked:true,state:'ready'}
 }
 export const pending=(r:ImportRow)=>r.state==='ready'||r.state==='error'
 export const queue=(rows:ImportRow[])=>rows.filter(r=>pending(r)&&r.checked)
@@ -81,23 +82,45 @@ export function updatePlan(row:ImportRow, plan:PartPlan, kind=row.kind):ImportRo
   return {...row,plan,kind,title:plannedTitle(plan,kind)}
 }
 
+export function originalGroup(row:ImportRow) {
+  const path=row.path.replaceAll('/','\\')
+  return JSON.stringify([row.kind,path.slice(0,path.lastIndexOf('\\')+1).toLowerCase(),
+    normalizeTitle(row.sourceTitle??row.plan.title)])
+}
+
+export function applyGroupTitle(rows:ImportRow[],source:ImportRow) {
+  const group=originalGroup(source)
+  const active=new Set(reviewBatch(rows).selected)
+  return rows.map(row=>{
+    if(!active.has(row)||row.plan.customTitle||originalGroup(row)!==group)return row
+    return updatePlan(row,{...row.plan,title:source.plan.title.trim(),customTitle:true})
+  })
+}
+
 // Keep duplicate resolution derived from the checked rows. Unchecking the first copy
 // promotes the next one without a second disk read.
 export function reviewBatch(rows:ImportRow[]){
   const duplicates=new Map<string,string>()
-  const digests=new Map<string,string>()
+  const digests=new Map<string,ImportRow>()
   const selected:ImportRow[]=[]
-  for(const row of rows){
-    if(!row.inspection || !row.checked || !pending(row))continue
-    const previous=digests.get(row.inspection.digest)
-    if(previous){duplicates.set(row.path,previous);continue}
-    digests.set(row.inspection.digest,row.path)
-    selected.push(row)
+  // Windows may sort "（３）- cópia.epub" before "（３）.epub".
+  // Prefer a reviewed name, then a filename with a usable number.
+  const rank=(r:ImportRow)=>r.plan.customTitle||r.plan.manualNumber?2:r.plan.number!=null?1:0
+  const candidates=queue(rows).filter(r=>r.inspection)
+  for(const row of candidates){
+    const digest=row.inspection!.digest
+    const previous=digests.get(digest)
+    if(!previous||rank(row)>rank(previous))digests.set(digest,row)
+  }
+  for(const row of candidates){
+    const chosen=digests.get(row.inspection!.digest)!
+    if(chosen===row)selected.push(row)
+    else duplicates.set(row.path,chosen.path)
   }
   const done=rows.filter(r=>r.state==='done')
   const issues=conflicts([...done,...selected].map(r=>({id:r.path,kind:r.kind,plan:r.plan})))
   for(const row of done)issues.delete(row.path)
-  const editions=new Set(selected.map(r=>JSON.stringify([r.kind,normalizeTitle(r.plan.title)])))
+  const editions=new Set([...done,...selected].map(r=>JSON.stringify([r.kind,normalizeTitle(r.plan.title)])))
   return {issues,duplicates,selected,editions:editions.size,
     bytes:selected.reduce((sum,r)=>sum+(r.inspection?.bytes??0),0)}
 }

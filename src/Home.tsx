@@ -205,7 +205,7 @@ function Rail({
       </div>
       <div className={'home-track'+(!recent&&rows.length<=3?' resume-grid':'')} ref={list}>
         {rows.map(({ current, newest, series, update }) => {
-          const w = current ?? newest
+          const w = current ?? (newest.importBatch?series.resume:newest)
           const Icon = iconOf(w.kind)
           const name = series.items.length > 1 ? series.title : titleOf(w)
           const part = partOf(w)
@@ -276,7 +276,7 @@ function Spotlight({row,stage,open,go}:Omit<Actions,'api'>&{row?:ReturnType<type
     <button className="textbtn" onClick={()=>go('Configurações','components')}>Dicionários, áudios e motores</button>
   </section>
   const {series,current,newest,update}=row
-  const work=current??newest
+  const work=current??(newest.importBatch?series.resume:newest)
   const Icon=iconOf(work.kind)
   const name=series.items.length>1?series.title:titleOf(work)
   const cover=work.cover||work.autoCover?work:series.items.find(x=>x.cover||x.autoCover)??work

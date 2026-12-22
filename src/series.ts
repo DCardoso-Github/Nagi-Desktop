@@ -118,7 +118,9 @@ export function collections(works: Work[], settings: Settings) {
     const recent = g.items
       .filter((w) => w.status === 'Em andamento')
       .sort((a, b) => b.changed - a.changed)
-    g.resume = recent[0] ?? g.items.find((w) => w.path && w.status !== 'Concluída') ?? g.items[0]
+    const batch=g.items[0]?.importBatch
+    const unopened=batch&&g.items.every(w=>w.importBatch===batch&&!w.position&&!w.progress&&w.status==='Em andamento')
+    g.resume = unopened?g.items[0]:recent[0] ?? g.items.find((w) => w.path && w.status !== 'Concluída') ?? g.items[0]
   }
   return Array.from(groups.values())
 }

@@ -45,6 +45,14 @@ it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', a
             if(p.op==='resumeImport')return {...saved,confirmed:db.works.filter(w=>w.batch===p.batch)
               .map(w=>({digest:w.digest,work:w.id,trashed:0}))}
           }
+          if(action==='library'&&p.op==='organizeParts'){
+            for(const item of p.items){
+              const w=db.works.find(w=>w.id===item.work)
+              w.partPlan=JSON.stringify(item.plan)
+              w.part=item.plan.number
+            }
+            return p.items.length
+          }
           if(action==='addWork'){
             if(failOnce&&p.digest==='m３'){failOnce=false;throw Error('Arquivo indisponível')}
             if(db.works.some(w=>w.digest===p.digest))throw Error('Já importado')
@@ -88,6 +96,30 @@ it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', a
     expect(await page.locator('.import-view .arrange-line').count()).toBe(6)
     await button('Enviar à lixeira').click()
     await page.getByRole('dialog').waitFor({state:'hidden'})
+    await fits()
+    // A second import exercises the direct shortcut, edits scoped to one
+    // edition, a swap, and the route from the result to the source files.
+    await button('Importar em lote').click()
+    await button('Adicionar arquivos').click()
+    await button('Importar 6').waitFor()
+    const input=(label,n)=>page.getByLabel(label+' de メダリスト（'+n+'）.epub',{exact:true})
+    await input('Título','２').fill('Medalist')
+    await button('Aplicar título a mais 4 arquivos do grupo').click()
+    expect(await input('Título','４').inputValue()).toBe('Medalist')
+    await input('Volume','２').fill('4')
+    expect(await button('Importar 6').isDisabled()).toBe(true)
+    await input('Volume','４').fill('2')
+    await button('Importar 6').click()
+    await page.getByText(/Importação concluída/).waitFor()
+    await page.locator('.import-file').filter({hasText:'メダリスト（２）.epub'})
+      .getByRole('button',{name:'Ver obra'}).click()
+    await button('Organizar partes').click()
+    await button('Sugerir pelos arquivos').click()
+    expect(await page.locator('.arrange-line').count()).toBe(5)
+    expect(await input('Volume','２').inputValue()).toBe('2')
+    expect(await input('Volume','４').inputValue()).toBe('4')
+    await button('Salvar numeração').click()
+    await page.locator('.arrange-view').waitFor({state:'hidden'})
     await fits()
     expect(errors).toEqual([])
   } finally {

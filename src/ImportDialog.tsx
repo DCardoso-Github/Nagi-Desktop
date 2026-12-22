@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { ArrowLeft, FilePlus2, FolderOpen, FolderPlus, Check, X, Layers3, Copy, Link2,
   ArrowDown01, RefreshCw, Undo2, AlertCircle } from 'lucide-react'
 import { Modal, type Services, iconOf } from './ui'
 import { base, call, mediaFiles, notifyError, num } from './core'
 import { library, wake } from './processing'
+import { decision, partKey } from './partPlan'
 import { NumberFields } from './PartEditor'
 import { type ImportRow, importRow, importQueue, newPaths, pending, checkedRow, compareRows,
-  reviewBatch, type Inspection, updatePlan, type ImportDraft, resumeRows } from './batchImport'
+  applyGroupTitle, originalGroup, reviewBatch, type Inspection, updatePlan, type ImportDraft, resumeRows } from './batchImport'
 
 const sizeText=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toLocaleString('pt-BR',{maximumFractionDigits:2})+' GB':
   Math.ceil(bytes/1024**2).toLocaleString('pt-BR')+' MB'
 const perPage=45
 type DraftInfo={batch:string;saved:number;total:number;title:string}
-type Props={api:Services;paths:string[];close:()=>void;back:()=>void}
-export function BatchImport({api,paths,close,back}:Props) {
+type Props={api:Services;paths:string[];close:()=>void;back:()=>void;view:(id:string)=>void}
+export function BatchImport({api,paths,close,back,view}:Props) {
   const [rows,set]=useState<ImportRow[]>([])
   const [status,say]=useState('')
   const [error,fail]=useState('')
@@ -32,8 +33,21 @@ export function BatchImport({api,paths,close,back}:Props) {
   const [root,setRoot]=useState('')
   const stop=useRef(false)
   const started=useRef(false)
-  const review=reviewBatch(rows)
+  const knownParts=useMemo(()=>{
+    const keys=new Set<string>()
+    for(const w of api.db.works){
+      const choice=decision(w)
+      if(choice&&choice.number!=null)keys.add(partKey(w.kind,choice))
+    }
+    return keys
+  },[api.db.works])
+  const review=useMemo(()=>reviewBatch(rows),[rows])
   const {issues,duplicates,selected}=review
+  const groups=new Map<string,number>()
+  for(const row of selected){
+    const key=originalGroup(row)
+    if(!row.plan.customTitle)groups.set(key,(groups.get(key)??0)+1)
+  }
   const all=rows.filter(r=>pending(r)&&r.inspection)
   const completed=rows.filter(r=>r.state==='done')
   const repeated=rows.filter(r=>r.state==='exists').length+duplicates.size
@@ -188,10 +202,10 @@ export function BatchImport({api,paths,close,back}:Props) {
           Para reunir faixas em um audiolivro, use Escuta.</p></div>}
       {!!rows.length&&<>
         <div className="import-recap" role="status">
-          <div><b>{num(selected.length)}</b> selecionados</div>
-          <div><b>{num(review.editions)}</b> grupos por tipo e título</div>
-          <div><b>{num(repeated)}</b> repetidos</div>
-          <div><b>{num(completed.length)}</b> importados</div>
+          <div><b>{num(selected.length)}</b> {selected.length===1?'selecionado':'selecionados'}</div>
+          <div><b>{num(review.editions)}</b> {review.editions===1?'grupo':'grupos'} por tipo e título</div>
+          <div><b>{num(repeated)}</b> {repeated===1?'repetido':'repetidos'}</div>
+          <div><b>{num(completed.length)}</b> {completed.length===1?'importado':'importados'}</div>
         </div>
         <div className="batch-tools">
           <label><input type="checkbox" checked={!!all.length&&all.every(r=>r.checked)} disabled={busy||!all.length}
@@ -208,6 +222,7 @@ export function BatchImport({api,paths,close,back}:Props) {
             const file=base(row.path)
             const duplicate=duplicates.get(row.path)
             const issue=issues.get(row.path)
+            const others=row.plan.customTitle&&row.plan.title.trim()?groups.get(originalGroup(row))??0:0
             const reason=row.state==='done'?'Importado':row.state==='exists'?
               row.inspection?.duplicate==='trash'?'Na lixeira':'Já existe':duplicate?'Cópia de '+base(duplicate):''
             return <article className="import-file" key={row.path} data-failed={!!issue||!!row.error}>
@@ -216,6 +231,8 @@ export function BatchImport({api,paths,close,back}:Props) {
                   onChange={e=>patch({...row,checked:e.target.checked})}/>:<Check/>}
                 <Icon/><strong title={row.path}>{file}</strong>
                 {reason&&<small className="import-reason" title={reason}>{reason}</small>}
+                {row.state==='done'&&row.work&&!busy&&<button className="textbtn"
+                  onClick={()=>view(row.work!)}>Ver obra</button>}
                 {row.error&&<button className="icon" title="Analisar novamente" aria-label={'Analisar novamente '+file}
                   disabled={busy} onClick={()=>void retry(row)}><RefreshCw/></button>}
                 {ready&&<button className="icon" aria-label={'Retirar '+file} disabled={busy}
@@ -233,10 +250,23 @@ export function BatchImport({api,paths,close,back}:Props) {
                 <NumberFields plan={row.plan} label={file} disabled={busy}
                   onChange={p=>patch(updatePlan(row,p))}/>
               </div>}
-              {!reason&&row.checked&&row.inspection&&<small className="import-destination">
+              {!reason&&row.checked&&row.inspection&&<>
+              <div className="import-hint">
+                <small>{row.plan.customTitle?'Título editado':row.plan.titleFromFolder?'Título da pasta':'Título do arquivo'}
+                  {' · '}{row.plan.manualNumber?'Numeração editada':row.plan.number==null?'Sem número detectado':'Número do arquivo'}</small>
+                {others>0&&<button className="textbtn" disabled={busy} onClick={()=>set(applyGroupTitle(rows,row))}>
+                  Aplicar título a mais {others} {others===1?'arquivo':'arquivos'} do grupo</button>}
+                {['Mangá','Novel'].includes(row.kind)&&<button className="textbtn" disabled={busy}
+                  onClick={()=>patch(updatePlan(row,{...row.plan,axis:row.plan.axis==='volume'?'chapter':'volume',manualNumber:true}))}>
+                  {row.plan.axis==='volume'?'Usar capítulo':'Usar volume'}</button>}
+              </div>
+              {knownParts.has(partKey(row.kind,row.plan))&&<small className="part-change">
+                A biblioteca já tem esta numeração com outro conteúdo. Confira se é uma edição diferente.
+              </small>}
+              <small className="import-destination">
                 {external?'Manter na origem · ':'Destino previsto · '+({'Mangá':'Mangás','Novel':'Novels','Vídeo':'Animes e vídeos','Escuta':'Audiobooks'} as Record<string,string>)[row.kind]+' / '}
                 {external?row.path:row.plan.title+' / '+row.title+(file.match(/\.[^.]+$/)?.[0]||'')}
-              </small>}
+              </small></>}
               {(issue||row.error)&&<small role="alert">{issue||row.error}</small>}
             </article>
           })}
@@ -255,7 +285,8 @@ export function BatchImport({api,paths,close,back}:Props) {
             sizeText(review.bytes)+' em arquivos principais · '+(root||'Biblioteca')}</small>
         </div>}
       </>}
-      {busy&&<progress max={total||1} value={total?done:undefined}/>}
+      {busy&&<progress aria-label="Progresso do lote" max={total||1} value={total?done:undefined}/>}
+      {busy&&total>0&&<small>{num(done)} de {num(total)} · {Math.round(100*done/total)}%</small>}
       {status&&<small role="status">{status}</small>}
       {!!issues.size&&<small role="alert">Corrija ou desmarque os itens com conflito antes de continuar.</small>}
       <footer>
@@ -263,7 +294,7 @@ export function BatchImport({api,paths,close,back}:Props) {
           {!!completed.length?<button className="textbtn" onClick={()=>confirmUndo(true)}><Undo2/>Desfazer lote</button>:
             <button className="textbtn" onClick={back}><ArrowLeft/>Voltar</button>}
           <span className="grow"/>
-          <button className="secondary" onClick={close}>Fechar</button>
+          <button className={completed.length&&!all.length?'primary':'secondary'} onClick={close}>Fechar</button>
           {!!all.length&&<button className="primary" disabled={!selected.length||!!issues.size}
             onClick={()=>void run()}>Importar {num(selected.length)}</button>}
         </>}

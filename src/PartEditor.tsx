@@ -11,7 +11,7 @@ export function NumberFields({plan,label,onChange,disabled}:InputProps) {
   const field=(key:'season'|'number',name:string)=><label>{name}
     <input type="number" aria-label={name+' de '+label} placeholder="—" min={key==='season'?1:0}
       max={9999} disabled={disabled} step={1} value={plan[key]??''}
-      onChange={e=>onChange({...plan,[key]:e.target.value===''?null:e.target.valueAsNumber})}/>
+      onChange={e=>onChange({...plan,manualNumber:true,[key]:e.target.value===''?null:e.target.valueAsNumber})}/>
   </label>
   return <div className="part-numbers">
     {plan.axis==='episode'&&field('season','Temporada')}
@@ -39,6 +39,7 @@ export function PartEditor({api,series,close}:{api:Services;series:Series;close:
   const issues=conflicts(rows.map(row=>({...row,plan:{...row.plan,title:series.title}})))
   const changed=rows.filter((row,i)=>row.plan.number!==original[i].plan.number||
     row.plan.season!==original[i].plan.season)
+  const edited=new Set(changed.map(r=>r.id))
   const visible=sort?[...rows].sort((a,b)=>a.source.localeCompare(b.source,'ja',{numeric:true})):rows
   async function save(){
     if(!changed.length||issues.size||busy)return
@@ -64,7 +65,7 @@ export function PartEditor({api,series,close}:{api:Services;series:Series;close:
         <button className="secondary" disabled={busy} onClick={()=>setRows(rows.map(row=>{
           const fromFile=suggestPart(row.source,row.kind)
           if(fromFile.number==null||fromFile.axis!==row.plan.axis)return row
-          return {...row,plan:{...row.plan,number:fromFile.number,season:fromFile.season??row.plan.season}}
+          return {...row,plan:{...row.plan,manualNumber:false,number:fromFile.number,season:fromFile.season??row.plan.season}}
         }))}>Sugerir pelos arquivos</button>
         <button className="textbtn" disabled={busy||!changed.length} onClick={()=>setRows(original)}>
           <RotateCcw/>Desfazer ajustes</button>
@@ -73,6 +74,10 @@ export function PartEditor({api,series,close}:{api:Services;series:Series;close:
         {visible.map(({id,w,plan,source})=><div className="arrange-line" key={id}>
           <div><strong title={source}>{base(source)}</strong>
             <small>{w.kind} · {partOf(w).label} · {w.progress||w.status}</small>
+            {edited.has(id)&&<small className="part-change">
+              {partOf(w).label} → {plan.season?'Temporada '+plan.season+' · ':''}
+              {plan.number==null?'Sem número':partName[plan.axis]+' '+plan.number}
+            </small>}
             {issues.has(id)&&<small role="alert">{issues.get(id)}</small>}
           </div>
           <NumberFields label={base(source)} plan={plan} disabled={busy}

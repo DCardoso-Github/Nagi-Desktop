@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { type Work } from './core'
-import { resumeRows, checkedRow, compareRows, reviewBatch, type ImportRow } from './batchImport'
+import { applyGroupTitle, resumeRows, checkedRow, compareRows, reviewBatch, type ImportRow } from './batchImport'
 import { collections, partOf } from './series'
 import { libraryIndex, queryLibrary, sectionCount } from './libraryIndex'
 import { conflicts, suggestPart } from './partPlan'
@@ -50,6 +50,29 @@ it('distingue formatos e temporadas e mantém um grupo ao pesquisar um volume',(
   expect(suggestPart('C:/Série/０３.cbz','Mangá')).toMatchObject({title:'Série',number:3})
 })
 
+it('usa a pasta quando só há uma parte no nome e oferece o início do lote novo',()=>{
+  expect(suggestPart('D:/Medalist/Vol.03.cbz','Mangá')).toMatchObject({title:'Medalist',number:3,titleFromFolder:true})
+  expect(suggestPart('D:/Medalist/第２巻.epub','Novel').title).toBe('Medalist')
+  expect(suggestPart('D:/Medalist/Season 2/S02E03.mkv','Vídeo')).toMatchObject({title:'Medalist',season:2,number:3})
+  expect(suggestPart('D:/Medalist/Season 2/空 S02E03.mkv','Vídeo').title).toBe('空')
+  const works=[5,2,3,1,4].map(n=>({...work(row(n)),importBatch:'k',position:0,progress:'',changed:n}))
+  expect(collections(works,[])[0].resume.id).toBe('Mangá1')
+  works[2].position=12
+  works[2].changed=22
+  expect(collections(works,[])[0].resume.id).toBe('Mangá3')
+})
+
+it('aplica um título apenas à mesma edição e pasta, sem apagar exceções',()=>{
+  const first=row(1)
+  first.plan={...first.plan,customTitle:true,title:'Medalist'}
+  const other=row(3)
+  other.plan={...other.plan,customTitle:true,title:'Especial'}
+  const folder={...row(4),path:'Outra/pasta/4.epub'}
+  const rows=applyGroupTitle([first,row(2),other,folder,row(1,'Novel')],first)
+  expect(rows.map(r=>r.plan.title)).toEqual(['Medalist','Medalist','Especial','メダリスト','メダリスト'])
+  expect(rows[1].title).toBe('Medalist 第2巻')
+})
+
 it('combina pasta, situação, narração e disponibilidade na mesma parte',()=>{
   const first={...work(row(1)),shelves:'Estudos',fileOnline:0,external:1}
   const next={...work(row(2)),shelves:'Estudos',narrated:1,fileOnline:1,status:'Concluída'}
@@ -74,6 +97,10 @@ it('retoma só o que falta e restringe o desfazer aos itens ativos do lote',()=>
 
 it('pula repetidos por conteúdo e promove a cópia ao desmarcar a primeira',()=>{
   const first=row(3), copy={...first,path:'outra pasta/cópia.epub'}
+  const namedCopy=checkedRow('メダリスト（３）- cópia.epub',first.inspection!)
+  const ordered=reviewBatch([namedCopy,first])
+  expect(ordered.selected).toEqual([first])
+  expect(ordered.duplicates.get(namedCopy.path)).toBe(first.path)
   const duplicate=reviewBatch([first,copy])
   expect(duplicate.bytes).toBe(50)
   expect(duplicate.duplicates.get(copy.path)).toBe(first.path)

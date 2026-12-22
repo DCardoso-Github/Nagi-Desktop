@@ -185,6 +185,7 @@ const availablePin = (p: Pin) => nav.some(([tab]) => tab === p.tab)
 const tools: Nav[] = ['Biblioteca', 'Pastas', 'Buscar frases']
 const areaOf = (page: Nav) => (tools.includes(page) ? 'Biblioteca' : page)
 function Add({
+  view,
   api,
   close,
   read,
@@ -194,6 +195,7 @@ function Add({
   close: () => void
   read: (w: Work) => void
   volumes: (section: string) => void
+  view: (id:string) => void
 }) {
   const [preview, identify] = useState<Preview>()
   const [match, setMatch] = useState(() => online(api))
@@ -298,7 +300,7 @@ function Add({
       loading(false)
     }
   }
-  if (batch) return <BatchImport api={api} paths={batch} close={close} back={() => setBatch(undefined)} />
+  if (batch) return <BatchImport view={view} api={api} paths={batch} close={close} back={() => setBatch(undefined)} />
   return (
     <Modal
       title="Adicionar obra"
@@ -1995,6 +1997,12 @@ function App() {
       msg(notifyError(e))
     }
   }
+  function viewImported(id:string){
+    const work=db.works.find(w=>w.id===id)
+    if(!work)return msg('A obra não está disponível. Atualize a biblioteca.')
+    adding(false)
+    openDetail(work)
+  }
   const showingCollection=!!ready&&!w&&!detail&&(tab==='Biblioteca'||!!folder)
   const bookIndex=React.useMemo(()=>showingCollection?libraryIndex(db.works,db.settings,folder):[],
     [showingCollection,db.works,db.settings,folder])
@@ -2583,8 +2591,9 @@ function App() {
           find={go}
         />
       )}
-      {add==='batch'?<BatchImport api={api} paths={[]} close={()=>adding(false)} back={()=>adding(true)}/>:add && (
+      {add==='batch'?<BatchImport view={viewImported} api={api} paths={[]} close={()=>adding(false)} back={()=>adding(true)}/>:add && (
         <Add
+          view={viewImported}
           volumes={(section) => {
             adding(false)
             prepare({ section })
