@@ -1,5 +1,4 @@
 import { type Card, type Data } from './core'
-import { setting } from './jlpt'
 import { reviewQueue } from './reviewQueue'
 export type DeckOptions = {
   limit: number
@@ -13,7 +12,7 @@ export type DeckOptions = {
   burySiblings?: boolean
 }
 export function optionsFor(db: Data, name: string): DeckOptions {
-  const key = 'nagi.15.' + (setting(db, 'showcase') === '1' ? 'demo.' : 'personal.') + 'deck-options.'
+  const key = 'nagi.15.personal.deck-options.'
   const path = name.split('::')
   for (let n = path.length; n >= 0; n--) {
     try {

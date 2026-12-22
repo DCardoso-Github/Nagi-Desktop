@@ -71,7 +71,7 @@ try {
       kind: 'term',
     }))
     const db = {
-      settings: [{ key: 'showcase', value: '1' }],
+      settings: [],
       cards,
       examples: [],
       reviews: [],
@@ -82,7 +82,7 @@ try {
       works,
     }
     if (scenario === 'empty') Object.assign(db, { works: [], sessions: [], cards: [] })
-    localStorage.setItem('nagi.demo.theme', scenario.endsWith('dark') ? 'dark' : 'light')
+    localStorage.setItem('theme', scenario.endsWith('dark') ? 'dark' : 'light')
     if (scenario.startsWith('library')) prepare(db, works, today, day)
     window.calls = []
     window.__TAURI_INTERNALS__ = {
@@ -124,13 +124,6 @@ try {
     await page.evaluate(() => document.fonts.ready)
   }
   const shoot = async (name) => {
-    await page.evaluate(async () => {
-      const art = document.querySelector('.sample-art')
-      if (!art) return
-      const img = new Image()
-      img.src = getComputedStyle(art).backgroundImage.slice(5, -2)
-      await img.decode()
-    })
     await page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     )

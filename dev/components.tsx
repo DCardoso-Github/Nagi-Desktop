@@ -40,7 +40,7 @@ function Gallery() {
     theme(!dark)
   }
   return (
-    <main className="demo-controls">
+    <main className="catalog-controls">
       <header>
         <div>
           <small>Nagi · Desenvolvimento</small>
@@ -50,7 +50,7 @@ function Gallery() {
           {dark ? <Sun /> : <Moon />}Tema {dark ? 'claro' : 'escuro'}
         </button>
       </header>
-      <div className="demo-examples">
+      <div className="catalog-examples">
         <section>
           <h2>Seleção</h2>
           <p>Biblioteca e Ajustes. Use as setas para percorrer a lista e Esc para voltar.</p>
@@ -63,7 +63,7 @@ function Gallery() {
         <section>
           <h2>Leitura</h2>
           <p>Ajustes e leitor. Experimente os limites da escala com Home e End.</p>
-          <div className="demo-jp" lang="ja" style={{ fontSize: size }}>
+          <div className="catalog-jp" lang="ja" style={{ fontSize: size }}>
             <ruby>
               桜<rt>さくら</rt>
             </ruby>
@@ -117,12 +117,6 @@ function Gallery() {
               </div>
             </Modal>
           )}
-        </section>
-        <section>
-          <h2>Estados do Início</h2>
-          <p>Conferir a retomada, o foco e o comportamento das capas no fluxo de demonstração.</p>
-          <a href="./">Abrir a prévia local</a>
-          <p>Ctrl + Shift + B alterna a lateral. Alt + ← volta à seleção anterior.</p>
         </section>
       </div>
     </main>

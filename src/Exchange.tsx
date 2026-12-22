@@ -3,7 +3,6 @@ import { save, open } from '@tauri-apps/plugin-dialog'
 import { ArrowUpFromLine, ArrowDownToLine, Smartphone, Copy } from 'lucide-react'
 import { call, notifyError, num } from './core'
 import { Modal, type Services } from './ui'
-import { setting } from './jlpt'
 import { deckGroups } from './deckGroups'
 import { deckPaths } from './browserSearch'
 import './exchange.css'
@@ -49,7 +48,7 @@ export function Exchange({
     [error, fail] = useState(''),
     [ticket, show] = useState<Ticket>(),
     [result, done] = useState<Stats>()
-  const prefix = 'nagi.15.' + (setting(db, 'showcase') === '1' ? 'demo.' : 'personal.') + 'deck-options.'
+  const prefix = 'nagi.15.personal.deck-options.'
   const names = deckPaths(deckGroups(db).names)
   const group = (n: string) => deck === '*' || (deck !== '' && (n === deck || n.startsWith(deck + '::')))
   const count = db.cards.filter((c) => group(c.deck)).length

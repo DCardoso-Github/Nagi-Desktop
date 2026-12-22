@@ -1,35 +1,35 @@
-.demo-controls {
+.catalog-controls {
   margin: auto;
   max-width: 1060px;
   padding: 42px 32px;
 }
-.demo-controls header {
+.catalog-controls header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 28px;
 }
-.demo-controls h1,
-.demo-controls h2,
-.demo-controls p {
+.catalog-controls h1,
+.catalog-controls h2,
+.catalog-controls p {
   margin: 0;
 }
-.demo-controls h2 {
+.catalog-controls h2 {
   font-size: 18px;
 }
-.demo-controls small {
+.catalog-controls small {
   color: var(--accent);
   font-weight: 600;
 }
-.demo-controls p {
+.catalog-controls p {
   color: var(--dim);
 }
-.demo-examples {
+.catalog-examples {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
   gap: 20px;
 }
-.demo-examples section {
+.catalog-examples section {
   display: flex;
   flex-direction: column;
   padding: 25px;
@@ -39,7 +39,7 @@
   border: 1px solid var(--n-border);
   border-radius: var(--n-radius);
 }
-.demo-jp {
+.catalog-jp {
   display: grid;
   grid-auto-flow: column;
   align-items: center;
@@ -49,14 +49,14 @@
   border-radius: 14px;
   font-family: var(--jp);
 }
-.demo-controls :focus-visible {
+.catalog-controls :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-.demo-controls svg {
+.catalog-controls svg {
   width: 16px;
   height: 16px;
 }
-.demo-controls a {
+.catalog-controls a {
   color: var(--accent);
 }

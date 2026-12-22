@@ -186,18 +186,6 @@ export const mediaKind = (path: string) => {
         : 'Mangá'
 }
 export const subs = ['srt', 'vtt', 'ass']
-export const demo = {
-  id: 'demo',
-  kind: 'Novel',
-  title: 'テスト',
-  path: '',
-  subtitle: '',
-  progress: '',
-  position: 0,
-  status: 'Em andamento',
-  changed: 0,
-  cover: '',
-} as Work
 const captures = new Set<Promise<unknown>>()
 export const finishCaptures = () => Promise.allSettled([...captures])
 export const call = <T = unknown>(action: string, payload: object = {}) => {

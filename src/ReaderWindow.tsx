@@ -4,7 +4,6 @@ import { listen } from '@tauri-apps/api/event'
 import { call, initial, notifyError, type Data, type Work } from './core'
 import { Reader } from './Reader'
 import { WindowBar } from './Window'
-import { setting } from './jlpt'
 
 export const readerOptions = (
   window as Window & { __NAGI_READER__?: { id: string; position: number | null } }
@@ -84,7 +83,6 @@ export function ReaderWindow() {
       <WindowBar
         reading
         video={!!work && work.kind !== 'Escuta'}
-        sandbox={setting(db, 'showcase') === '1'}
         msg={msg}
         palette={() => {}}
       />

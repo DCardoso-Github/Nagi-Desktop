@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import atlas from './shelf.png'
 import { call, url, type Work } from './core'
 
 export function coverOf(w: Work) {
@@ -24,21 +23,11 @@ export function Artwork({ work: w }: { work: Work }) {
     }
   }, [w.id, w.path, cover])
   const src = cover || epub
-  const sample = /^sample-(\d+)$/.exec(w.id)
-  const i = Number(sample?.[1])
   const tone = Array.from(w.title).reduce((n, c) => n + c.charCodeAt(0), 0) % 360
   return (
     <span className="work-art" aria-hidden="true">
       {src && broken !== src ? (
         <img src={src} alt="" loading="lazy" decoding="async" onError={() => unavailable(src)} />
-      ) : sample ? (
-        <span
-          className="sample-art"
-          style={{
-            backgroundImage: 'url(' + atlas + ')',
-            backgroundPosition: ((i % 4) * 100) / 3 + '% ' + Math.floor(i / 4) * 50 + '%',
-          }}
-        />
       ) : (
         <span
           className="book-jacket"

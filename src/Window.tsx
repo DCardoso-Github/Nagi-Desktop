@@ -37,7 +37,6 @@ export function Tip({ title, children }: { title: string; children: ReactElement
 export function WindowBar({
   back,
   forward,
-  sandbox,
   navigation,
   toggleNavigation,
   palette,
@@ -48,7 +47,6 @@ export function WindowBar({
 }: {
   back?: () => void
   forward?: () => void
-  sandbox: boolean
   navigation?: ReactElement
   toggleNavigation?: ReactElement
   capture?: () => void
@@ -61,7 +59,7 @@ export function WindowBar({
   const [max, m] = useState(false),
     [full, f] = useState(false),
     [themes, setThemes] = useState<Record<string, boolean>>({})
-  const themeKey = sandbox ? 'nagi.demo.theme' : 'theme'
+  const themeKey = 'theme'
   const light = themes[themeKey] ?? localStorage.getItem(themeKey) === 'light'
   const l = (value: boolean) => setThemes({ ...themes, [themeKey]: value })
   const run = (fn: () => Promise<unknown> | undefined) => fn()?.catch((e) => msg(notifyError(e)))
@@ -176,8 +174,8 @@ export function WindowBar({
       {!reading && navigation}
       <div className="actions">
         {!reading && capture && tool('Capturas da imersão', <Layers3 />, capture)}
-        {sandbox ? <span className="sandbox">Demo</span> : import.meta.env.VITE_NAGI_LOCAL === '1' &&
-          <span className="sandbox" title="Perfil local de desenvolvimento">Local</span>}
+        {import.meta.env.VITE_NAGI_LOCAL === '1' &&
+          <span className="local-profile" title="Perfil local de desenvolvimento">Local</span>}
         {tool(light ? 'Tema escuro' : 'Tema claro', light ? <Moon /> : <Sun />, () => l(!light))}
         {tool(
           full ? 'Sair da tela cheia · F11' : 'Tela cheia · F11',

@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
 function setup(recovery) {
-  localStorage.setItem('nagi.demo.theme', recovery ? 'dark' : 'light')
+  localStorage.setItem('theme', recovery ? 'dark' : 'light')
   const path = (n) => 'D:/Mangás/メダリスト/メダリスト 第' + String.fromCharCode(0xff10 + n) + '巻.cbz'
   const anime = 'D:/Anime/Medalist S01E01.mkv',
     epub = 'D:/Livros/Leitura 01.epub'
@@ -16,7 +16,6 @@ function setup(recovery) {
   const db = {
     settings: [
       { key: 'identifyOnline', value: 'no' },
-      { key: 'showcase', value: '1' },
     ],
     cards: [],
     examples: [],
@@ -58,13 +57,13 @@ function setup(recovery) {
         state: 'ready',
       }
     })
-    draft = { batch: 'demo', rows, external: false, saved: Date.now() }
+    draft = { batch: 'test', rows, external: false, saved: Date.now() }
     for (const r of rows.slice(0, 3))
       db.works.push({
         ...r,
         id: r.path,
         digest: r.path,
-        batch: 'demo',
+        batch: 'test',
         trashed: r.plan.number === 2 ? 1 : 0,
         title: 'メダリスト 第' + r.plan.number + '巻',
         partPlan: JSON.stringify(r.plan),

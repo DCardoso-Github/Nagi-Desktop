@@ -1,11 +1,12 @@
+import { testWork } from '../scripts/work.fixture'
 import { senses, visibleArticle, wholeArticle } from './mining'
 import { describe, expect, it } from 'vitest'
-import { demo, type Card, type Entry, type Example } from './core'
+import { type Card, type Entry, type Example } from './core'
 import { positionPane } from './glossary'
 import { destination, entryContext } from './mining'
 import { morae, contour, readings } from './pitch'
 describe('quick mining', () => {
-  const cap = { work: demo, offset16: 2, pos: 0, target: '歩', sentence: '歩く歩いた。' }
+  const cap = { work: testWork, offset16: 2, pos: 0, target: '歩', sentence: '歩く歩いた。' }
   const e: Entry = {
     term: '歩く',
     surface: '歩いた',
@@ -76,7 +77,7 @@ describe('quick mining', () => {
     const ex: Example = {
       ...cap,
       ...ctx,
-      work: demo.id,
+      work: testWork.id,
       card: '1',
       id: '2',
       image: '',

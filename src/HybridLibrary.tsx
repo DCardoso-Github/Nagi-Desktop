@@ -113,7 +113,7 @@ function Result({
   const { title, place, credit } = display(series)
   const name = family ? row.title : title
   const heading = family ? name : name + ' · ' + w.kind + ' · ' + place
-  const showcase = !!actions.family && grid
+  const familyTile = !!actions.family && grid
   const origin = family ? row.key : 'adaptation:' + series.key
   const label = family
     ? row.entries.length + ' adaptações'
@@ -152,7 +152,7 @@ function Result({
         aria-label={(select ? 'Selecionar ' : family ? 'Ver franquia ' : 'Abrir ficha ') + heading}
       >
         <span className="hy-cover">
-          {showcase && (cover.cover || cover.autoCover || cover.id.startsWith('sample-')) && (
+          {familyTile && (cover.cover || cover.autoCover) && (
             <span aria-hidden="true" className="hy-blur">
               <Artwork work={cover} />
             </span>
@@ -171,7 +171,7 @@ function Result({
         </span>
         <span className="hy-meta">
           <b lang="ja">{name}</b>
-          {showcase && credit && <small className="hy-credit">{credit}</small>}
+          {familyTile && credit && <small className="hy-credit">{credit}</small>}
           {family ? (
             <span className="hy-formats">
               {[...new Set(row.entries.map((e) => e.resume.kind))].map((k) => (
@@ -181,7 +181,7 @@ function Result({
           ) : (
             <small>{place}</small>
           )}
-          {!showcase && !family && credit && <small className="hy-credit">{credit}</small>}
+          {!familyTile && !family && credit && <small className="hy-credit">{credit}</small>}
           {!grid && !family && (
             <small>
               {[
@@ -234,7 +234,7 @@ function Result({
               onClick={quick}
             >
               <Action />
-              {showcase && (unavailable ? 'Reconectar arquivo' : 'Continuar')}
+              {familyTile && (unavailable ? 'Reconectar arquivo' : 'Continuar')}
             </button>
           )}
         </div>

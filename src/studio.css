@@ -57,7 +57,7 @@ body {
 button.omnibox:active:not(:disabled) {
   transform: translateX(-50%) scale(0.99);
 }
-.sandbox {
+.local-profile {
   margin-right: 10px;
   font-size: 11px;
   text-transform: uppercase;
@@ -408,18 +408,6 @@ button.omnibox:active:not(:disabled) {
   box-shadow: inset 0 0 0 1px #fff2;
   border-radius: inherit;
   background: linear-gradient(160deg, #0003, transparent 46%, #0002);
-}
-.sample-art {
-  display: block;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  scale: 1.015;
-  width: max(100cqw, 112.5cqh);
-  height: max(88.889cqw, 100cqh);
-  background-repeat: no-repeat;
-  background-size: 400% 300%;
 }
 .tile-tag,
 .quick-start {
@@ -949,7 +937,7 @@ button.omnibox:active:not(:disabled) {
   .omnibox {
     width: 30%;
   }
-  .actions .sandbox {
+  .actions .local-profile {
     margin-right: 0;
   }
 }

@@ -62,8 +62,7 @@ export type Go = (
 export function titleOf(w: Work) {
   const reviewed=decision(w)
   if(reviewed)return plannedTitle(reviewed,w.kind)
-  return (w.id.startsWith('sample-') || w.id === 'voice' || w.id === 'clip' ? meta(w).alt : '') ||
-    meta(w).title || w.title
+  return meta(w).title || w.title
 }
 const mediaLabel = (w: Work) =>
   w.kind === 'Novel' ? 'Novel' : w.kind === 'Escuta' && w.chapterCount ? 'Audiobook' : w.kind
@@ -353,12 +352,6 @@ export function WorkPage({
               </div>
               <p>{w.notes}</p>
             </>
-          )}
-          {w.id.startsWith('sample-') && (
-            <p className="hint">
-              Obra fictícia para praticar com as frases abaixo. Para experimentar os players, abra os
-              dois exemplos de Manhã à beira-mar na biblioteca.
-            </p>
           )}
           {w.chapterCount ? (
             <p className="hint">

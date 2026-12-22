@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { setting } from './jlpt'
 import type { Data } from './core'
 export function movePreferences(db: Data, old: string, name: string) {
-  const root = 'nagi.15.' + (setting(db, 'showcase') === '1' ? 'demo.' : 'personal.')
+  const root = 'nagi.15.personal.'
   const moved = (s: string) => (s === old || s.startsWith(old + '::') ? name + s.slice(old.length) : s)
   const key = root + 'deck-options.'
   for (const item of Object.keys(localStorage)) {
@@ -25,7 +24,7 @@ export function movePreferences(db: Data, old: string, name: string) {
   if (last) localStorage.setItem('nagi.deck', moved(last))
 }
 export function usePreference<T>(db: Data, name: string, initial: T): [T, (value: T) => void] {
-  const key = 'nagi.15.' + (setting(db, 'showcase') === '1' ? 'demo.' : 'personal.') + name
+  const key = 'nagi.15.personal.' + name
   const [, render] = useState(0)
   let current = initial
   try {

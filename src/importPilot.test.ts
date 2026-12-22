@@ -1,3 +1,4 @@
+import { testWork } from '../scripts/work.fixture'
 import { describe, expect, it } from 'vitest'
 import {
   checkedRow,
@@ -8,7 +9,7 @@ import {
   type Inspection,
 } from './batchImport'
 import { applicableParts, importMatch, relatedImports } from './importIdentity'
-import { demo, type Work } from './core'
+import { type Work } from './core'
 
 const check = (digest: string, kind = 'Mangá'): Inspection => ({
   digest,
@@ -118,7 +119,7 @@ describe('Identificação por edição', () => {
   })
   it('limita a propagação à edição e propõe outra adaptação separadamente', () => {
     const work = (id: string, props: Partial<Work> = {}): Work => ({
-      ...demo,
+      ...testWork,
       id,
       kind: 'Mangá',
       importBatch: 'b',

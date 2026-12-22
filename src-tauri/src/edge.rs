@@ -24,10 +24,6 @@ pub fn configure(root: &Path, p: &Value) -> Result<Value> {
         )?;
         return Ok(json!(marker));
     }
-    ensure!(
-        !std::env::args_os().any(|a| a == "--demo"),
-        "Abra o Nagi fora da demonstração."
-    );
     let exe = std::env::current_exe()?;
     let dir = exe.parent().context("Pasta do Nagi indisponível")?;
     let extension = if dir.join("Extensao-Edge/manifest.json").is_file() {

@@ -1,5 +1,6 @@
+import { testWork } from '../scripts/work.fixture'
 import { describe, it, expect } from 'vitest'
-import { demo, type Entry, type Card } from './core'
+import { type Entry, type Card } from './core'
 import { glossary } from './glossary'
 import { senses, entryContext, destination } from './mining'
 import { cycle, lexicalForms, dictionaryFlow } from './senseNavigation'
@@ -50,7 +51,7 @@ describe('Acepções e exemplos', () => {
     expect(list[1].ref).toBe('a#2')
   })
   it('reconhece o cartão antigo com citação e deixa a frase da obra na nova captura', () => {
-    const cap = { work: demo, offset16: 2, pos: 0, target: '使', sentence: '筆を使う。' }
+    const cap = { work: testWork, offset16: 2, pos: 0, target: '使', sentence: '筆を使う。' }
     const ctx = entryContext(cap, { ...all[1], surface: '使う' }, '使', 2, false)
     expect(ctx.definition).toBe('［動］\n② 道具を用いる。')
     expect(ctx.target).toBe('使う')

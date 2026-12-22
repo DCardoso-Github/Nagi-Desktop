@@ -26,9 +26,8 @@ pub fn begin(c: &mut Connection, p: &Value) -> Result<Value> {
         ON CONFLICT(work) DO UPDATE SET owner=excluded.owner,sequence=0,digest=excluded.digest
         WHERE reader_checkpoint.owner<>excluded.owner",
         params![key,owner,text(&works[0],"fileRevision")])?;
-    let settings = rows(&tx, "SELECT key,value FROM settings WHERE key='showcase'", [])?;
     tx.commit()?;
-    Ok(json!({"works":works,"settings":settings}))
+    Ok(json!({"works":works,"settings":[]}))
 }
 
 pub fn advance(c: &Connection, p: &Value) -> Result<bool> {

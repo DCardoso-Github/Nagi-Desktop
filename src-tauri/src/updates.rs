@@ -93,7 +93,6 @@ pub fn run(app: &tauri::AppHandle, root: &Path, p: &Value) -> Result<Value> {
     if op == "check" {
         return Ok(info(verify(&dir.join(&asset.name), &asset).is_ok()));
     }
-    ensure!(!std::env::args_os().any(|arg| arg == "--demo"), "Atualize pelo perfil principal.");
     if op == "install" {
         ensure!(text(p,"version") == asset.number && text(p,"digest") == asset.hash,
             "A versão mudou. Verifique as atualizações novamente.");

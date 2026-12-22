@@ -1581,7 +1581,7 @@ function Detached({options}:{options:DetachedOptions}) {
   const captures=options.label==='captures'
   const Icon=cards||captures?Layers3:BookOpenText
   return <>
-    <WindowBar reading={false} video={false} sandbox={!!db && setting(db,'showcase')==='1'} msg={msg}
+    <WindowBar reading={false} video={false} msg={msg}
       navigation={<span className="detached-name" data-tauri-drag-region><Icon/>{captures ? <span>Capturas<span className="capture-qualifier"> da imersão</span></span> : options.title}</span>}
       palette={()=>document.querySelector<HTMLInputElement>('main input:not([type=checkbox])')?.focus()}/>
     <div className="shell top-shell detached-shell">
@@ -1650,11 +1650,10 @@ function App() {
     started(true)
   }
   const api = { db, refresh, msg }
-  const sandbox = setting(db, 'showcase') === '1'
-  const update = useDesktopUpdate(ready && !sandbox && isTauri())
+  const update = useDesktopUpdate(ready && isTauri())
   const edgeMarker = setting(db, 'edge-change')
   useEffect(() => {
-    if (!ready || sandbox || focus || !isTauri()) return
+    if (!ready || focus || !isTauri()) return
     let pending = false,
       active = true
     async function check() {
@@ -1676,7 +1675,7 @@ function App() {
       clearInterval(timer)
       window.removeEventListener('focus', check)
     }
-  }, [edgeMarker, sandbox, focus, ready])
+  }, [edgeMarker, focus, ready])
   const [compactMenu, setCompactMenu] = useNavigationSize(db)
   const [libraryQuery, setLibraryQuery] = usePreference(db, 'library-filters-v2', libraryDefaults)
   const [storedPins, storePins] = usePreference<Pin[]>(db, 'pins', [])
@@ -1711,7 +1710,7 @@ function App() {
     fullCollection.current = true
     refresh().catch((e) => error(notifyError(e)))
   }, [waitingForCollection])
-  useCloudSync(api,ready && !sandbox && isTauri() && overview && !focus && !w && !explore)
+  useCloudSync(api,ready && isTauri() && overview && !focus && !w && !explore)
   useProcessing(api, focus)
   useIdentifications(api)
   useEffect(() => {
@@ -1820,10 +1819,6 @@ function App() {
     { name: 'Pastas da coleção', keys: 'Ctrl Shift F', run: () => go('Biblioteca', 'pastas') },
     { name: 'Importar baralho do Anki', keys: '', run: () => go('Cartões', 'anki') },
     { name: 'Explorador de cartões', keys: 'Ctrl B', run: () => go('Cartões') },
-    { name: sandbox?'Fechar demonstração':'Abrir demonstração', keys:'', run: () => {
-      if(sandbox) void getCurrentWindow().close()
-      else void call('demoWindow').catch(e=>msg(notifyError(e)))
-    }},
     { name: 'Atalhos de teclado', keys: '?', run: () => shortcuts(true) },
     ...nav.map(([n, , keys]) => ({
       name: labelOf(n),
@@ -2074,7 +2069,6 @@ function App() {
   return (
     <>
       <WindowBar
-        sandbox={sandbox}
         capture={() => toggleCapture(!capture)}
         back={index ? () => jump(index - 1) : undefined}
         forward={history[index + 1] ? () => jump(index + 1) : undefined}

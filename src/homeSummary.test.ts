@@ -1,5 +1,6 @@
+import { testWork } from '../scripts/work.fixture'
 import { expect, it } from 'vitest'
-import { demo, initial } from './core'
+import { initial } from './core'
 import { dashboardView } from './homeSummary'
 import { dashboardLists } from './navigation'
 import { activity } from './jlpt'
@@ -10,7 +11,7 @@ const date = new Date(2026, 11, 22, 10)
 const today = date.getTime()
 const yesterday = new Date(2026, 11, 21, 10).getTime()
 const works = ['Mangá', 'Anime', 'Novel'].map((kind, i) => ({
-  ...demo,
+  ...testWork,
   kind,
   id: String(i),
   title: '薬屋のひとりごと',

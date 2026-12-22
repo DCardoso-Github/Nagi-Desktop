@@ -403,7 +403,7 @@ export function Flash({
   const pic = ex?.image ? url(ex.image) : undefined
   const art = pic ? (
     <img className={work?.kind==='Mangá'?'manga-frame':undefined} src={pic} alt="Imagem do trecho" />
-  ) : work && (work.id.startsWith('sample-') || work.cover || work.autoCover) ? (
+  ) : work && (work.cover || work.autoCover) ? (
     <Artwork work={work} />
   ) : null
   const grammar = card.kind === 'grammar'

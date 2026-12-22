@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
 function setup() {
-  localStorage.setItem('nagi.demo.theme', 'light')
+  localStorage.setItem('theme', 'light')
   const day = 86400000
   const titles = [
     'メダリスト 第1巻',
@@ -25,7 +25,6 @@ function setup() {
   }))
   const settings = [
     { key: 'identifyOnline', value: 'no' },
-    { key: 'showcase', value: '1' },
   ]
   const sessions = Array.from({ length: 27 }, (_, i) => ({
     id: 's' + i,

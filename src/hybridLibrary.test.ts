@@ -1,11 +1,12 @@
+import { testWork } from '../scripts/work.fixture'
 import { expect, it } from 'vitest'
-import { type Work, demo } from './core'
+import { type Work } from './core'
 import { libraryDefaults, libraryIndex, libraryRows, queryLibrary, searchKey } from './libraryIndex'
 import { collections, editionsOf, groupSummary } from './series'
 import { lateral } from './navigation'
 
 const book = (id: string, fields: Partial<Work> = {}): Work => ({
-  ...demo,
+  ...testWork,
   id,
   title: 'メダリスト',
   kind: 'Mangá',

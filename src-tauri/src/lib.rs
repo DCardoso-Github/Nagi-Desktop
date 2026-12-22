@@ -37,7 +37,6 @@ mod portable;
 mod pronunciation;
 mod review;
 mod recycle;
-mod showcase;
 mod study;
 #[cfg(test)]
 mod tests;
@@ -434,15 +433,6 @@ async fn request(
         .await
         .map_err(|e| e.to_string())?;
     }
-    if action == "demoWindow" {
-        if std::env::args_os().any(|arg| arg == "--demo") {
-            return Err("A demonstração já está aberta.".to_owned());
-        }
-        std::env::current_exe()
-            .and_then(|exe| std::process::Command::new(exe).arg("--demo").spawn())
-            .map_err(|e| e.to_string())?;
-        return Ok(json!(true));
-    }
     let root = app.state::<PathBuf>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Emitter;
@@ -491,27 +481,17 @@ pub fn run() {
             let root = std::env::var_os("NAGI_TEST_HOME")
                 .map(PathBuf::from)
                 .unwrap_or(root);
-            let demo = std::env::args_os().any(|arg| arg == "--demo");
             let config = root.clone();
             std::fs::create_dir_all(&config)?;
-            let chosen = if demo { Ok(root) } else { storage::resolve(&config) };
+            let chosen = storage::resolve(&config);
             let failure = chosen.as_ref().err().map(|e|format!("{e:#}"));
             let root = chosen.unwrap_or_else(|_|config.clone());
             let blocked = failure.is_some();
             app.manage(storage::Profile { config, failure });
-            let root = if blocked { root } else if demo {
-                let isolated = root.join("demo-06");
-                showcase::seed(&isolated)?;
-                pronunciation::first_run(&data::open(&isolated)?)?;
-                if let Some(window) = app.get_webview_window("main") {
-                    window.set_title("Nagi · Demonstração")?;
-                }
-                isolated
-            } else {
+            if !blocked {
                 pronunciation::first_run(&data::open(&root)?)?;
                 dict::db(&root)?;
-                root
-            };
+            }
             app.asset_protocol_scope()
                 .allow_directory(root.join("media"), true)?;
             app.manage(root);

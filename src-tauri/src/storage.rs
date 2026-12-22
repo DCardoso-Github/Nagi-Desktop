@@ -32,7 +32,7 @@ pub fn access(app: &tauri::AppHandle) -> Result<std::sync::RwLockReadGuard<'stat
     let profile = app.state::<Profile>();
     if let Some(error) = &profile.failure { bail!("{error}"); }
     let active = app.state::<PathBuf>();
-    if *active != profile.config && !std::env::args_os().any(|v|v=="--demo") {
+    if *active != profile.config {
         ensure!(active.join("study.sqlite").is_file(), "A pasta de dados está desconectada. Reconecte-a.");
     }
     Ok(guard)
@@ -151,7 +151,6 @@ fn transfer(config:&Path, source:&Path, parent:&Path, signal:impl Fn(&str)) -> R
 pub fn run(app:&tauri::AppHandle,p:&Value) -> Result<Value> {
     let profile=app.state::<Profile>();
     let root=app.state::<PathBuf>();
-    ensure!(!std::env::args_os().any(|arg|arg=="--demo"), "Use o perfil principal.");
     let op=required(p,"op")?;
     if op=="info" {
         return Ok(json!({"root":root.inner(),"library":root.join("Biblioteca"),"cardMedia":root.join("media").join("Cartões")}));

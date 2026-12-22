@@ -99,7 +99,7 @@ function Manga({crop=false}){
   },[])
   if(!src)return null
   if(crop)return <Panel source={src}/>
-  return <div className="reader manga-room" style={{height:'100dvh'}}><MangaReader id="demo" pages={[{src}]} index={0} total={1} image={{current:null}} canvas={{current:null}} isPdf={false} lookup={()=>{}} move={()=>{}} msg={s=>{window.notice=s}}/></div>
+  return <div className="reader manga-room" style={{height:'100dvh'}}><MangaReader id="ocr-test" pages={[{src}]} index={0} total={1} image={{current:null}} canvas={{current:null}} isPdf={false} lookup={()=>{}} move={()=>{}} msg={s=>{window.notice=s}}/></div>
 }
 function CardSample(){
   const card={id:'term',term:'練習',reading:'れんしゅう',kind:'term',source:'学習辞典',deck:'Imersão',

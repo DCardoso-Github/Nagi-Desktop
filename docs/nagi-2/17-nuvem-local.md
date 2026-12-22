@@ -32,6 +32,4 @@ A interface web offline gerada por `npm run build:mobile` é uma alternativa par
 
 ## Validação
 
-Duas bases SQLite isoladas, pasta temporária e dados de demonstração. Cobertura de edição simultânea, respostas em ordem diferente, arquivos truncados, categorias independentes, troca de destino, desconexão e reimportação. A validação de conta real e das políticas de cada instituição permanece pendente.
-
-[Sincronização](../prints/E7-nuvem.png) · [Conflitos](../prints/E7-conflitos.png) · [Celular](../prints/E7-celular.png) · [Tablet](../prints/E7-tablet.png)
+Duas bases SQLite isoladas, pasta temporária e dados de teste. Cobertura de edição simultânea, respostas em ordem diferente, arquivos truncados, categorias independentes, troca de destino, desconexão e reimportação. A validação de conta real e das políticas de cada instituição permanece pendente.
