@@ -151,6 +151,7 @@ import './edition.css'
 import './update.css'
 import './desktop22.css'
 import './desktop23.css'
+import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
 import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
 import { SettingsNav, SchedulePanel, StoragePanel } from './ControlCenter'
@@ -1479,7 +1480,7 @@ function Settings({ api, seed, update }: {
       <SettingsNav panel={panel} choose={to} />
       <div className="settings-content stack" key={panel}>
       {panel === 0 && <AppearanceSettings />}
-      {panel === 1 && <Pronunciation api={api} />}
+      {panel === 1 && <><VoicePanel api={api}/><Pronunciation api={api} /></>}
       {panel === 2 && <IdentitySettings api={api} />}
       {panel === 3 && <StoragePanel api={api} />}
       {panel === 3 && (

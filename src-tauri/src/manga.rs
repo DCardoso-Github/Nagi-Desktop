@@ -26,7 +26,10 @@ static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 
 impl Worker {
     fn start(dir: PathBuf, automatic: bool, gpu_dir: Option<&Path>) -> Result<Self> {
-        let runtime = if gpu_dir.is_none() && dir.ends_with("ocr") {
+        let local = gpu_dir.filter(|p|p.ends_with("cuda13"));
+        let runtime = if let Some(gpu) = local {
+            gpu.parent().context("Motor CUDA indisponível")?
+        } else if gpu_dir.is_none() && dir.ends_with("ocr") {
             dir.parent().context("Diretório de componentes ausente")?
         } else {
             gpu_dir.unwrap_or(&dir)
@@ -37,7 +40,9 @@ impl Worker {
             .arg(&dir)
             .env_remove("NAGI_OCR_PROFILE");
         if let Some(cuda) = gpu_dir {
-            accelerator::configure(&mut cmd, cuda.parent().context("Pasta de motores")?)?;
+            if local.is_none() {
+                accelerator::configure(&mut cmd, cuda.parent().context("Pasta de motores")?)?;
+            }
             cmd.arg(cuda);
         }
         let mut child = cmd
@@ -81,6 +86,19 @@ impl Worker {
     }
 }
 
+pub fn test_gpu(root:&Path)->Result<()> {
+    let cuda=accelerator::local_gpu(root).context("Componente CUDA incompleto.")?;
+    let base = components::directory(root);
+    let exe = base.join("runtime/Scripts/python.exe");
+    let output=media::cmd(exe.to_str().context("Motor CUDA")?)
+        .args(["-I","-B","-c",include_str!("manga_ocr.py")])
+        .arg(accelerator::manga_models(root)).arg(cuda).arg("test").output()?;
+    ensure!(output.status.success() && output.stdout.starts_with(b"CUDA"),
+        "O teste de OCR na GPU falhou. Confira a memória livre e o driver NVIDIA. A CPU continua disponível.");
+    if let Ok(mut worker)=WORKER.lock(){*worker=None;}
+    Ok(())
+}
+
 pub fn detect(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
     let dir = accelerator::manga_models(root);
     let mut worker = WORKER.lock().map_err(|_| anyhow::anyhow!("OCR ocupado"))?;
@@ -107,7 +125,7 @@ pub fn detect(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
         .is_none_or(|w| w.dir != dir || w.automatic != auto)
     {
         *worker = None;
-        let cuda = auto.then(accelerator::manga_cuda).flatten();
+        let cuda = auto.then(||accelerator::manga_cuda(root)).flatten();
         *worker = Some(
             Worker::start(dir.clone(), auto, cuda.as_deref()).or_else(|e| {
                 if cuda.is_some() {

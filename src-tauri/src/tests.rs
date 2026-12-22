@@ -1267,3 +1267,25 @@ fn recovers_full_width_volumes_in_reverse_order_without_moving_progress() -> Res
     assert_eq!(order,"１２３４５");
     Ok(())
 }
+
+#[test]
+fn audio_keeps_existing_tracks_and_rich_text_keeps_plain_search() -> Result<()> {
+    let root = sandbox()?;
+    let mut db = data::open(&root)?;
+    let row=data::capture(&root,&mut db,&capture())?;
+    let id=row["card"].as_str().unwrap();
+    let example=row["example"].as_str().unwrap();
+    let style=r#"[["b","",["海"]]]"#;
+    data::modify(&mut db,&json!({"card":id,"definition":"海","definitionRich":style,"memo":"oceano"}))?;
+    let saved:(String,String)=db.query_row("SELECT cards.definition,card_format.definition FROM cards JOIN card_format ON id=card WHERE id=?",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    assert_eq!(saved,("海".into(),style.into()));
+    let voice=root.join("media/voice.wav");
+    std::fs::write(&voice,b"RIFF fixture")?;
+    db.execute("UPDATE examples SET voice=? WHERE id=?",params![voice.to_string_lossy(),example])?;
+    assert_eq!(card_media::add_audio(&root,&mut db,&json!({"card":id,"example":example}))?,json!("kept"));
+    db.execute("UPDATE examples SET synth=1 WHERE id=?",[example])?;
+    db.execute("INSERT INTO generated_voice VALUES(?,3)",[example])?;
+    db.execute("UPDATE examples SET sentence='海だ。' WHERE id=?",[example])?;
+    assert!(db.query_row("SELECT voice='' FROM examples WHERE id=?",[example],|r|r.get::<_,bool>(0))?);
+    Ok(())
+}

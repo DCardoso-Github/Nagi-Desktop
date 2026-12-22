@@ -1,6 +1,7 @@
 import { GrammarInfo, standardVocabulary } from './GrammarInfo'
 import { playMedia, pauseMedia, countsTime, finished } from './audioFocus'
 import { Connections, LinkedTerm, type Browse } from './CardLinks'
+import { renderRich } from './RichText'
 import { CardFrame, GlossText } from './CardAppearance'
 import { ChevronLeft, ChevronRight, ArrowUpRight, Maximize2 } from 'lucide-react'
 import { Artwork } from './Artwork'
@@ -93,6 +94,43 @@ export function High({
     </span>
   )
 }
+const voiceId = () => localStorage.getItem('nagi.voicevox')==='3'?3:2
+const credit = (n:number) => n===3?'VOICEVOX:ずんだもん':'VOICEVOX:四国めたん'
+const speak = (sentence:string) => call<string>('speak',{sentence,speaker:voiceId()})
+
+export function VoicePanel({api}:{api:Services}) {
+  const [ready,set]=useState(false)
+  const [waiting,lock]=useState(false)
+  const [speaker,choose]=useState<number>(voiceId)
+  const [auto,toggle]=useState(localStorage.getItem('nagi.autoVoice')==='yes')
+  const [error,fail]=useState('')
+  useEffect(()=>{void call<{voicevox:boolean}>('components',{op:'status'}).then(x=>set(x.voicevox)).catch(e=>fail(notifyError(e)))},[])
+  return <section className="panel stack voice-panel">
+    <h2><Volume2/> Leitura de frases em japonês</h2>
+    <p>Use uma voz local quando a frase não tiver gravação. O texto fica neste computador.</p>
+    <div className="line filters">
+      <label>Voz<select value={speaker} onChange={e=>{
+        localStorage.setItem('nagi.voicevox',e.target.value)
+        choose(Number(e.target.value))
+      }}><option value="2">四国めたん · Shikoku Metan</option><option value="3">ずんだもん · Zundamon</option></select></label>
+      {ready ? <Listen label="Testar voz" file="" phrase="日本語の練習をしましょう。" msg={api.msg}/> :
+        <button type="button" className="primary" disabled={waiting} onClick={async()=>{
+          fail('');lock(true)
+          try{
+            await call('components',{op:'download',key:'voicevox'})
+            await speak('日本語の練習をしましょう。')
+            set(true)
+          } catch(e){fail(notifyError(e))} finally{lock(false)}
+        }}>{waiting?'Preparando vozes…':'Instalar vozes japonesas · 89 MB'}</button>}
+    </div>
+    <label className="extra-files"><input type="checkbox" disabled={!ready} checked={auto} onChange={e=>{
+      localStorage.setItem('nagi.autoVoice',e.target.checked?'yes':'no');toggle(e.target.checked)
+    }}/>Ouvir frases sem gravação na revisão com áudio automático</label>
+    <small>{credit(speaker)} · Se compartilhar o áudio, inclua este crédito.</small>
+    {error && <p role="alert">{error}</p>}
+  </section>
+}
+
 let playing: HTMLAudioElement | undefined
 let attempt = 0
 export function Listen({
@@ -151,6 +189,7 @@ export function Listen({
     try {
       update('loading')
       let native = generated ? '' : file
+      if (!native && !term && phrase.trim()) native = await speak(phrase)
       if (!native && term) {
         native =
           (await call<string | null>('pronunciation', { term, reading: phrase, voice }).catch(
@@ -185,16 +224,18 @@ export function Listen({
       msg(notifyError(e))
     }
   }
-  if (!term && (generated || !file)) return null
+  if (!term && !file && !phrase.trim()) return null
+  const tts=!term && (!!generated || !file)
   if (iconOnly)
     return (
       <button
-        className={'listen lexiconbutton ' + state}
-        aria-label={'Ouvir ' + label}
+        type="button"
+        className={'listen lexiconbutton ' + state + (tts?' tts-audio':'')}
+        aria-label={tts?'Ouvir frase com '+credit(voiceId()):'Ouvir ' + label}
         title={
           state === 'playing'
             ? 'Pausar'
-            : label === 'Palavra' || label === 'Frase'
+            : tts ? 'Ler em japonês · '+credit(voiceId()) : label === 'Palavra' || label === 'Frase'
               ? 'Ouvir ' + label.toLowerCase() + (origin ? ' · ' + origin : '')
               : (origin || 'Ouvir pronúncia') + (label === 'Pronúncia' ? ' · P' : '')
         }
@@ -211,7 +252,7 @@ export function Listen({
       </button>
     )
   return (
-    <button
+    <button type="button"
       disabled={state === 'loading'}
       className={'listen ' + state + ' ' + (label === 'Frase' ? 'coral' : '')}
       onClick={() => play()}
@@ -234,7 +275,9 @@ function useAnswerAudio(enabled: boolean, card: Card, ex?: Example) {
     pauseMedia(playing)
     const audio = new Audio()
     playing = audio
-    const sentence = !ex?.synth && ex?.voice
+    const original = (!ex?.synth || ex?.tts) && ex?.voice
+    const synthetic = !original && ex?.sentence && localStorage.getItem('nagi.autoVoice')==='yes'
+      ? speak(ex.sentence).catch(()=>null) : undefined
     let closed = false
     const current = () => !closed && request === attempt
     function close() {
@@ -256,13 +299,19 @@ function useAnswerAudio(enabled: boolean, card: Card, ex?: Example) {
         }).catch(() => null))
       if (!current()) return
       let claimed = false
+      async function nextSentence() {
+        const path=original || await synthetic
+        if(!current())return
+        if(path) await play(path,'sentence')
+        else close()
+      }
       async function play(path: string, kind: 'word' | 'sentence') {
         if (!current()) return
         let advanced = false
         function advance() {
           if (advanced || closed) return
           advanced = true
-          if (current() && kind === 'word' && sentence) void play(sentence, 'sentence')
+          if (current() && kind === 'word') { void nextSentence() }
           else close()
         }
         audio.onended = advance
@@ -280,8 +329,7 @@ function useAnswerAudio(enabled: boolean, card: Card, ex?: Example) {
         }
       }
       if (word) await play(word, 'word')
-      else if (sentence) await play(sentence, 'sentence')
-      else close()
+      else await nextSentence()
     }
     void start()
     return close
@@ -324,7 +372,7 @@ export function Flash({
     ex && (db.works.find((w) => w.id === ex.work) || db.sources?.find((w) => w.id === ex.work))
   const pic = ex?.image ? url(ex.image) : undefined
   const art = pic ? (
-    <img src={pic} alt="Imagem do trecho" />
+    <img className={work?.kind==='Mangá'?'manga-frame':undefined} src={pic} alt="Imagem do trecho" />
   ) : work && (work.id.startsWith('sample-') || work.cover || work.autoCover) ? (
     <Artwork work={work} />
   ) : null
@@ -389,8 +437,8 @@ export function Flash({
                     iconOnly
                     automatic={automatic === 'sentence'}
                     file={ex.voice}
-                    generated={ex.synth || (!ex.voice ? 1 : 0)}
-                    label="Frase"
+                    generated={ex.tts ? 0 : ex.synth || (!ex.voice ? 1 : 0)}
+                    label={ex.tts ? 'Frase · '+credit(ex.tts) : 'Frase'}
                     phrase={ex.sentence}
                     msg={msg}
                   />
@@ -448,10 +496,10 @@ export function Flash({
                     {card.level && <b>{card.level}</b>}
                     <small>{mastery(card)}</small>
                   </div>
-                  <GlossText value={card.definition} />
+                  {renderRich(card.definitionRich)??<GlossText value={card.definition} />}
                 </>
               )}
-              {look.memo && card.memo && <p className="study-memo">{card.memo}</p>}
+              {look.memo && card.memo && <div className="study-memo">{renderRich(card.memoRich)??card.memo}</div>}
               {ex && card.anki && !vocabulary && !grammar && (
                 <AnkiDetail key={card.id} card={card} example={ex} />
               )}

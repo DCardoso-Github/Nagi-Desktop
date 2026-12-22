@@ -144,6 +144,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "edge" => return edge::configure(root,p),
         "exchange" => return handoff::run(root,&mut data::open(root)?,p),
         "components" => return components::run(root,p),
+        "speak" => return components::speak(root,p),
         "aiInstalled" => return Ok(json!(portable::installed()?)),
         "installAI" => return Ok(json!(portable::install(Path::new(required(p, "path")?))?)),
         "packQuery" => return packs::query(root, p),
@@ -205,6 +206,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
     }
     let mut c = data::open(root)?;
     Ok(match action {
+        "addMissingAudio" => card_media::add_audio(root,&mut c,p)?,
         "accelerator" => accelerator::status(root, &mut c, p)?,
         "mangaOcr" => manga::detect(root, &c, p)?,
         "library" => library::action(root, &mut c, p, app)?,

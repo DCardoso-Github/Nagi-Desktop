@@ -80,13 +80,13 @@
     {
       "file": "voicevox_onnxruntime-win-x64-1.17.3.tgz",
       "url": "https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.17.3/voicevox_onnxruntime-win-x64-1.17.3.tgz",
-      "sha": "",
+      "sha": "32b07e7c6c59030434b54eb0255912510942faf193c7a14e0e1a168db5796265",
       "size": 4650448
     },
     {
       "file": "open_jtalk_dic_utf_8-1.11.tar.gz",
       "url": "https://github.com/r9y9/open_jtalk/releases/download/v1.11.1/open_jtalk_dic_utf_8-1.11.tar.gz",
-      "sha": "",
+      "sha": "fe6ba0e43542cef98339abdffd903e062008ea170b04e7e2a35da805902f382a",
       "size": 23646843
     }
   ],

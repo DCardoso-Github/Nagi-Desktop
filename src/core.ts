@@ -34,6 +34,8 @@ export type Work = {
   notes?: string
 }
 export type Card = {
+  definitionRich?: string | null
+  memoRich?: string | null
   suspended?: number
   usage?: string | null
   anki?: 'context' | 'grammar' | 'writing' | 'sentence' | null
@@ -72,6 +74,7 @@ export type Example = {
   image: string
   voice: string
   synth: number
+  tts?: number
   created: number
 }
 export type Entry = {

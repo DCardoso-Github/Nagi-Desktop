@@ -1,9 +1,13 @@
 import { useState } from 'react'
+import { RichEditor, renderRich } from './RichText'
+import { GlossText } from './CardAppearance'
+import { Listen } from './ui'
 import { AudioLines, BookOpen, CalendarClock, FileText, History, Languages, Layers3, Link2, ListChecks, MessageSquareText, NotebookPen, PencilLine, Tags, TextCursorInput } from 'lucide-react'
 import { type Card, type Data, type Example, url } from './core'
 
 type Fragment = Pick<Example, 'id'|'sentence'|'target'|'offset16'|'translation'|'prompt'|'focus'>
 export const fields = (c:Card) => ({
+  definitionRich:c.definitionRich||'',memoRich:c.memoRich||'',
   term:c.term, reading:c.reading, definition:c.definition, source:c.source || '', deck:c.deck,
   labels:c.labels || '', memo:c.memo || '', related:c.related || '', exampleEdits:[] as Fragment[],
 })
@@ -17,6 +21,7 @@ function hits(text:string, word:string) {
 
 export function CardFields({db,card,form,change}:{db:Data;card:Card;form:Draft;change:(v:Draft)=>void}) {
   const [tab,set] = useState(0)
+  const [notice,msg]=useState('')
   const examples = db.examples.filter(e=>e.card===card.id)
   const reviews = db.reviews.filter(r=>r.card===card.id).sort((a,b)=>b.stamp-a.stamp)
   const field = (key:Exclude<keyof Draft,'exampleEdits'>, title:string, Icon:typeof Tags, rows=0, tip='') => {
@@ -35,10 +40,14 @@ export function CardFields({db,card,form,change}:{db:Data;card:Card;form:Draft;c
     {tab===0 && <>
       <div className="field-pair">{field('term','Termo',TextCursorInput)}{field('reading','Leitura',Languages)}</div>
       {card.word_audio && <div className="field-track"><AudioLines/><audio aria-label="Pronúncia" controls preload="none" src={url(card.word_audio)}/></div>}
-      {field('definition','Definição',BookOpen,8)}
+      <div className="rich-label"><span><BookOpen/>Definição</span>{form.source&&<small>{form.source}</small>}</div>
+      <RichEditor title="Definição" content={renderRich(form.definitionRich)??<GlossText value={form.definition}/>}
+        onChange={(definition,definitionRich)=>change({...form,definition,definitionRich})}/>
       {field('source','Fonte da definição',FileText,0,'Dicionário ou referência')}
       <div className="field-pair">{field('deck','Baralho',Layers3)}{field('labels','Etiquetas',Tags,0,'Separar por vírgula')}</div>
-      {field('memo','Nota pessoal',NotebookPen,3,'Anotações e lembretes')}
+      <div className="rich-label"><span><NotebookPen/>Nota pessoal</span></div>
+      <RichEditor title="Nota pessoal" content={renderRich(form.memoRich)??form.memo}
+        onChange={(memo,memoRich)=>change({...form,memo,memoRich})}/>
       {field('related','Expressões relacionadas',Link2,2)}
     </>}
     {tab===1 && (!examples.length ? <p>Este cartão ainda não tem exemplos vinculados.</p> : examples.map((ex,i)=>{
@@ -57,7 +66,10 @@ export function CardFields({db,card,form,change}:{db:Data;card:Card;form:Draft;c
       return <section className="example-edit" key={id}>
         <strong>{i+1} · {db.works.find(w=>w.id===ex.work)?.title || 'Exemplo'}</strong>
         {ex.image && <img loading="lazy" alt="Imagem do exemplo" src={url(ex.image)} />}
-        {ex.voice && <audio aria-label="Áudio da frase" controls preload="none" src={url(ex.voice)}/>}
+        {ex.tts && ex.sentence===item.sentence && <small>VOICEVOX:{ex.tts===3?'ずんだもん':'四国めたん'}</small>}
+        {ex.voice && (!ex.synth || (ex.tts && ex.sentence===item.sentence)) ? <audio aria-label="Áudio da frase" controls preload="none" src={url(ex.voice)}/> :
+          <Listen file="" label="Ouvir com VOICEVOX" phrase={item.sentence} msg={msg}/>}
+        {notice && <small role="status">{notice}</small>}
         {positions.includes(start) && <p lang="ja">{item.sentence.slice(0,start)}<mark>{item.target}</mark>{item.sentence.slice(start+item.target.length)}</p>}
         <label>Frase<textarea lang="ja" rows={3} value={item.sentence} onChange={e=>save({sentence:e.target.value})}/></label>
         <label>Trecho destacado<input lang="ja" value={item.target} onChange={e=>save({target:e.target.value})}/></label>

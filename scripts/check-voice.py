@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as dest:
         data = urlopen(item['url'], timeout=120).read()
         sha = hashlib.sha256(data).hexdigest()
         print("NAGI_VOICE", item['file'], sha, flush=True)
-        if item['sha'] and sha != item['sha']:
+        if sha != item['sha']:
             raise ValueError('Download divergente')
         file = Path(dest, item['file'])
         file.write_bytes(data)

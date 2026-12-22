@@ -82,6 +82,8 @@ type Machine = {
   name: string
   total: number
   free: number
+  local:boolean
+  alignment:boolean
   manga: boolean
   kitsune: boolean
   kanaria: boolean
@@ -484,7 +486,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
             >
               {manga ? <ScanText /> : <AudioLines />}
               {manga ? 'OCR LOCAL' : engine ? 'SUBTHX' : 'SINCRONIZAÇÃO LOCAL'} ·{' '}
-              {machine ? (acceleration ? 'CUDA AUTO' : 'CPU') : '…'} <SlidersHorizontal />
+              {machine ? (acceleration ? 'CUDA AUTO' : machine.name && !machine.local && !machine.manga ? 'CONFIGURAR GPU' : 'CPU') : '…'} <SlidersHorizontal />
             </button>
             <h2>
               {drag
@@ -807,6 +809,19 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                     </small>
                   </div>
                 </div>
+                {machine.name && <div className="accelerator-setup">
+                  <b>{machine.local?'CUDA instalado':'Aceleração de OCR e alinhamento'}</b>
+                  {!machine.local && <small>Baixa 1,29 GB de bibliotecas privadas do Nagi. O teste usa uma imagem local e verifica os dois modelos de OCR.</small>}
+                  <button type="button" className="secondary" disabled={!!busy} onClick={()=>
+                    run('Preparando CUDA e testando os modelos…',async()=>{
+                      await call('components',{op:'download',key:'cuda13'})
+                      machineInfo(await call<Machine>('accelerator',{device:'auto',model}))
+                      chooseDevice('auto')
+                      return 'Teste de OCR aprovado na GPU. CUDA automático ativado.'
+                    },false)
+                  }><Cpu/>{busy ? 'Preparando GPU…' : machine.local?'Testar e ativar GPU':'Configurar GPU automaticamente'}</button>
+                  {busy && <progress aria-label="Configurando GPU"/>}
+                </div>}
                 <label>
                   Dispositivo
                   <select value={device} onChange={(e) => chooseDevice(e.target.value)}>
@@ -835,6 +850,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                     <b>Mangá</b>
                     <span>CharSpot Small · {device === 'auto' && machine.manga ? 'CUDA' : 'CPU'}</span>
                   </div>
+                  <div><b>Alinhamento Qwen3</b><span>{device==='auto' && machine.alignment?'CUDA':'CPU local'}</span></div>
                   {['Livro com áudio', 'Transcrição'].map((label, i) => {
                     const useKanaria =
                       machine.kanaria && (model === 'kanaria' || (i === 1 && model === 'auto'))

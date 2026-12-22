@@ -130,7 +130,16 @@ fn preference(c: &Connection, key: &str) -> Result<String> {
 pub fn enabled(c: &Connection) -> bool {
     preference(c, "computeDevice").is_ok_and(|v| v != "cpu")
 }
-pub fn manga_cuda() -> Option<PathBuf> {
+pub fn local_gpu(root:&Path) -> Option<PathBuf> {
+    let dir=components::directory(root).join("cuda13");
+    has(&dir,&["onnxruntime/capi/onnxruntime_providers_cuda.dll","nvidia/cudnn/bin/cudnn64_9.dll",
+        "nvidia/cu13/bin/x86_64/cudart64_13.dll"]).then_some(dir)
+}
+pub fn available_gpu(root:&Path) -> Option<PathBuf> {
+    local_gpu(root).filter(|_|query().is_some_and(|gpu|gpu.free>=2200))
+}
+pub fn manga_cuda(root:&Path) -> Option<PathBuf> {
+    if let Some(dir)=available_gpu(root) {return Some(dir);}
     let base = crate::portable::directory().ok()?;
     let dir = base.join("CUDA");
     (runtime(&base)
@@ -299,8 +308,10 @@ pub fn status(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     let dir = base.join("SubThx");
     let gpu = query().unwrap_or_default();
     let ready = runtime(&base) && gpu.total > 0;
+    let local=local_gpu(root).is_some() && gpu.total>0;
     Ok(json!({"name":gpu.name,"total":gpu.total,"free":gpu.free,
-        "manga":ready&&has(&manga_models(root), &["model.onnx","vocab.json"])&&has(&base,&["CUDA/detector.onnx","CUDA/runtime/Scripts/python.exe"]),
+        "local":local,"alignment":(local && components::directory(root).join("alignment/forced_aligner.onnx").is_file()) || (ready && base.join("Alinhamento/forced_aligner.onnx").is_file()),
+        "manga":has(&manga_models(root), &["model.onnx","vocab.json"]) && (local || (ready&&has(&base,&["CUDA/detector.onnx","CUDA/runtime/Scripts/python.exe"]))),
         "kanaria":ready&&Cpu.available(&dir)&&Kanaria(1).available(&dir),"kitsune":ready&&Cpu.available(&dir)&&Kitsune(1).available(&dir),
         "device":preference(c,"computeDevice")?,"model":preference(c,"speechModel")?}))
 }

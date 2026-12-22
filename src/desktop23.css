@@ -113,3 +113,45 @@
 .card-storage button {margin-top:12px}
 .extra-files {display:flex;flex-direction:row;align-items:flex-start;gap:12px;padding:14px;background:var(--soft);border-radius:12px}
 .extra-files small {display:block;margin-top:4px;font-size:12px}
+
+/* One typographic hierarchy in the lookup, editor and answer. */
+.browser-editor .card-switch {display:flex;flex-direction:row;align-items:center;width:100%;overflow-x:auto;scrollbar-width:thin}
+.browser-editor .card-switch button {min-height:36px;gap:5px}
+.browser-editor .card-switch button[aria-pressed=true] {background:var(--active);color:var(--accent)}
+.rich-label,.rich-label>span,.rich-field [role=toolbar] {display:flex;align-items:center;gap:6px}
+.rich-label {justify-content:space-between;font-size:13px;font-weight:630;margin-bottom:-7px}
+.rich-label svg {color:var(--accent)}
+.rich-label small {background:var(--active);color:var(--accent);padding:4px 7px;font-size:11px;border-radius:7px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rich-field {border:1px solid var(--line);border-radius:13px;min-width:0;background:var(--panel);overflow:hidden;flex:none}
+.rich-field:focus-within {border-color:var(--accent);box-shadow:0 0 0 3px var(--active)}
+.rich-field [role=toolbar] {gap:2px;padding:6px 7px;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--soft)}
+.rich-field [role=toolbar] button {height:27px;width:27px;display:grid;place-items:center;color:var(--dim);border-radius:7px}
+.rich-field [role=toolbar] button:is(:hover,[aria-pressed=true]) {background:var(--active);color:var(--accent)}
+.rich-field [role=toolbar] button:nth-last-child(2){margin-left:auto}
+.rich-paper {padding:14px;font-size:15px;line-height:1.7;overflow-wrap:anywhere;color:var(--ink);min-height:95px;max-height:45vh;overflow-y:auto;outline:none;cursor:text;white-space:pre-wrap;--tone:var(--accent);--tint:var(--active);--rule:var(--line);--card-fg:var(--ink)}
+.rich-paper[aria-label="Definição"] {min-height:164px;font-size:16px}
+:is(.rich-paper,.card-gloss) :is(ul,ol) {margin:5px 0;padding-inline-start:1.6em}
+:is(.rich-paper,.card-gloss) mark,.rich-paper [style*="background-color"] {background:#ffdf77;color:#352909;border-radius:3px}
+:is(.rich-paper,.card-gloss) :is(b,strong) {font-weight:750}
+:is(.rich-paper,.card-gloss) .gloss-text {gap:.45em;line-height:1.74}
+:is(.rich-paper,.card-gloss) .gloss-body {color:inherit;font-size:1em}
+:is(.rich-paper,.card-gloss) .gloss-head,.sensecontent .articlehead {font-size:.88em;letter-spacing:.012em;color:var(--dim)}
+:is(.rich-paper,.card-gloss) .gloss-text em,.sensecontent .wordclass {font-size:.79em;font-weight:650;border-radius:6px;background:var(--tint,var(--active));color:var(--tone,var(--accent));padding:.1em .44em;line-height:1.6}
+:is(.rich-paper,.card-gloss) .sense-n,.sensecontent .ordinal {font-family:'Inter Variable',sans-serif;font-weight:700;color:var(--tone,var(--accent));background:var(--tint,var(--active));border-radius:6px;text-align:center;line-height:1.65;min-width:1.7em;font-size:.81em}
+:is(.rich-paper,.card-gloss) .gloss-example {margin:0;padding-left:1.5em;line-height:1.62}
+:is(.rich-paper,.card-gloss) .gloss-reference {border-color:var(--rule,var(--line));color:var(--dim);font-size:.91em}
+:is(.rich-paper,.card-gloss) .gloss-sense>span:last-child {min-width:0;overflow-wrap:anywhere}
+.browser-editor .example-edit img {object-fit:contain;max-height:270px;border-radius:11px}
+.browser-toolbar .audio-action,.accelerator-setup,.voice-panel .line {gap:8px}
+.accelerator-setup {display:grid;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--soft)}
+.accelerator-setup small,.audio-batch p,.voice-panel p {font-size:13px;line-height:1.6;color:var(--dim);margin:0}
+.audio-batch label.extra-files,.voice-panel label.extra-files {display:flex;flex-direction:row;align-items:start;gap:12px}
+.voice-panel .line {align-items:end;flex-wrap:wrap}
+.voice-panel .line label {flex:1}
+.audio-batch progress,.accelerator-setup progress {width:100%;accent-color:var(--brand)}
+.listen.tts-audio {color:var(--accent);background:var(--active)}
+.listen.tts-audio::after {content:"TTS";font:700 9px 'Inter Variable',sans-serif;margin-left:4px}
+button.listen.tts-audio {width:auto;min-width:52px;padding-inline:6px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px}
+@media(max-width:1200px){.browser-toolbar .audio-action span{display:none}}
+.context-card img.manga-frame {object-fit:contain!important;background:var(--panel)}
+.context-card .card-sentence button.listen.tts-audio {width:auto;min-width:56px}

@@ -403,9 +403,11 @@ pub fn evidence(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
                 return Ok(result);
             }
         }
-        let cuda = !use_cpu && accelerator::enabled(c);
+        let gpu = accelerator::available_gpu(root).filter(|_|use_cpu && accelerator::enabled(c));
+        let cuda = (!use_cpu || gpu.is_some()) && accelerator::enabled(c);
         let mut cmd = media::cmd(exe.to_str().context("Caminho do motor inválido")?);
         accelerator::configure(&mut cmd, &base)?;
+        if let Some(local) = gpu {cmd.env("NAGI_ALIGNMENT_CUDA",local);} else {cmd.env_remove("NAGI_ALIGNMENT_CUDA");}
         let mut child = cmd
             .args(["-I", "-u", "-c", include_str!("forced_alignment.py")])
             .arg(&net)

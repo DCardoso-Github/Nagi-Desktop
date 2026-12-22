@@ -368,11 +368,11 @@ export function GlossText({ value }: { value: string }) {
   return (
     <div className="gloss-text" lang="ja">
       {rows.map(({ n, tag, body }, i) => {
+        const standalone = !tag && body.match(/^[［\[]([^\]］]{1,16})[\]］]$/u)
+        const badge=tag?.slice(1,-1) || (standalone?standalone[1]:'')
         const style = n
           ? 'sense'
-          : tag
-            ? 'note'
-            : i === 0 && rows.length > 1 && body.includes('【')
+          : i === 0 && rows.length > 1 && body.includes('【')
               ? 'head'
               : /^[→⇔⇒↔☞]/u.test(body)
                 ? 'reference'
@@ -383,8 +383,8 @@ export function GlossText({ value }: { value: string }) {
           <div className={'gloss-' + style} key={i}>
             {n && <span className="sense-n">{n}</span>}
             <span>
-              {tag && <em>{tag.slice(1, -1)}</em>}
-              {textParts(body, !!n)}
+              {badge && <em>{badge}</em>}
+              {!standalone && textParts(body, !!n || !!badge || style==='body')}
             </span>
           </div>
         )

@@ -556,6 +556,7 @@ function Pane({
             <div ref={contextLine} title={cap.sentence}>
               <High ex={{ sentence: cap.sentence, offset16: at, target: text }} />
             </div>
+            {!cap.cue && cap.end==null && <Listen iconOnly label="Frase" file="" phrase={cap.sentence} msg={report}/>}
             {label && <small title={text + ' → ' + word}>{label}</small>}
           </div>
         )}

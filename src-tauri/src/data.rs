@@ -56,14 +56,26 @@ pub fn open(root: &Path) -> Result<Connection> {
       chars INTEGER NOT NULL, pages INTEGER NOT NULL, listening INTEGER NOT NULL);",
     )?;
     c.execute_batch(recycle::SCHEMA)?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS card_format(
+        card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+        definition TEXT NOT NULL DEFAULT '',memo TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS generated_voice(
+        example TEXT PRIMARY KEY REFERENCES examples(id) ON DELETE CASCADE, speaker INTEGER NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS clear_generated_voice AFTER UPDATE OF sentence ON examples
+        WHEN NEW.sentence<>OLD.sentence AND NEW.synth=1 AND EXISTS(SELECT 1 FROM generated_voice WHERE example=NEW.id)
+        BEGIN
+          UPDATE examples SET voice='',synth=0 WHERE id=NEW.id;
+          DELETE FROM generated_voice WHERE example=NEW.id;
+        END;")?;
     Ok(c)
 }
 pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     let tx = c.unchecked_transaction()?;
     let mut cards = rows(
         c,
-        "SELECT c.*,EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended,(SELECT usage FROM learning_cards WHERE card=c.id LIMIT 1) usage,coalesce(t.labels,'') labels,x.related,x.memo,(SELECT mode FROM anki_notes WHERE card=c.id LIMIT 1) anki
-         FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC",
+        "SELECT c.*,EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended,(SELECT usage FROM learning_cards WHERE card=c.id LIMIT 1) usage,coalesce(t.labels,'') labels,x.related,x.memo,
+          fmt.definition AS definitionRich,fmt.memo AS memoRich,(SELECT mode FROM anki_notes WHERE card=c.id LIMIT 1) anki
+         FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id LEFT JOIN card_format fmt ON fmt.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC",
         [],
     )?;
     let mut lookup=d.prepare("SELECT level FROM levels WHERE term=? AND (reading=? OR reading='') ORDER BY reading DESC LIMIT 1")?;
@@ -81,7 +93,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     "sources":rows(c,"SELECT * FROM works WHERE kind='Estudo'",[])?,
     "trash":rows(c,"SELECT id,title,kind FROM works WHERE NOT (path='' AND id IN ('demo','yuugure','ame','neko','matsuri')) AND EXISTS(SELECT 1 FROM settings WHERE key='trash:'||works.id) ORDER BY title",[])?,
     "works":rows(c,"SELECT w.*,EXISTS(SELECT 1 FROM narration WHERE work=w.id) narrated,added.stamp added,COALESCE(a.metadata,i.result) metadata,i.local identity,i.state identification,i.suggestions,i.cover autoCover,g.book linkedBook,g.listening linkedAudio,json_array_length(g.chapters) chapterCount,g.warning chapterWarning,b.units,b.total,b.unit,b.rating,b.notes,s.name series,e.name edition,p.number part,(SELECT group_concat(name, char(10)) FROM shelves WHERE work=w.id) shelves FROM works w LEFT JOIN (SELECT object,min(stamp) stamp FROM changes WHERE kind='work' GROUP BY object) added ON added.object=w.id LEFT JOIN parts p ON p.work=w.id LEFT JOIN editions e ON p.edition=e.id LEFT JOIN series s ON e.series=s.id LEFT JOIN chapter_sets g ON g.book=w.id OR g.listening=w.id LEFT JOIN catalog a ON a.work=w.id LEFT JOIN identifications i ON i.work=COALESCE(g.book,w.id) LEFT JOIN tracking b ON b.work=w.id WHERE w.kind<>'Estudo' AND NOT (w.path='' AND w.id IN ('demo','yuugure','ame','neko','matsuri')) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) ORDER BY changed DESC",[])?,
-    "cards":cards,"examples":rows(c,"SELECT e.*,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY e.created,e.rowid",[])?,
+    "cards":cards,"examples":rows(c,"SELECT e.*,(SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY e.created,e.rowid",[])?,
     "captures":rows(c,"SELECT object example, json_extract(payload,'$.session') session FROM changes WHERE kind='example' AND json_extract(payload,'$.session') IS NOT NULL ORDER BY stamp DESC LIMIT 300",[])?,
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
     "reviews":rows(c,"SELECT r.*,e.example FROM reviews r LEFT JOIN review_examples e ON r.id=e.review WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
@@ -496,6 +508,20 @@ pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
             "INSERT OR REPLACE INTO tags VALUES (?,?)",
             params![key, labels],
         )?;
+    }
+    if p["definition"].is_string() || p["memo"].is_string() {
+        // Plain text stays authoritative for search, mining and older devices.
+        for (plain,rich) in [("definition","definitionRich"),("memo","memoRich")] {
+            if !p[plain].is_string() {continue;}
+            let style=text(p,rich);
+            if !style.is_empty() {
+                ensure!(style.len()<=1_000_000 && serde_json::from_str::<Value>(style)?.is_array(),
+                    "Formatação inválida ou extensa demais.");
+                tx.execute("INSERT OR IGNORE INTO card_format(card) VALUES(?)",[key])?;
+            }
+            tx.execute(&format!("UPDATE card_format SET {plain}=? WHERE card=?"),params![style,key])?;
+        }
+        tx.execute("DELETE FROM card_format WHERE card=? AND memo='' AND definition=''",[key])?;
     }
     if p["related"].is_string() || p["memo"].is_string() {
         let related = p["related"].as_str().map(str::trim);

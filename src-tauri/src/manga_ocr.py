@@ -14,7 +14,11 @@ root = Path(sys.argv[1])
 cuda = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else None
 if cuda:
     # Python's DLL search path is isolated from PATH on Windows.
-    nv = cuda / "runtime/Lib/site-packages/nvidia"
+    if cuda.name == "cuda13":
+        sys.path.insert(0, str(cuda))
+        nv = cuda / "nvidia"
+    else:
+        nv = cuda / "runtime/Lib/site-packages/nvidia"
     dll_dirs = [os.add_dll_directory(str(d)) for d in {p.parent for p in nv.rglob("*.dll")}]
 
 import numpy as np
@@ -49,7 +53,7 @@ def model(path, budget_mb):
     return session
 
 
-detect = model((cuda or root) / "detector.onnx", 1792)
+detect = model((cuda if cuda and cuda.name != "cuda13" else root) / "detector.onnx", 1792)
 read = model(root / "model.onnx", 768)
 vocab = json.loads((root / "vocab.json").read_text("utf8"))["characters"]
 vocab += [""] * (6818 - len(vocab))
@@ -188,6 +192,12 @@ def process(batch):
 
 
 if __name__ == "__main__":
+    if sys.argv[3:] == ["test"]:
+        sample = Image.new("RGB", (384, 512), "white")
+        list(regions([sample]))
+        recognize(sample, (10, 10, 90, 210))
+        print("CUDA")
+        sys.exit()
     while header := sys.stdin.buffer.read(4):
         count, = struct.unpack("<I", header)
         if not 1 <= count <= 4:

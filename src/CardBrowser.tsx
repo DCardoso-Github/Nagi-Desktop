@@ -1,3 +1,5 @@
+import { AudioBatch } from './AudioBatch'
+import { AudioLines } from 'lucide-react'
 import { useEffect } from 'react'
 import { useCardTrash } from './CardTrash'
 import { CardFields, fields } from './CardFields'
@@ -104,6 +106,8 @@ export function CardBrowser({
     [picked, select] = useState(new Set<string>())
   const [preview, view] = useState<Card[]>()
   const [expandedEditor, enlarge] = useState(false)
+  const [targets,audio]=useState<Card[]>()
+  const [revision,renew]=useState(0)
   const [drafts, edit] = useState<Record<string, ReturnType<typeof fields>>>({})
   const [batch, act] = useState<{ op: Operation; ids: string[] }>(),
     [value, write] = useState('')
@@ -169,6 +173,7 @@ export function CardBrowser({
     }
   }
   function discard(id: string) {
+    renew(n=>n+1)
     edit((prev) => {
       const changed = { ...prev }
       delete changed[id]
@@ -314,6 +319,11 @@ export function CardBrowser({
         >
           <Trash2 />
         </button>
+        <button className="secondary audio-action" aria-label="Adicionar áudio" title="Adicionar áudio aos cartões selecionados" disabled={!selected.length&&!card} onClick={()=>{
+          const batch=selected.length?selected:card?[card]:[]
+          if(batch.some(c=>drafts[c.id]))return msg('Salve as alterações nos cartões antes de adicionar áudio.')
+          audio(batch)
+        }}><AudioLines/><span>Adicionar áudio</span></button>
         <button className="secondary" disabled={!card} onClick={() => view(active)}>
           <Eye />
           Prévia
@@ -589,7 +599,7 @@ export function CardBrowser({
                   Ver os {active.length} cartões deste termo
                 </button>
               )}
-              <CardFields db={db} card={card} form={form} change={v=>edit({...drafts,[card.id]:v})}/>
+              <CardFields key={card.id+revision} db={db} card={card} form={form} change={v=>edit({...drafts,[card.id]:v})}/>
             </div>
             <footer>
               <button
@@ -618,12 +628,13 @@ export function CardBrowser({
           </form>
         )}
       </div>
+      {targets && <AudioBatch api={api} cards={targets} close={()=>audio(undefined)}/>}
       {preview && (
         <CardExplorer
           api={api}
-          entry={{ card: preview[0] }}
+          entry={{ card: {...preview[0],...drafts[preview[0].id]} }}
           grouped={grouped}
-          selection={preview}
+          selection={preview.map(c=>({...c,...drafts[c.id]}))}
           close={() => view(undefined)}
           source={openSource}
         />

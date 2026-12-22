@@ -261,3 +261,43 @@ pub fn separate_unused(root:&Path,c:&mut Connection)->Result<usize>{
     tx.commit()?;
     Ok(count)
 }
+
+// Resolve audio outside the write lock. A concurrent edit or a new recording
+// invalidates this job instead of overwriting a newer sentence.
+pub fn add_audio(root:&Path, c:&mut Connection, p:&Value)->Result<Value>{
+    let id=required(p,"card")?;
+    let example=text(p,"example");
+    let word=example.is_empty();
+    let (body,reading,prior):(String,String,String)=if word{
+        c.query_row("SELECT term,reading,word_audio FROM cards WHERE id=? AND id NOT IN (SELECT card FROM card_trash)",[id],
+            |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?
+    }else{
+        c.query_row("SELECT sentence,'',voice FROM examples WHERE card=? AND id=? AND card NOT IN (SELECT card FROM card_trash)",params![id,example],
+            |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?
+    };
+    if !prior.is_empty() && Path::new(&prior).try_exists()? {return Ok(json!("kept"));}
+    let speaker=if p["speaker"]==3 {3}else{2};
+    let path=if word {
+        let Some(path)=pronunciation::resolve(root,c,&body,if reading.is_empty(){&body}else{&reading},"")?
+            else{return Ok(json!("missing"));};
+        path
+    }else{
+        let file=components::speak(root,&json!({"sentence":body,"speaker":speaker}))?;
+        file.as_str().context("Áudio indisponível")?.to_owned()
+    };
+    let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure!(!tx.prepare("SELECT 1 FROM card_trash WHERE card=?")?.exists([id])?,"Cartão na lixeira.");
+    let changed=if word{
+        tx.execute("UPDATE cards SET word_audio=?,word_synth=0 WHERE id=? AND word_audio=? AND term=? AND reading=?",
+            params![path,id,prior,body,reading])?
+    }else{
+        tx.execute("UPDATE examples SET voice=?,synth=1 WHERE id=? AND card=? AND voice=? AND sentence=?",
+            params![path,example,id,prior,body])?
+    };
+    ensure!(changed==1,"O cartão foi alterado durante o processamento.");
+    if !word {
+        tx.execute("INSERT OR REPLACE INTO generated_voice(example,speaker) VALUES(?,?)",params![example,speaker])?;
+    }
+    finish(tx,Some(&[id.to_owned()]))?;
+    Ok(json!("added"))
+}

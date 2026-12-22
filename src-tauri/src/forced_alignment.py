@@ -5,6 +5,12 @@ import subprocess
 import unicodedata
 from pathlib import Path
 
+import os
+if "NAGI_ALIGNMENT_CUDA" in os.environ:
+    local = Path(os.environ["NAGI_ALIGNMENT_CUDA"])
+    sys.path.insert(0, str(local))
+    dll_dirs = [os.add_dll_directory(str(d)) for d in {p.parent for p in (local / "nvidia").rglob("*.dll")}]
+
 import numpy as np
 import onnxruntime as ort
 
@@ -267,8 +273,14 @@ def resolve(rows, times, signal):
 
 if __name__=='__main__':
     data=json.loads(sys.stdin.buffer.read())
-    model=init(Path(sys.argv[1]),data.get('cuda',True))
-    result=analyze(model,sys.argv[2],data['rows'],data['inferred'])
+    try:
+        model=init(Path(sys.argv[1]),data.get('cuda',True))
+        result=analyze(model,sys.argv[2],data['rows'],data['inferred'])
+    except Exception:
+        if not data.get('cuda',True):
+            raise
+        model=init(Path(sys.argv[1]),False)
+        result=analyze(model,sys.argv[2],data['rows'],data['inferred'])
     signal=np.fromfile(sys.argv[3],dtype=np.uint8)
     measured=resolve(data['rows'],result,signal)
     print(json.dumps({'measured':measured,'device':model[0].get_providers()[0]}))

@@ -51,6 +51,9 @@ fn installed(root: &Path, key: &str) -> bool {
     let dir = directory(root).join(key);
     match key {
         "runtime" => dir.join("Scripts/python.exe").is_file(),
+        "cuda13" => dir.join("onnxruntime/capi/onnxruntime_providers_cuda.dll").is_file()
+            && dir.join("nvidia/cudnn/bin/cudnn64_9.dll").is_file() && installed(root,"runtime"),
+        "voicevox" => dir.join("0.vvm").is_file() && installed(root,"runtime"),
         "ocr" => dir.join("model.onnx").is_file() && installed(root, "runtime"),
         "speech" => dir.join("whisper-cli.exe").is_file(),
         "fushi-subs" => dir.join("fushi-subs/fushi-subs.exe").is_file(),
@@ -93,7 +96,7 @@ fn fetch(url: &str, to: &Path) -> Result<()> {
 fn download(root: &Path, key: &str, source: &impl Fn(&str, &Path) -> Result<()>) -> Result<()> {
     let modules: Value = serde_json::from_str(MODULES)?;
     let files = modules[key].as_array().context("Componente desconhecido")?;
-    if matches!(key, "ocr" | "alignment") {
+    if matches!(key, "ocr" | "alignment" | "voicevox" | "cuda13") {
         download(root, "runtime", source)?;
     }
     if installed(root, key) {
@@ -108,10 +111,15 @@ fn download(root: &Path, key: &str, source: &impl Fn(&str, &Path) -> Result<()>)
         let file = temp.0.join(name);
         source(required(asset, "url")?, &file)?;
         let data = checked(&file, required(asset, "sha")?)?;
-        if name.ends_with(".zip") {
+        if name.ends_with(".zip") || name.ends_with(".whl") {
             // Only archives named and pinned by the compiled manifest can contain programs.
             let mut z = zip::ZipArchive::new(data)?;
             z.extract(&output)?;
+        } else if name.ends_with(".tgz") || name.ends_with(".tar.gz") {
+            let tar = PathBuf::from(std::env::var_os("SystemRoot").context("Windows indisponível")?).join("System32/tar.exe");
+            ensure!(media::cmd(tar.to_str().context("Windows")?)
+                .arg("-xf").arg(&file).arg("-C").arg(&output).status()?.success(),
+                "Não foi possível preparar os arquivos de voz.");
         } else {
             drop(data);
             fs::rename(&file, output.join(name))?;
@@ -281,6 +289,39 @@ fn private_page(key: &str) -> Result<Value> {
         .spawn()?;
     Ok(Value::Null)
 }
+pub fn speak(root: &Path, p: &Value) -> Result<Value> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let sentence = required(p, "sentence")?.trim();
+    ensure!(!sentence.is_empty() && sentence.chars().count() <= 400 && !sentence.contains('\0'),
+        "Escolha uma frase de até 400 caracteres.");
+    let speaker = match p["speaker"].as_i64() { Some(3) => "3", _ => "2" };
+    ensure!(installed(root,"voicevox"), "Instale as vozes japonesas em Ajustes → Pronúncia.");
+    let folder = root.join("media").join("Vozes").join("VOICEVOX");
+    fs::create_dir_all(&folder)?;
+    let id = format!("{:x}", Sha256::digest(format!("0.17.1/{speaker}/{sentence}").as_bytes()));
+    let target = folder.join(format!("{id}.wav"));
+    if !target.is_file() {
+        let base = directory(root);
+        let python = base.join("runtime/Scripts/python.exe");
+        let mut child = media::cmd(python.to_str().context("Motor de fala")?)
+            .args(["-I", "-B", "-c", include_str!("voicevox.py")])
+            .arg(base.join("voicevox")).arg(speaker)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        child.stdin.take().context("Entrada da voz")?.write_all(sentence.as_bytes())?;
+        let data = child.wait_with_output()?;
+        ensure!(data.status.success() && data.stdout.len() > 44 && data.stdout.starts_with(b"RIFF")
+            && &data.stdout[8..12] == b"WAVE", "O VOICEVOX não conseguiu ler esta frase.");
+        let tmp = Scratch::new(&folder)?;
+        let file = tmp.0.join("voice.wav");
+        fs::write(&file, &data.stdout)?;
+        if let Err(e) = fs::rename(file,&target) {
+            if !target.is_file() { return Err(e.into()); }
+        }
+    }
+    Ok(json!(target))
+}
+
 pub fn run(root: &Path, p: &Value) -> Result<Value> {
     let op = required(p, "op")?;
     if op == "page" {
@@ -301,6 +342,11 @@ pub fn run(root: &Path, p: &Value) -> Result<Value> {
                 io::copy(&mut src, &mut fs::File::create(&copy)?)?;
                 return anki::import_deck(root, &copy);
             }
+            "download" if key=="cuda13" => {
+                download(root,"ocr",&fetch)?;
+                download(root,key,&fetch)?;
+                manga::test_gpu(root)?;
+            }
             "download" => download(root, key, &fetch)?,
             "restore" => restore(root, key, Path::new(required(p, "folder")?))?,
             _ => bail!("Ação desconhecida."),
@@ -309,6 +355,8 @@ pub fn run(root: &Path, p: &Value) -> Result<Value> {
     let mut state = json!({"dictionary": !empty(&dict::db(root)?)?});
     for key in [
         "voice",
+        "voicevox",
+        "cuda13",
         "runtime",
         "ocr",
         "alignment",
