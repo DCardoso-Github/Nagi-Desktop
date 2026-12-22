@@ -1134,3 +1134,81 @@ fn delete_managed_work_never_deletes_the_original() -> Result<()> {
     assert_eq!(recycle::all(&db)?,json!([]));
     Ok(())
 }
+
+#[test]
+fn organized_cards_rename_move_export_and_keep_shared_media() -> Result<()> {
+    let root=sandbox()?;
+    let mut db=data::open(&root)?;
+    let mut original=capture();
+    original["image"]=json!("data:image/jpeg;base64,/9j/AA==");
+    original["deck"]=json!("JLPT::N1");
+    let one=data::capture(&root,&mut db,&original)?;
+    let first=required(&one,"card")?;
+    let image=|db:&Connection,id:&str| ->Result<PathBuf> {
+        Ok(PathBuf::from(db.query_row("SELECT image FROM examples WHERE card=?",[id],|r|r.get::<_,String>(0))?))
+    };
+    let pic=image(&db,first)?;
+    let media=root.join("media");
+    assert!(pic.starts_with(media.join("Cartões").join("JLPT").join("N1")));
+    assert_eq!(pic.file_name().unwrap(),"01 - Imagem.jpg");
+    assert!(pic.is_file());
+    let sound=media.join(format!("anki-{}.wav","a".repeat(64)));
+    std::fs::write(&sound,b"wav")?;
+    original["deck"]=json!("Outros");
+    let two=data::capture(&root,&mut db,&original)?;
+    let second=required(&two,"card")?;
+    db.execute("UPDATE cards SET word_audio=?",[sound.to_string_lossy()])?;
+    db.execute("INSERT INTO anki_notes VALUES('n',?,'sentence','test','[]')",[first])?;
+    db.execute("INSERT INTO anki_media VALUES('n','audio',?,'audio')",[sound.to_string_lossy()])?;
+    learning::deck(&mut db,&json!({"old":"JLPT","name":"Prova"}))?;
+    let moved=image(&db,first)?;
+    assert!(moved.starts_with(media.join("Cartões").join("Prova").join("N1")));
+    assert!(!pic.exists());
+    assert!(sound.is_file());
+    assert!(db.prepare("SELECT 1 FROM cards c JOIN anki_notes n ON n.card=c.id JOIN anki_media m ON m.guid=n.guid WHERE c.word_audio=m.path")?.exists([])?);
+    data::batch(&mut db,&json!({"op":"move","value":"CON::海?","ids":[second]}))?;
+    assert!(!sound.exists());
+    assert!(image(&db,second)?.starts_with(media.join("Cartões").join("_CON").join("海")));
+    data::modify(&mut db,&json!({"card":first,"term":"../空:*","reading":"そら"}))?;
+    let final_pic=image(&db,first)?;
+    assert!(final_pic.is_file() && !moved.is_file());
+    assert!(final_pic.to_string_lossy().contains("空 (そら)"));
+    assert_eq!(card_media::finish(db.transaction()?,None)?,0);
+    let stored=data::backup(&db,&root,&root)?;
+    let backup=Path::new(stored.as_str().unwrap()).join(final_pic.strip_prefix(&root)?);
+    assert_eq!(std::fs::read(&backup)?,std::fs::read(&final_pic)?);
+    assert!(card_media::relative(&root,&media.join("..").join("study.sqlite")).is_err());
+    let extra=media.join(format!("anki-{}.webp","b".repeat(64)));
+    std::fs::write(&extra,b"not referenced")?;
+    assert_eq!(card_media::separate_unused(&root,&mut db)?,1);
+    assert_eq!(card_media::separate_unused(&root,&mut db)?,0);
+    assert!(media.join("Sem vínculo/Anki/Imagens").join(extra.file_name().unwrap()).is_file());
+    assert!(final_pic.is_file());
+    Ok(())
+}
+
+#[test]
+fn failed_organization_rolls_back_paths_and_does_not_replace_files() -> Result<()> {
+    let root=sandbox()?;
+    let mut db=data::open(&root)?;
+    let row=data::capture(&root,&mut db,&capture())?;
+    let loose=root.join("media").join(format!("{}.wav",uuid::Uuid::new_v4()));
+    std::fs::write(&loose,b"test")?;
+    db.execute("UPDATE cards SET word_audio=?",[loose.to_string_lossy()])?;
+    db.execute_batch("CREATE TRIGGER stop_move BEFORE UPDATE OF word_audio ON cards BEGIN SELECT RAISE(ABORT,'fixture'); END;")?;
+    assert!(data::batch(&mut db,&json!({"op":"move","value":"Beta","ids":[row["card"]]})).is_err());
+    assert_eq!(db.query_row("SELECT deck FROM cards",[],|r|r.get::<_,String>(0))?,"Imersão");
+    assert_eq!(std::fs::read(&loose)?,b"test");
+    db.execute_batch("DROP TRIGGER stop_move;")?;
+    assert_eq!(card_media::finish(db.transaction()?,None)?,1);
+    let file=PathBuf::from(db.query_row("SELECT word_audio FROM cards",[],|r|r.get::<_,String>(0))?);
+    assert!(!loose.exists());
+    assert_eq!(std::fs::read(&file)?,b"test");
+    let next=file.with_file_name("Pronúncia (2).wav");
+    std::fs::write(&loose,b"updated")?;
+    db.execute("UPDATE cards SET word_audio=?",[loose.to_string_lossy()])?;
+    card_media::finish(db.transaction()?,None)?;
+    assert_eq!(std::fs::read(&file)?,b"test");
+    assert_eq!(std::fs::read(&next)?,b"updated");
+    Ok(())
+}

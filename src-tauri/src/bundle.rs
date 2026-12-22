@@ -488,6 +488,9 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
     for id in update {
         review::replay(&tx, &id)?;
     }
-    tx.commit()?;
+    if stats["examples"].as_u64().unwrap_or(0)>0 || stats["cards"].as_u64().unwrap_or(0)>0 ||
+        stats["anki_media"].as_u64().unwrap_or(0)>0 {
+        card_media::finish(tx,None)?;
+    } else {tx.commit()?;}
     Ok(stats)
 }

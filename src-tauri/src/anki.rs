@@ -278,6 +278,7 @@ fn install(
     ) = (0, 0, 0, 0, 0, 0, 0, 0);
     let mut stmt = input.prepare(NOTES)?;
     let mut records = stmt.query([])?;
+    let mut organized=HashSet::<String>::new();
     let mut existing = tx
         .prepare("SELECT term,reading,definition,kind,id,EXISTS(SELECT 1 FROM anki_notes n WHERE n.card=cards.id AND mode='writing'),deck FROM cards WHERE id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC")?
         .query_map([], |r| {
@@ -398,6 +399,7 @@ fn install(
             existing.insert(identity, cid.clone());
             cid
         };
+        organized.insert(cid.clone());
         tx.prepare_cached("INSERT INTO anki_notes(guid,card,mode,model,fields) VALUES(?,?,?,?,?)")?
             .execute(params![
                 guid,
@@ -488,7 +490,7 @@ fn install(
         !seen.is_empty(),
         "Escolha pelo menos um baralho e um modelo"
     );
-    tx.commit()?;
+    card_media::finish(tx,Some(&organized.into_iter().collect::<Vec<_>>()))?;
     Ok(
         json!({"created":created,"linked":linked,"duplicate":duplicate,"empty":empty,"examples":examples,"bare":bare,"unmarked":unmarked,"noDefinition":missing_definition,"media":pkg.found(),"missing":pkg.missing.len(),"unavailable":pkg.missing.iter().take(5).collect::<Vec<_>>() }),
     )

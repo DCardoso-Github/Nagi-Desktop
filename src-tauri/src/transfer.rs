@@ -8,10 +8,7 @@ fn media_url(root: &Path, path: &str, budget: &mut usize) -> Result<String> {
         return Ok(String::new());
     }
     let f = Path::new(path);
-    ensure!(
-        f.parent() == Some(root.join("media").as_path()),
-        "Local de mídia inválido"
-    );
+    card_media::relative(root,f)?;
     let mime = match f.extension().and_then(|x| x.to_str()) {
         Some("jpg") => "image/jpeg",
         Some("png") => "image/png",
@@ -21,7 +18,7 @@ fn media_url(root: &Path, path: &str, budget: &mut usize) -> Result<String> {
         Some("svg") => "image/svg+xml",
         Some("webm") => "audio/webm",
         Some("mp3") => "audio/mpeg",
-        Some("ogg") => "audio/ogg",
+        Some("ogg"|"opus") => "audio/ogg",
         Some("m4a") => "audio/mp4",
         Some("aac") => "audio/aac",
         Some("flac") => "audio/flac",

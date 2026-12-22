@@ -154,9 +154,9 @@ pub fn run(app:&tauri::AppHandle,p:&Value) -> Result<Value> {
     ensure!(!std::env::args_os().any(|arg|arg=="--demo"), "Use o perfil principal.");
     let op=required(p,"op")?;
     if op=="info" {
-        return Ok(json!({"root":root.inner(),"library":root.join("Biblioteca")}));
+        return Ok(json!({"root":root.inner(),"library":root.join("Biblioteca"),"cardMedia":root.join("media").join("Cartões")}));
     }
-    ensure!(matches!(op,"organize"|"move"),"Ação inválida.");
+    ensure!(matches!(op,"organize"|"move"|"cards"),"Ação inválida.");
     let _guard = ACCESS.try_write().map_err(|_|anyhow::anyhow!("Aguarde a operação em andamento e tente novamente."))?;
     let exclusive=fs::File::options().write(true).create(true).truncate(false)
         .open(profile.config.join("profile.lock"))?;
@@ -166,6 +166,16 @@ pub fn run(app:&tauri::AppHandle,p:&Value) -> Result<Value> {
     let mut db=data::open(&root)?;
     ensure!(!db.prepare("SELECT 1 FROM jobs WHERE state='running' LIMIT 1")?.exists([])?,
         "Pause a fila de processamento e aguarde o fim da tarefa atual.");
+    if op=="cards" {
+        let _=app.emit_to("main","storage-progress","Conferindo os anexos de cada cartão");
+        let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let count=card_media::finish(tx,None)?;
+        let extra=if p["separate"]==true {
+            let _=app.emit_to("main","storage-progress","Separando arquivos antigos do Anki sem vínculo");
+            card_media::separate_unused(&root,&mut db)?
+        } else {0};
+        return Ok(json!({"count":count,"extra":extra}));
+    }
     if op=="organize" {
         let count=library::managed::organize(&mut db)?;
         return Ok(json!({"count":count}));

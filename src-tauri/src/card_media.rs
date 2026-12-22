@@ -1,0 +1,263 @@
+//! Attachments belong to cards. Never derive a path from unsanitized deck names.
+//! Publish new links before committing SQLite and remove obsolete ones only afterwards.
+use super::*;
+use rusqlite::{Transaction, TransactionBehavior};
+use sha2::{Digest,Sha256};
+use std::{collections::{HashMap,HashSet},fs,io};
+
+const CARDS:&str="Cartões";
+const DETACHED:&str="Sem vínculo";
+const REFERENCES:&str="SELECT word_audio FROM cards UNION ALL SELECT voice FROM examples
+    UNION ALL SELECT image FROM examples UNION ALL SELECT path FROM anki_media
+    UNION ALL SELECT path FROM works UNION ALL SELECT subtitle FROM works
+    UNION ALL SELECT cover FROM works UNION ALL SELECT cover FROM identifications
+    UNION ALL SELECT source FROM media_origins UNION ALL SELECT path FROM narration
+    UNION ALL SELECT file FROM example_source";
+
+fn normal(p:&Path)->Result<fs::Metadata>{
+    let m=p.symlink_metadata()?;
+    ensure!(!m.file_type().is_symlink(),"Link não permitido na pasta de mídia");
+    #[cfg(windows)] {
+        use std::os::windows::fs::MetadataExt;
+        ensure!(m.file_attributes() & 0x400 == 0,"Pasta de mídia redirecionada");
+    }
+    Ok(m)
+}
+
+// Backups and exports accept nested media, but never follow links outside of the profile.
+pub fn relative<'a>(root:&Path,file:&'a Path)->Result<&'a Path>{
+    let mut dir=root.join("media");
+    normal(&dir)?;
+    let rel=file.strip_prefix(&dir).context("Mídia fora do perfil")?;
+    for part in rel.components() {
+        let std::path::Component::Normal(name)=part else {bail!("Caminho de mídia inválido")};
+        dir.push(name);
+        normal(&dir)?;
+    }
+    ensure!(dir.is_file(),"Anexo inválido");
+    Ok(rel)
+}
+
+fn sub(parent:&Path,name:&str)->Result<PathBuf>{
+    let path=parent.join(name);
+    if !path.try_exists()? {fs::create_dir(&path)?;}
+    ensure!(normal(&path)?.is_dir(),"Pasta de mídia inválida");
+    Ok(path)
+}
+
+fn short(raw:&str)->String {format!("{:x}",Sha256::digest(raw.as_bytes()))[..10].to_owned()}
+fn label(raw:&str,limit:usize)->String {
+    let value=raw.chars().map(|ch|match ch {
+        '/'|'\\'|':'|'|'|'?'|'*'|'<'|'>'|'"'=>' ',
+        c if c.is_control()=>' ',
+        c=>c,
+    }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut value=value.trim_matches(['.',' ']).to_string();
+    if value.is_empty(){value="Sem nome".to_owned();}
+    let token=value.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    if matches!(token.as_str(),"CON"|"NUL"|"PRN"|"AUX"|"CONIN$"|"CONOUT$") ||
+        ((token.starts_with("LPT")||token.starts_with("COM")) && token.chars().count()==4) {
+        value.insert(0,'_');
+    }
+    if value.encode_utf16().count()>limit {
+        let mut len=0;
+        let head:String=value.chars().take_while(|ch|{len+=ch.len_utf16();len+11<=limit}).collect();
+        return format!("{head}…{}",short(raw));
+    }
+    value
+}
+
+fn folder(media:&Path,deck:&str,term:&str,reading:&str,card:&str)->Result<PathBuf>{
+    let mut dir=sub(media,CARDS)?;
+    let levels=deck.split("::").map(|s|label(s,35)).collect::<Vec<_>>();
+    let len=|p:&Path| p.as_os_str().to_string_lossy().encode_utf16().count();
+    let budget=242usize.saturating_sub(len(&dir));
+    ensure!(budget>=78,"O caminho do perfil está muito longo para cartões.");
+    let deck_len=levels.iter().map(|s|s.encode_utf16().count()+1).sum::<usize>();
+    if deck_len+70>budget {
+        dir=sub(&dir,&label(&levels.join(" · "),(budget-68).max(15)))?;
+    } else {
+        for level in levels {dir=sub(&dir,&level)?;}
+    }
+    let term=if reading.is_empty()||term==reading {term.to_owned()} else {format!("{term} ({reading})")};
+    let title=label(&term,185usize.saturating_sub(len(&dir)).clamp(14,56));
+    sub(&dir,&format!("{title} [{}]",short(card)))
+}
+
+fn fingerprint(path:&Path)->Result<Vec<u8>>{
+    let mut h=Sha256::new();
+    io::copy(&mut fs::File::open(path)?,&mut h)?;
+    Ok(h.finalize().to_vec())
+}
+
+fn key(path:&Path)->String {path.to_string_lossy().to_lowercase()}
+fn references(c:&Connection)->Result<HashSet<String>>{
+    let mut paths=HashSet::new();
+    let mut stmt=c.prepare(REFERENCES)?;
+    for row in stmt.query_map([],|r|r.get::<_,Option<String>>(0))? {
+        if let Some(s)=row? {if !s.is_empty(){paths.insert(s.to_lowercase());}}
+    }
+    Ok(paths)
+}
+
+fn flat_asset(file:&Path)->bool{
+    let name=file.file_stem().and_then(|s|s.to_str()).unwrap_or_default();
+    let hash=name.strip_prefix("anki-").or_else(||name.strip_prefix("nd-")).unwrap_or(name);
+    uuid::Uuid::parse_str(name).is_ok() || (hash.len()==64 && hash.bytes().all(|c|c.is_ascii_hexdigit()))
+}
+
+pub fn discard(root:&Path,path:&Path){
+    let Ok(rel)=relative(root,path) else{return};
+    let nested=rel.starts_with(CARDS) && rel.components().count()>=4;
+    if !nested && !(rel.components().count()==1 && flat_asset(path)){return;}
+    if fs::remove_file(path).is_err() || !nested {return;}
+    let stop=root.join("media").join(CARDS);
+    for dir in path.ancestors().skip(1) {
+        if dir==stop || fs::remove_dir(dir).is_err(){break}
+    }
+}
+
+#[derive(Default)]
+struct Pending {created:Vec<PathBuf>,old:HashSet<PathBuf>,committed:bool}
+impl Drop for Pending {
+    fn drop(&mut self){
+        if !self.committed {
+            for file in &self.created {let _=fs::remove_file(file);}
+        }
+    }
+}
+impl Pending {
+    fn put(&mut self,src:&Path,dir:&Path,base:&str)->Result<PathBuf>{
+        let ext=src.extension().and_then(|x|x.to_str()).context("Mídia sem extensão")?;
+        ensure!(ext.len()<=8 && ext.bytes().all(|c|c.is_ascii_alphanumeric()),"Extensão inválida");
+        for i in 1..=10000 {
+            let filename=if i==1 {format!("{base}.{ext}")} else {format!("{base} ({i}).{ext}")};
+            let dst=dir.join(filename);
+            if key(src)==key(&dst){return Ok(src.to_owned())}
+            if dst.try_exists()? {
+                if !normal(&dst)?.is_file() || src.metadata()?.len()!=dst.metadata()?.len() ||
+                    fingerprint(src)?!=fingerprint(&dst)? {continue;}
+            } else if fs::hard_link(src,&dst).is_ok(){
+                self.created.push(dst.clone());
+            } else {
+                let mut to=fs::File::create_new(&dst)?;
+                self.created.push(dst.clone());
+                io::copy(&mut fs::File::open(src)?,&mut to)?;
+                to.sync_all()?;
+                drop(to);
+                ensure!(fingerprint(src)?==fingerprint(&dst)?,"Cópia de anexo incompleta");
+            }
+            self.old.insert(src.to_owned());
+            return Ok(dst)
+        }
+        bail!("Há muitos anexos com o mesmo nome")
+    }
+}
+
+pub fn finish(tx:Transaction<'_>,ids:Option<&[String]>)->Result<usize>{
+    let db=PathBuf::from(tx.path().context("Perfil de cartões indisponível")?);
+    let root=db.parent().context("Perfil de cartões inválido")?;
+    let media=root.join("media");
+    let mut plan=Pending::default();
+    let count=arrange(&tx,root,ids,&mut plan)?;
+    tx.commit()?;
+    plan.committed=true;
+    // If another writer is already using the originals, retain them for later organization.
+    if !plan.old.is_empty() && let Ok(mut check)=Connection::open(&db) {
+        if let Ok(locked)=check.transaction_with_behavior(TransactionBehavior::Immediate) {
+            if let Ok(used)=references(&locked){
+                for source in &plan.old {
+                    if source.starts_with(&media) && !used.contains(&key(source)){discard(root,source)}
+                }
+            }
+        }
+    }
+    Ok(count)
+}
+
+fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->Result<usize>{
+    let media=root.join("media");
+    normal(&media)?;
+    let filter=ids.map(serde_json::to_string).transpose()?;
+    let mut stmt=tx.prepare("WITH chosen AS (
+        SELECT id,term,reading,deck FROM cards WHERE ?1 IS NULL OR id IN (SELECT value FROM json_each(?1))
+    ), assets AS (
+        SELECT c.id card,0 field,c.rowid rid,c.word_audio path,'Pronúncia' label,0 n FROM cards c
+            JOIN chosen a ON c.id=a.id WHERE c.word_audio<>''
+        UNION ALL SELECT e.card,1,e.rowid,e.voice,'Frase',row_number() OVER (PARTITION BY e.card ORDER BY e.created,e.rowid)
+            FROM examples e JOIN chosen a ON a.id=e.card
+        UNION ALL SELECT e.card,2,e.rowid,e.image,'Imagem',row_number() OVER (PARTITION BY e.card ORDER BY e.created,e.rowid)
+            FROM examples e JOIN chosen a ON a.id=e.card
+        UNION ALL SELECT n.card,3,m.rowid,m.path,m.label,row_number() OVER (PARTITION BY n.card ORDER BY m.rowid)
+            FROM anki_media m JOIN anki_notes n ON m.guid=n.guid JOIN chosen a ON a.id=n.card
+    ) SELECT a.card,c.deck,c.term,c.reading,a.field,a.rid,a.path,a.label,a.n FROM assets a
+        JOIN chosen c ON c.id=a.card WHERE a.path<>'' ORDER BY a.card,a.field,a.rid")?;
+    let assets=stmt.query_map([filter],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,
+        r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,usize>(4)?,r.get::<_,i64>(5)?,
+        r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,i64>(8)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    let updates=["UPDATE cards SET word_audio=? WHERE rowid=?","UPDATE examples SET voice=? WHERE rowid=?",
+        "UPDATE examples SET image=? WHERE rowid=?","UPDATE anki_media SET path=? WHERE rowid=?"];
+    let mut current:Option<(String,PathBuf)>=None;
+    let mut known=HashMap::<String,PathBuf>::new();
+    let mut count=0;
+    for (card,deck,term,reading,field,row,path,name,n) in assets {
+        let source=Path::new(&path);
+        if !source.starts_with(&media) || !source.try_exists()? {continue;}
+        relative(root,source)?;
+        if current.as_ref().is_none_or(|(id,_)|id!=&card) {
+            current=Some((card.clone(),folder(&media,&deck,&term,&reading,&card)?));
+            known.clear();
+        }
+        let dir=&current.as_ref().unwrap().1;
+        let target=if let Some(dest)=known.get(&path) {
+            dest.clone()
+        } else {
+            let title=match field {
+                0=>name,
+                3=>format!("Anki {n:02} - {}",label(&name,20)),
+                _=>format!("{n:02} - {name}"),
+            };
+            let dest=plan.put(source,dir,&title)?;
+            if source!=dest {count+=1;}
+            known.insert(path.clone(),dest.clone());
+            dest
+        };
+        if source!=target {
+            tx.prepare_cached(updates[field])?.execute(params![target.to_string_lossy(),row])?;
+        }
+    }
+    Ok(count)
+}
+
+// Old Anki imports used a hash as a filename. Never guess their former deck or delete them.
+pub fn separate_unused(root:&Path,c:&mut Connection)->Result<usize>{
+    let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let used=references(&tx)?;
+    let media=root.join("media");
+    normal(&media)?;
+    let mut count=0;
+    for entry in fs::read_dir(&media)? {
+        let src=entry?.path();
+        if !src.file_name().is_some_and(|s|s.to_string_lossy().starts_with("anki-"))
+            || !flat_asset(&src) || used.contains(&key(&src)) || !normal(&src)?.is_file(){continue}
+        let kind=match src.extension().and_then(|s|s.to_str()).unwrap_or("") {
+            "webm"|"opus"|"wav"|"aac"|"flac"|"m4a"|"mp3"|"ogg"=>"Áudio",
+            "webp"|"avif"|"jpg"|"jpeg"|"png"|"gif"|"svg"=>"Imagens",
+            _=>"Outros",
+        };
+        let dir=sub(&sub(&sub(&media,DETACHED)?,"Anki")?,kind)?;
+        let dest=dir.join(src.file_name().unwrap());
+        if dest.try_exists()? {continue}
+        // A hard link is an exact copy on the same volume. Do not unlink on an error.
+        if fs::hard_link(&src,&dest).is_ok() {
+            if fs::remove_file(&src).is_ok(){count+=1;}
+        } else if !dest.exists(){
+            fs::rename(src,dest)?;
+            count+=1;
+        }
+    }
+    tx.commit()?;
+    Ok(count)
+}

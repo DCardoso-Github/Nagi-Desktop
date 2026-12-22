@@ -104,7 +104,7 @@ fn prepare(root: &Path, c: &mut Connection, x: &Value, cue: &Value) -> Result<()
         id,
         &json!({"work":x["work"],"sentence":body,"pos":start,"offset16":off}),
     )?;
-    tx.commit()?;
+    card_media::finish(tx,Some(&[required(x,"card")?.to_owned()]))?;
     Ok(())
 }
 fn neighbor(cues: &[Value], i: usize) -> Value {

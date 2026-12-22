@@ -175,7 +175,6 @@ pub fn apply(c:&mut Connection,root:&Path,p:&Value)->Result<Value> {
     tx.commit()?;
     if erase {
         let mut library=std::collections::BTreeSet::new();
-        let media=root.join("media");
         let mut refs=c.prepare("SELECT 1 FROM cards WHERE word_audio=?1 UNION ALL SELECT 1 FROM examples WHERE voice=?1 OR image=?1
             UNION ALL SELECT 1 FROM works WHERE path=?1 OR cover=?1 OR subtitle=?1 UNION ALL SELECT 1 FROM narration WHERE path=?1
             UNION ALL SELECT 1 FROM anki_media WHERE path=?1 UNION ALL SELECT 1 FROM identifications WHERE cover=?1
@@ -184,10 +183,8 @@ pub fn apply(c:&mut Connection,root:&Path,p:&Value)->Result<Value> {
             let raw=text(row,"path");
             let path=Path::new(raw);
             if path.starts_with(root.join("Biblioteca")) {library.insert(path.to_owned());}
-            else if path.parent()==Some(media.as_path()) && !media.is_symlink() && !path.is_symlink()
-                && path.file_stem().and_then(|n|n.to_str()).is_some_and(|n|uuid::Uuid::parse_str(n).is_ok())
-                && !refs.exists([raw]).unwrap_or(true) {
-                let _=std::fs::remove_file(path);
+            else if !refs.exists([raw]).unwrap_or(true) {
+                card_media::discard(root,path);
             }
         }
         library::managed::cleanup(c,library);

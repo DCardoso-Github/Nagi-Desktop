@@ -382,7 +382,7 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
             &json!({"card":cid,"work":workid,"target":target,"sense":sense,"session":p["session"]}),
         )?;
     }
-    tx.commit()?;
+    card_media::finish(tx,Some(std::slice::from_ref(&cid)))?;
     Ok(
         json!({"card":cid,"example":eid,"created":created,"duplicate":inserted==0,"missing":word.is_empty()||voice.is_empty()}),
     )
@@ -472,7 +472,10 @@ pub fn batch(c: &mut Connection, p: &Value) -> Result<Value> {
         }
         event(&tx, "card", id, &json!({"op":op,"value":p["value"]}))?;
     }
-    tx.commit()?;
+    if op=="move" {
+        let changed=ids.iter().filter_map(|v|v.as_str().map(str::to_owned)).collect::<Vec<_>>();
+        card_media::finish(tx,Some(&changed))?;
+    } else {tx.commit()?;}
     Ok(json!(true))
 }
 pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
@@ -532,7 +535,9 @@ pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
         }
     }
     event(&tx, "card", key, p)?;
-    tx.commit()?;
+    if p["deck"].is_string() || p["term"].is_string() || p["reading"].is_string(){
+        card_media::finish(tx,Some(&[key.to_owned()]))?;
+    } else {tx.commit()?;}
     Ok(json!(true))
 }
 pub fn backup(c: &Connection, root: &Path, dest: &Path) -> Result<Value> {
@@ -552,13 +557,14 @@ pub fn backup(c: &Connection, root: &Path, dest: &Path) -> Result<Value> {
     )?;
     let db = Connection::open(dir.join("study.sqlite"))?;
     let mut manifest = std::fs::File::create_new(dir.join("arquivos.sha256"))?;
-    for raw in db.prepare("SELECT word_audio FROM cards UNION SELECT image FROM examples UNION SELECT voice FROM examples UNION SELECT cover FROM works UNION SELECT path FROM anki_media")?.query_map([],|r|r.get::<_,String>(0))?{
+    for raw in db.prepare("SELECT word_audio FROM cards UNION SELECT image FROM examples UNION SELECT voice FROM examples UNION SELECT cover FROM works UNION SELECT path FROM anki_media UNION SELECT cover FROM identifications WHERE cover IS NOT NULL")?.query_map([],|r|r.get::<_,String>(0))?{
  let s=raw?;if s.is_empty(){continue;}
  let f=Path::new(&s);
- ensure!(f.parent()==Some(root.join("media").as_path()),"Anexo inválido");
- let name=f.file_name().context("Anexo inválido")?;
+ let name=card_media::relative(root,f)?;
+ let output=files.join(name);
+ std::fs::create_dir_all(output.parent().context("Anexo inválido")?)?;
  let bytes=std::fs::read(f)?;
- std::fs::write(files.join(name),&bytes)?;
+ std::fs::write(output,&bytes)?;
  writeln!(manifest,"{:x}  {}",Sha256::digest(&bytes),name.to_string_lossy())?;
  }
     ensure!(

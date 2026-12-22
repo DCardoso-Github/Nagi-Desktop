@@ -8,6 +8,7 @@ mod components;
 mod updates;
 mod storage;
 mod data;
+mod card_media;
 mod desktop;
 mod dict;
 mod dict_art;

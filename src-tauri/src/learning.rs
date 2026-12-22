@@ -81,7 +81,12 @@ pub fn deck(c: &mut Connection, p: &Value) -> Result<Value> {
         "INSERT OR IGNORE INTO settings VALUES(?,'1')",
         [format!("{prefix}{name}")],
     )?;
-    tx.commit()?;
+    if old.is_empty() { tx.commit()?; }
+    else {
+        let keys=tx.prepare("SELECT id FROM cards WHERE (deck=?1 OR substr(deck,1,length(?1)+2)=?1||'::') AND id NOT IN (SELECT card FROM card_trash)")?
+            .query_map([name],|row|row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        card_media::finish(tx,Some(&keys))?;
+    }
     Ok(json!(true))
 }
 #[cfg(test)]
