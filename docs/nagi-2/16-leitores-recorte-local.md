@@ -6,7 +6,7 @@ Nos ajustes, **Geral** reúne reprodução e acesso às faixas. **Legendas** cui
 
 O recorte guarda a revisão da obra, a posição, a faixa de áudio e a seleção. Uma operação repetida com o mesmo identificador pode retomar o resultado sem criar outro exemplo. Um erro antes da confirmação descarta os arquivos temporários.
 
-[Recorte de uma fala](../galeria/fala.png) · [Cartão com áudio](../galeria/keitai-card.png)
+[Recorte de uma fala](../galeria/fala.png) · [Cartão com áudio](../galeria/cartao-video.png)
 
 ## Livro e audiolivro
 
@@ -18,7 +18,7 @@ Os painéis separam leitura, tipografia e sincronização. A barra de áudio con
 
 As acepções têm numeração visível mesmo antes da seleção. O conteúdo importado passa pelo formatador compartilhado, que trata leituras sobre kanji, cabeçalhos gramaticais, exemplos e referências técnicas. A conferência local por amostragem abrangeu 270 entradas de 20 fontes. Ainda é necessário verificar novos formatos de dicionário à medida que forem instalados.
 
-[Quadro selecionado](../galeria/recorte.png) · [Cartão do mangá](../galeria/honkakuteki-card.png)
+[Quadro selecionado](../galeria/recorte.png) · [Cartão do mangá](../galeria/cartao-manga.png)
 
 ## Como verificar
 

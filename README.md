@@ -1,88 +1,180 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" alt="凪" width="86">
+  <img src="src-tauri/icons/128x128@2x.png" alt="Nagi" width="88">
 </p>
 <h1 align="center">Nagi Desktop</h1>
-<p align="center"><strong>Aprenda japonês com as histórias que você escolheu.</strong></p>
-<p align="center">Vídeos, mangás, livros e audiolivros em uma biblioteca de estudo pessoal.</p>
+<p align="center"><strong>Estude japonês enquanto lê, assiste e escuta.</strong><br>Organize a biblioteca, consulte dicionários e crie cartões com imagem, voz e contexto.</p>
 <p align="center">
-  <a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases/latest"><img alt="Baixar Nagi para Windows x64" src="https://img.shields.io/badge/Baixar_para_Windows-6844D9?style=for-the-badge"></a>
-  <a href="https://github.com/DCardoso-Github/Nagi-Mobile"><img alt="Nagi para Android" src="https://img.shields.io/badge/Android-177B67?style=for-the-badge&amp;logo=android&amp;logoColor=white"></a>
-  <a href="https://github.com/DCardoso-Github/Nagi-Web"><img alt="Extensão para Edge" src="https://img.shields.io/badge/Extensão_para_Edge-303049?style=for-the-badge"></a>
+  <a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases/latest"><img alt="Baixar para Windows x64" src="https://img.shields.io/badge/Baixar_para_Windows_x64-6844D9?style=for-the-badge"></a>
+  <a href="https://github.com/DCardoso-Github/Nagi-Mobile"><img alt="Nagi para Android" src="https://img.shields.io/badge/Android-107465?style=for-the-badge&amp;logo=android&amp;logoColor=white"></a>
+  <a href="https://github.com/DCardoso-Github/Nagi-Web"><img alt="Nagi para Microsoft Edge" src="https://img.shields.io/badge/Microsoft_Edge-34405E?style=for-the-badge"></a>
 </p>
-
-<p align="center"><a href="#leitura">Leitura</a>　·　<a href="#video">Vídeos</a>　·　<a href="#manga">Mangás</a>　·　<a href="#revisao">Revisão</a>　·　<a href="#inicio">Primeiros passos</a></p>
+<p align="center"><a href="#biblioteca">Biblioteca</a>　·　<a href="#imersao">Imersão</a>　·　<a href="#cartoes">Cartões</a>　·　<a href="#revisao">Revisão e JLPT</a>　·　<a href="#sincronia">Sincronização</a>　·　<a href="#atalhos">Atalhos</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/galeria/inicio.png">
-  <img src="docs/galeria/inicio-claro.png" width="100%" alt="Tela inicial da Nagi com Fool Night, Hibike! Euphonium e Medalist">
+  <img src="docs/galeria/inicio-claro.png" width="100%" alt="Início com retomada da reprodução, metas diárias e biblioteca em andamento">
 </picture>
 
-<p align="center"><sub>Retome o episódio, o capítulo ou a página em que parou.</sub></p>
+<a id="biblioteca"></a>
 
-<a id="leitura"></a>
-
-## 📖 Uma palavra no meio do capítulo
-
-No prólogo de *Hibike! Euphonium*, a narradora fala de um objetivo que guiou o grupo até ali. Posicione o cursor sobre **目標** e pressione <kbd>Shift</kbd> para conferir a leitura **もくひょう**, ouvir a pronúncia e escolher a definição que faz sentido na frase.
-
-<img src="docs/galeria/leitura.png" width="100%" alt="Dicionário aberto sobre 目標 no texto vertical de Hibike! Euphonium, com os controles do audiolivro">
-
-Acompanhe a narração com o texto em japonês. Ajuste a velocidade do áudio, a orientação da escrita, as margens e o furigana.
-
-<a id="video"></a>
-
-## 🎬 Da fala ao cartão
-
-Em *Fool Night*, **携帯** aparece em uma conversa sobre um celular. A cena e a voz ajudam a lembrar por que a palavra tem esse sentido aqui.
+## 🗂️ Biblioteca pessoal
 
 <table>
 <tr>
-<td width="36%" valign="top"><strong>01　Escolha a fala</strong><br><sub>Ajuste o início e o fim do áudio e ouça o trecho.</sub></td>
-<td width="64%" valign="top"><strong>02　Reencontre a cena</strong><br><sub>Reveja a imagem, ouça a frase e confira a acepção de 携帯電話.</sub></td>
+<td width="50%" valign="top">
+
+### Importação em lote
+
+Adicione arquivos ou pastas inteiras. Confira os títulos, revise possíveis duplicatas e organize episódios, capítulos e volumes antes de importar.
+
+</td>
+<td width="50%" valign="top">
+
+### Identificação e organização
+
+Busque capas e metadados no AniList e no MyAnimeList. Agrupe séries e adaptações ou crie pastas temáticas sem mover os arquivos.
+
+</td>
 </tr>
 <tr>
-<td><img src="docs/galeria/fala.png" width="100%" alt="Prévia do trecho do primeiro episódio de Fool Night"></td>
-<td><img src="docs/galeria/keitai-card.png" width="100%" alt="Cartão de 携帯 com leitura, acento tonal, imagem, áudio e verbete do デジタル大辞泉"></td>
+<td valign="top">
+
+### Retomada e marcadores
+
+Volte ao ponto em que parou, pesquise trechos e salve marcadores. Registre também sessões de estudo realizadas fora do aplicativo.
+
+</td>
+<td valign="top">
+
+### Fila de processamento
+
+Monitore pastas, priorize tarefas e acompanhe o reconhecimento de texto, a preparação de legendas e o alinhamento de audiolivros.
+
+</td>
 </tr>
 </table>
 
-<a id="manga"></a>
+<a id="imersao"></a>
 
-## 💬 O quadro que dá sentido à frase
+## 📖 Leitura e escuta sincronizadas
 
-Na página 13 de *Medalist*, o balão traz a expressão **本格的に**. Consulte o texto reconhecido, confira o recorte do quadro e guarde a frase junto com a definição de **本格的**.
+Acompanhe a narração com o **foco na frase atual**. Alterne entre escrita vertical e horizontal, exiba o furigana e ajuste a velocidade do áudio. Personalize fontes, margens, entrelinhas e cores para cada tipo de leitura.
+
+<img src="docs/galeria/leitura.png" width="100%" alt="Leitor vertical com dicionário sobre o texto e controles de narração">
+
+### Dicionário sem sair da leitura
+
+- **Consulta rápida**　Posicione o cursor e pressione <kbd>Shift</kbd>. Compare definições, leituras, frequência, pronúncia e acento tonal.
+- **Fontes personalizadas**　Importe dicionários Yomitan v3, escolha quais ficam ativos e defina a ordem de consulta.
+- **Seleção de acepções**　Escolha um significado ou o verbete completo. Confira a frase e o baralho de destino antes de criar o cartão.
+
+## 🎬 Vídeos, legendas e treino de escuta
+
+Navegue pela transcrição, repita uma fala ou pause ao fim da legenda. O **treino de escuta em quatro etapas** permite praticar um trecho antes de avançar.
 
 <table>
 <tr>
-<td width="55%"><img src="docs/galeria/recorte.png" width="100%" alt="Seleção do quadro com o balão de 本格的 em Medalist"></td>
-<td width="45%"><img src="docs/galeria/honkakuteki-card.png" width="100%" alt="Cartão de 本格的 com o quadro do mangá e a frase destacada"></td>
+<td width="36%" valign="top"><strong>Recorte de áudio</strong><br><sub>Combine legendas, ajuste as margens e ouça a prévia.</sub></td>
+<td width="64%" valign="top"><strong>Revisão com contexto</strong><br><sub>Recupere a cena, reproduza a fala e confira a definição selecionada.</sub></td>
 </tr>
-<tr><td><sub>O balão na página original</sub></td><td><sub>O quadro na hora de revisar</sub></td></tr>
+<tr>
+<td><img src="docs/galeria/fala.png" width="100%" alt="Prévia de um recorte com imagem e limites de áudio"></td>
+<td><img src="docs/galeria/cartao-video.png" width="100%" alt="Cartão com cena, áudio da frase, leitura, acento tonal e acepções numeradas"></td>
+</tr>
 </table>
+
+<details>
+<summary><strong>Controles de reprodução, legendas e fontes externas</strong></summary>
+
+- Escolha as faixas de áudio e legenda, corrija o atraso e personalize a tipografia.
+- Ajuste a velocidade e normalize o volume de reprodução de mídias e cartões.
+- Aplique filtros de ampliação e nitidez como Anime4K e FSRCNNX. Use o reconhecimento de texto em um quadro pausado.
+- Busque legendas no Jimaku, acompanhe vídeos do YouTube com legendas SRT, ASS ou VTT e capture conteúdo do navegador com a [extensão da Nagi](https://github.com/DCardoso-Github/Nagi-Web).
+
+</details>
+
+## 💬 Mangás com reconhecimento de texto
+
+O **OCR local** identifica o texto dos balões. Ao criar um cartão, confira a seleção automática do quadro ou ajuste a área manualmente.
+
+<table>
+<tr>
+<td width="55%"><img src="docs/galeria/recorte.png" width="100%" alt="Leitor de mangá com ajuste da área de captura"></td>
+<td width="45%"><img src="docs/galeria/cartao-manga.png" width="100%" alt="Cartão com o quadro recortado, destaque na frase e definição"></td>
+</tr>
+<tr><td><sub>Seleção e prévia do recorte</sub></td><td><sub>Imagem e frase na revisão</sub></td></tr>
+</table>
+
+Escolha o sentido da leitura, use páginas duplas e mantenha o zoom ao virar a página. Nos volumes de imagens, ajuste a ampliação em 2×, a nitidez, o brilho e o contraste.
+
+<a id="cartoes"></a>
+
+## 🗃️ Criação e edição de cartões
+
+| Recurso | O que você pode fazer |
+| --- | --- |
+| **Capturas** | Acompanhar os cartões recém-criados em um painel fixo ou em uma janela independente. |
+| **Explorador** | Pesquisar por frase ou leitura e filtrar por baralho, etiqueta, origem, nível do JLPT e estado de revisão. |
+| **Editor visual** | Formatar definições com texto rico, trocar a acepção, corrigir o destaque e visualizar o resultado. |
+| **Múltiplos exemplos** | Reunir frases, imagens e gravações em um cartão e alternar entre contextos durante o estudo. |
+| **Áudio em lote** | Preencher gravações ausentes com pronúncias locais e gerar áudio de frases com vozes japonesas do VOICEVOX. |
+| **Kanji Web** | Navegar entre cartões que compartilham kanji e consultar as leituras e definições relacionadas. |
+| **Importação do Anki** | Abrir pacotes `.apkg`, associar campos, conferir a prévia e importar exemplos com suas mídias. |
 
 <a id="revisao"></a>
 
-## Um ritmo de estudo pessoal
+## 🎯 Revisão espaçada e preparação para o JLPT
 
-| | O que você pode fazer |
-| --- | --- |
-| 🗂️ **Cartões** | Reunir frases de obras diferentes em um cartão, trocar a definição e filtrar a coleção por obra, baralho ou nível. |
-| 🗓️ **Revisão espaçada** | Escolher quantos cartões estudar e usar o histórico de respostas para programar as próximas revisões. |
-| 🎯 **JLPT** | Explorar vocabulário, kanji e gramática de N5 a N1. Abrir o dicionário em cada item e marcar prioridades. |
-| ☁️ **Sincronização** | Usar uma pasta privada do Google Drive ou OneDrive no computador. Cartões e revisões acompanham a coleção. Você escolhe se inclui dicionários, pronúncias e mídias. |
-| 📱 **Android** | Levar obras selecionadas para o celular ou tablet e estudar offline com a [Nagi Mobile](https://github.com/DCardoso-Github/Nagi-Mobile). |
+<table>
+<tr>
+<td width="50%" valign="top">
 
-<a id="inicio"></a>
+### Sessões personalizadas
 
-## Primeiros passos
+Configure a retenção desejada, os limites diários e a ordem da fila. Escolha duas ou quatro opções de resposta. O agendamento FSRS usa o histórico de revisões para calcular os próximos intervalos.
 
-1. [Baixe a Nagi para Windows](https://github.com/DCardoso-Github/Nagi-Desktop/releases/latest) e importe seus dicionários em **Dicionários**.
-2. Selecione **Adicionar obra**, escolha um arquivo e abra a obra na biblioteca.
-3. Pressione <kbd>Shift</kbd> sobre uma palavra, escolha a definição e selecione **Adicionar cartão**. A próxima sessão estará em **Revisar**.
+Use baralhos prontos ou salve filtros como **baralhos inteligentes**.
 
-Consulte as atualizações em **Configurações → Sobre**.
+</td>
+<td width="50%" valign="top">
+
+### Progresso por nível
+
+Explore vocabulário, kanji e gramática do **N5 ao N1**. Consulte cada item em uma janela própria, defina prioridades e planeje o estudo até a data da prova.
+
+Acompanhe o calendário de atividade, as metas diárias, a sequência de dias e o histórico de imersão.
+
+</td>
+</tr>
+</table>
+
+<a id="sincronia"></a>
+
+## ☁️ Sincronização e acesso offline
+
+**Entre computadores**　Em **Configurações → Nuvem**, conecte uma pasta privada do Google Drive ou do OneDrive pessoal, profissional ou escolar. Cartões, exemplos e revisões acompanham a sincronização. Escolha se deseja incluir dicionários, banco de pronúncias, imagens e áudio dos cartões. Confira edições simultâneas e programe a sincronização automática.
+
+**No celular e no tablet**　Conecte a pasta `Nagi-Sync` na [Nagi Mobile](https://github.com/DCardoso-Github/Nagi-Mobile) para sincronizar cartões e respostas. Para levar arquivos completos, baralhos e recursos offline, use **Revisar → Transferir dados** pela rede local ou exporte um pacote `.nagi`.
+
+**Na coleção local**　Organize mídias por baralho, faça cópias de segurança e recupere itens pela lixeira. O aplicativo pode baixar atualizações automaticamente e solicitar a confirmação para instalar.
+
+<a id="atalhos"></a>
+
+## ⌨️ Atalhos
+
+| Ação | Atalho | Ação | Atalho |
+| --- | --- | --- | --- |
+| Buscar comandos | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Adicionar obra | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
+| Consultar dicionário | <kbd>Shift</kbd> | Explorar cartões | <kbd>Ctrl</kbd> + <kbd>B</kbd> |
+| Mostrar capturas | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Recolher a lateral | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
+
+<details>
+<summary><strong>Vozes disponíveis para síntese de áudio</strong></summary>
+
+[VOICEVOX](https://voicevox.hiroshiba.jp/)　·　VOICEVOX:四国めたん　·　VOICEVOX:ずんだもん
+
+</details>
 
 ---
 
-<p align="center"><strong>凪　Nagi</strong><br><sub>A calmaria quando o vento cessa.</sub></p>
-<p align="center"><a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases">Novidades</a>　·　<a href="https://github.com/DCardoso-Github/Nagi-Mobile">Nagi Mobile</a>　·　<a href="https://github.com/DCardoso-Github/Nagi-Web">Nagi Web</a></p>
+<p align="center"><a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases/latest"><strong>Baixar Nagi Desktop</strong></a>　·　<a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases">Histórico de versões</a></p>
