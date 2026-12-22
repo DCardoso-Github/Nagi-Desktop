@@ -99,8 +99,9 @@ export function collections(works: Work[], settings: Settings) {
         y = parts.get(b)!
       return (
         (x.season ?? 1) - (y.season ?? 1) ||
-        (x.number ?? 0) - (y.number ?? 0) ||
-        a.title.localeCompare(b.title, 'ja', { numeric: true })
+        (x.number ?? Infinity) - (y.number ?? Infinity) ||
+        a.title.localeCompare(b.title, 'ja', { numeric: true }) ||
+        (a.path || '').localeCompare(b.path || '', 'ja', {numeric: true}) || a.id.localeCompare(b.id)
       )
     })
     const recent = g.items

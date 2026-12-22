@@ -80,6 +80,9 @@ export function identifyName(
         /(?:^|\s)(?:ep(?:isode)?|e|episódio|parte)\s*[-#]?\s*(\d+)\b|第\s*(\d+)\s*話|(?:^|\s+-\s+)(\d{1,3})(?:v\d+)?(?:\s|$)/i,
       )
     : null
+  const parenthesized = !audio && !video && inferNumber
+    ? name.match(/\(\s*(\d{1,3})\s*\)$/)
+    : null
   const vol = !video
     ? name.match(
         /(?:\bvol(?:ume)?\s*|(?:\s|^)v\s*|第\s*)(\d+)\s*巻|(?:\bvol(?:ume)?\s*|(?:\s|^)v\s*)(\d+)\b|(\d+)巻/i,
@@ -94,9 +97,9 @@ export function identifyName(
       ? name.match(/(?:^|\s+[-–—]\s*|\s+(?=0\d))(\d{1,3})(?:v\d+)?$/i)
       : null
   const episode = se?.[2] || ep?.[1] || ep?.[2] || ep?.[3] || (video ? bare?.[1] : undefined)
-  const volume = vol?.[1] || vol?.[2] || vol?.[3] || (!video && !audio ? bare?.[1] : undefined)
+  const volume = vol?.[1] || vol?.[2] || vol?.[3] || parenthesized?.[1] || (!video && !audio ? bare?.[1] : undefined)
   const chapterNumber = chapter?.[1] || chapter?.[2] || (audio ? bare?.[1] : undefined)
-  const mark = ep || vol || chapter || bare
+  const mark = ep || vol || chapter || parenthesized || bare
   const stem = (mark ? name.slice(0, mark.index) || name.slice(mark[0].length) : name)
     .replace(/第\s*\d+\s*期\s*$/, '')
     .replace(/[\s(（\[【-]+$/, '')

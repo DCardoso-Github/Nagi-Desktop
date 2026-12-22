@@ -67,6 +67,47 @@ fn fingerprint(p: &Path) -> Result<String> {
     }
     Ok(format!("{:x}", hash.finalize()))
 }
+fn normalized_stem(path: &Path) -> String {
+    stem(path).chars().map(|ch| match ch {
+        '０'..='９' => (b'0' + (ch as u32 - '０' as u32) as u8) as char,
+        '（' => '(',
+        '）' => ')',
+        _ => ch,
+    }).collect()
+}
+
+fn book_number(path: &Path) -> Option<i32> {
+    let name = normalized_stem(path);
+    let mut name = name.trim_end();
+    while let Some((prefix,_)) = name.strip_suffix(']').and_then(|v|v.rsplit_once('[')) {
+        name = prefix.trim_end();
+    }
+    let (title, number) = name.strip_suffix(')')?.rsplit_once('(')?;
+    let digits = number.trim();
+    if title.trim().is_empty() || digits.len() > 3 || !digits.bytes().all(|x|x.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+// Repair from the recorded source, never from a "(2)" added during a filename collision.
+fn recover_volumes(c: &mut Connection) -> Result<usize> {
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let books = rows(&tx, "SELECT p.work,m.source FROM parts p JOIN works w ON p.work=w.id
+        JOIN media_origins m ON m.work=p.work WHERE p.number IS NULL AND w.kind IN ('Mangá','Novel')", [])?;
+    let mut count = 0;
+    for row in books.as_array().into_iter().flatten() {
+        let Some(n) = book_number(Path::new(text(row, "source"))) else {continue};
+        let id = required(row, "work")?;
+        count += tx.execute("UPDATE parts SET number=? WHERE work=? AND number IS NULL",params![n,id])?;
+        tx.execute("UPDATE identifications SET local=json_set(local,'$.volume',?1)
+            WHERE work=?2 AND json_valid(local) AND json_extract(local,'$.volume') IS NULL
+            AND json_extract(local,'$.chapter') IS NULL",params![n,id])?;
+    }
+    tx.commit()?;
+    Ok(count)
+}
+
 fn assign(c: &Connection, work: &str, path: &Path, k: &str) -> Result<()> {
     let folder = path.parent().unwrap_or(path);
     let location = folder.to_string_lossy();
@@ -112,8 +153,9 @@ fn assign(c: &Connection, work: &str, path: &Path, k: &str) -> Result<()> {
         )?;
         ed
     };
-    let cleaned = stem(path);
-    let num = cleaned
+    let cleaned = normalized_stem(path);
+    let volume = if matches!(k, "Novel" | "Mangá") { book_number(path) } else { None };
+    let num = volume.or_else(||cleaned
         .trim_end()
         .trim_end_matches(']')
         .rsplit_once('[')
@@ -122,7 +164,7 @@ fn assign(c: &Connection, work: &str, path: &Path, k: &str) -> Result<()> {
         .unwrap_or(&cleaned)
         .split(|x: char| !x.is_ascii_digit())
         .rev()
-        .find_map(|x| x.parse::<i32>().ok());
+        .find_map(|x| x.parse::<i32>().ok()));
     c.execute(
         "INSERT OR IGNORE INTO parts VALUES(?,?,?)",
         params![work, ed, num],
@@ -763,7 +805,8 @@ pub fn action(
     match text(p, "op") {
         "importPaths" => {
             let dir = Path::new(required(p, "folder")?);
-            ensure!(dir.is_dir(), "Pasta indisponível");
+            ensure!(dir.is_absolute() && dir.is_dir(), "Pasta indisponível");
+            ensure!(!dir.canonicalize()?.starts_with(root.canonicalize()?), "Selecione uma pasta fora dos dados do Nagi.");
             let mut files = BTreeSet::new();
             walk(dir, &mut files)?;
             // Cover art and individual comic pages aren't separate books.
@@ -814,7 +857,7 @@ pub fn action(
                 "UPDATE jobs SET state='queued',revision=revision+1 WHERE state='running'",
                 [],
             )?;
-            return Ok(json!(comic_format::repair(c)?));
+            return Ok(json!(comic_format::repair(c)? + recover_volumes(c)?));
         }
         "retry" => refresh(c, work)?,
         "priority" => {

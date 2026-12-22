@@ -1222,7 +1222,9 @@ fn mixed_batch_preserves_origins_and_trash() -> anyhow::Result<()> {
     for name in ["01.mkv", "01.ja.srt", "02.mp3", "livros/03.cbz", "livros/04.txt", "capa.png"] {
         std::fs::write(dir.join(name), name)?;
     }
-    let list = library::action(&root, &mut db, &json!({"op":"importPaths", "folder":dir}), None)?;
+    let profile = root.join("dados");
+    std::fs::create_dir_all(&profile)?;
+    let list = library::action(&profile, &mut db, &json!({"op":"importPaths", "folder":dir}), None)?;
     assert_eq!(list.as_array().unwrap().len(), 4);
     for (name,kind) in [("01.mkv","Vídeo"),("02.mp3","Escuta"),("livros/03.cbz","Mangá"),("livros/04.txt","Novel")] {
         let src = dir.join(name);
@@ -1239,6 +1241,29 @@ fn mixed_batch_preserves_origins_and_trash() -> anyhow::Result<()> {
         assert_eq!(db.query_row("SELECT value FROM settings WHERE key=?", [&setting], |r| r.get::<_,String>(0))?, "1");
         assert!(src.exists());
     }
-    assert_eq!(db.query_row("SELECT count(*) FROM works", [], |r| r.get::<_,i64>(0))?, 4);
+    assert_eq!(db.query_row("SELECT count(*) FROM works WHERE id <> 'fixture'", [], |r| r.get::<_,i64>(0))?, 4);
+    Ok(())
+}
+
+#[test]
+fn recovers_full_width_volumes_in_reverse_order_without_moving_progress() -> Result<()> {
+    let root = sandbox()?;
+    let mut db = data::open(&root)?;
+    for (n,digit) in ["１","２","３","４","５"].iter().enumerate().rev() {
+        let src = root.join(format!("メダリスト（{digit}） [abcdef01].cbz"));
+        std::fs::write(&src, digit.as_bytes())?;
+        let key = data::add_work(&mut db, &json!({"path":src,"kind":"Mangá","title":"メダリスト","progress":digit}))?;
+        let key = key.as_str().unwrap();
+        assert_eq!(db.query_row("SELECT number FROM parts WHERE work=?", [key], |r|r.get::<_,i64>(0))?, n as i64+1);
+        db.execute("UPDATE parts SET number=NULL WHERE work=?", [key])?;
+        db.execute("INSERT INTO identifications(work,local,state,suggestions) VALUES(?,'{}','matched','[]')", [key])?;
+    }
+    for expected in [5,0] {
+        assert_eq!(library::action(&root,&mut db,&json!({"op":"reset"}),None)?,json!(expected));
+    }
+    let order: String = db.query_row("SELECT group_concat(progress,'') FROM
+        (SELECT progress FROM works w JOIN parts p ON w.id=p.work JOIN identifications i ON i.work=w.id
+        WHERE p.number=json_extract(i.local,'$.volume') ORDER BY p.number)",[],|r|r.get(0))?;
+    assert_eq!(order,"１２３４５");
     Ok(())
 }

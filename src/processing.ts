@@ -468,7 +468,7 @@ export function useProcessing(api: Services, focus: boolean) {
       .then((fixed) => {
         if (fixed && !stopped) {
           changed()
-          current.current.api.msg(fixed + ' volume(s) identificado(s) como mangá. Confira a coleção e a lixeira.')
+          current.current.api.msg(fixed + (fixed === 1 ? ' volume atualizado.' : ' volumes atualizados.'))
         }
         void scan()
         void run()

@@ -126,7 +126,7 @@ export function PartCards({
   return (
     <>
       <section className="parts-grid">
-        {items.map((x, i) => {
+        {items.map((x) => {
           const part = partOf(x)
           const available = !!x.path
           const info = localInfo(x)
@@ -139,7 +139,7 @@ export function PartCards({
                 : x.kind === 'Novel'
                   ? 'Livro'
                   : x.kind === 'Mangá'
-                    ? '第' + (i + 1) + '巻'
+                    ? 'Volume sem número'
                     : x.kind
           return (
             <article data-work-id={x.id} key={x.id} className={x.id === work.id ? 'current' : ''}>

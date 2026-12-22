@@ -158,3 +158,16 @@ describe('biblioteca por obra', () => {
     )
   })
 })
+
+it('ordena volumes japoneses mesmo quando o último foi aberto primeiro', () => {
+  const books = ['５','４','３','２','１'].map((n,i) => ({
+    id: n, kind: 'Mangá', title: 'メダリスト', path: 'メダリスト（'+n+'） [abcdef01].epub',
+    changed: 100-i, status: 'Em andamento',
+  } as Work))
+  const groups = collections(books, [])
+  expect(groups).toHaveLength(1)
+  expect(groups[0].items.map(w => partOf(w).label)).toEqual(['第1巻','第2巻','第3巻','第4巻','第5巻'])
+  expect(groups[0].resume.id).toBe('５')
+  expect(identifyName({...books[0], path:'本 (2020).epub'}).volume).toBeUndefined()
+  expect(libraryTitle(identifyName(books[0]))).toBe('メダリスト 第5巻')
+})
