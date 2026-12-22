@@ -1212,3 +1212,33 @@ fn failed_organization_rolls_back_paths_and_does_not_replace_files() -> Result<(
     assert_eq!(std::fs::read(&next)?,b"updated");
     Ok(())
 }
+
+#[test]
+fn mixed_batch_preserves_origins_and_trash() -> anyhow::Result<()> {
+    let root = sandbox()?;
+    let mut db = data::open(&root)?;
+    let dir = root.join("serie");
+    std::fs::create_dir_all(dir.join("livros"))?;
+    for name in ["01.mkv", "01.ja.srt", "02.mp3", "livros/03.cbz", "livros/04.txt", "capa.png"] {
+        std::fs::write(dir.join(name), name)?;
+    }
+    let list = library::action(&root, &mut db, &json!({"op":"importPaths", "folder":dir}), None)?;
+    assert_eq!(list.as_array().unwrap().len(), 4);
+    for (name,kind) in [("01.mkv","Vídeo"),("02.mp3","Escuta"),("livros/03.cbz","Mangá"),("livros/04.txt","Novel")] {
+        let src = dir.join(name);
+        let mut p = json!({"path":src,"title":name,"kind":kind,"skipExisting":true});
+        let key = data::add_work(&mut db, &p)?;
+        assert!(key.is_string());
+        let setting = format!("trash:{}", key.as_str().unwrap());
+        db.execute("INSERT INTO settings(key,value) VALUES(?,'1')", [&setting])?;
+        assert!(data::add_work(&mut db, &p)?.is_null());
+        let other = src.with_file_name(format!("extra.{}", src.extension().unwrap().to_string_lossy()));
+        std::fs::copy(&src, &other)?;
+        p["path"] = json!(other);
+        assert!(data::add_work(&mut db, &p)?.is_null());
+        assert_eq!(db.query_row("SELECT value FROM settings WHERE key=?", [&setting], |r| r.get::<_,String>(0))?, "1");
+        assert!(src.exists());
+    }
+    assert_eq!(db.query_row("SELECT count(*) FROM works", [], |r| r.get::<_,i64>(0))?, 4);
+    Ok(())
+}

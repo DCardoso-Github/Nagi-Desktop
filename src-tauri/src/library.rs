@@ -371,7 +371,21 @@ pub fn manual(c: &mut Connection, p: &Value) -> Result<Value> {
     let sig = signature(path)?;
     let hash = fingerprint(path)?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let key = if let Some(key) = existing(&tx, raw)? {
+    let found = existing(&tx, raw)?;
+    if p["skipExisting"] == true {
+        // A batch must never revive a trashed item or replace a user's previous import.
+        if let Some(key) = &found {
+            let previous: String =
+                tx.query_row("SELECT digest FROM files WHERE work=?", [key], |r| r.get(0))?;
+            ensure!(previous.is_empty() || hash == previous,
+                "O arquivo mudou desde a primeira importação. Confira a origem na biblioteca.");
+            return Ok(Value::Null);
+        }
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM files WHERE digest=?)", [&hash], |r| r.get::<_, bool>(0))? {
+            return Ok(Value::Null);
+        }
+    }
+    let key = if let Some(key) = found {
         let original: String =
             tx.query_row("SELECT digest FROM files WHERE work=?", [&key], |r| {
                 r.get(0)
@@ -747,6 +761,15 @@ pub fn action(
     let work = text(p, "work");
     let rev = p["revision"].as_i64().unwrap_or(-1);
     match text(p, "op") {
+        "importPaths" => {
+            let dir = Path::new(required(p, "folder")?);
+            ensure!(dir.is_dir(), "Pasta indisponível");
+            let mut files = BTreeSet::new();
+            walk(dir, &mut files)?;
+            // Cover art and individual comic pages aren't separate books.
+            files.retain(|f| !matches!(ext(f).as_str(), "jpg" | "jpeg" | "png" | "webp"));
+            return Ok(json!(files));
+        }
         "epubKind" => {
             return Ok(json!(
                 if comic_epub(&media::verify_file(required(p, "path")?, &["epub"])?) {

@@ -193,7 +193,7 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
     ) SELECT a.card,c.deck,c.term,c.reading,a.field,a.rid,a.path,a.label,a.n FROM assets a
         JOIN chosen c ON c.id=a.card WHERE a.path<>'' ORDER BY a.card,a.field,a.rid")?;
     let assets=stmt.query_map([filter],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,
-        r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,usize>(4)?,r.get::<_,i64>(5)?,
+        r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)? as usize,r.get::<_,i64>(5)?,
         r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,i64>(8)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
