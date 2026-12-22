@@ -1,10 +1,11 @@
 // The Windows CI runner has Edge. The Rust integration suite independently
 // checks the same boundary with real files and a temporary SQLite profile.
 import { expect, it } from 'vitest'
+import { exerciseReader } from './reader.edge.mjs'
 const run = process.env.NAGI_BROWSER_TESTS === '1' ||
   (process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true')
 
-it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', async()=>{
+it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no Edge', async()=>{
   const { createServer }=await import('vite')
   const { chromium }=await import('@playwright/test')
   const server=await createServer({server:{host:'127.0.0.1',port:0,open:false},logLevel:'error'})
@@ -122,8 +123,10 @@ it.runIf(run)('opera a coleção no Edge com um lote misto e mídia repetida', a
     await page.locator('.arrange-view').waitFor({state:'hidden'})
     await fits()
     expect(errors).toEqual([])
+    await page.close()
+    await exerciseReader(browser,server.resolvedUrls.local[0])
   } finally {
     await browser?.close()
     await server.close()
   }
-},90000)
+},120000)

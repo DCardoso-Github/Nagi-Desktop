@@ -43,7 +43,8 @@ import {
 } from './core'
 import { ChapterOrder, type AudioChapter } from './Sessions'
 import { Modal, type Services } from './ui'
-import { LibraryQueue } from './LibraryQueue'
+import { LibraryQueue, type QueueStatus } from './LibraryQueue'
+import { jobLabels as labels } from './queueModel'
 import { IdentitySettings } from './Identification'
 import { Artwork } from './Artwork'
 import { type Volume, groupInputs, range, exportVolumes, natural, vtt, timestamp } from './studioFiles'
@@ -54,14 +55,6 @@ const panels = [
   ['fila', 'Fila e pastas', ListChecks],
   ['online', 'Fontes externas', Subtitles],
 ] as const
-const labels: Record<string, string> = {
-  running: 'Processando',
-  queued: 'Na fila',
-  waiting: 'Pendente',
-  cancelled: 'Interrompido',
-  done: 'Pronto',
-  error: 'Falha',
-}
 const names: Record<string, string> = {
   book: 'Sincronizar com o livro',
   gen: 'Gerar legenda',
@@ -98,10 +91,9 @@ type Props = {
   detail: (w: Work) => void
   openWork: (w: Work) => void
 }
-type Status = { jobs: Job[]; folders: { path: string }[]; paused: boolean }
 
 export function Studio({ api, section, go, detail, openWork, initialWork }: Props) {
-  const [status, setStatus] = useState<Status>(),
+  const [status, setStatus] = useState<QueueStatus>(),
     [engine, setEngine] = useState<boolean>()
   const [machine, machineInfo] = useState<Machine>()
   const [device, chooseDevice] = useState('auto')
@@ -147,10 +139,32 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
   const available = selected.filter((j) => j.online)
   const active = jobs.filter((j) => ['running', 'queued'].includes(j.state))
   const done = jobs.filter((j) => j.state === 'done').length
-  const reload = () =>
-    library<Status>('status')
-      .then(setStatus)
-      .catch((e) => fail(notifyError(e)))
+  // A single reader serves all tabs. Coalesce notifications during an IPC call
+  // and read the latest snapshot once more if a change arrived meanwhile.
+  const pendingStatus=useRef<Promise<void>|null>(null)
+  const dirty=useRef(false)
+  function reload():Promise<void>{
+    dirty.current=true
+    if(!pendingStatus.current){
+      pendingStatus.current=(async()=>{
+        while(dirty.current){
+          dirty.current=false
+          try{setStatus(await library<QueueStatus>('status'))}
+          catch(e){fail(notifyError(e))}
+        }
+      })().finally(()=>{pendingStatus.current=null})
+    }
+    return pendingStatus.current
+  }
+  function configure(){
+    return run('Consultando o dispositivo',async()=>{
+      const info=await call<Machine>('accelerator')
+      machineInfo(info)
+      chooseDevice(info.device)
+      chooseModel(info.model)
+      show('hardware')
+    },false)
+  }
   useEffect(() => {
     void reload()
     call<Machine>('accelerator')
@@ -440,7 +454,13 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
         <Online api={api} go={go} />
       ) : section === 'fila' ? (
         <>
-          <LibraryQueue api={api} />
+          {!modal&&problem}
+          <LibraryQueue api={api} state={status} reload={reload} hardware={configure} busy={!!busy}
+            open={id=>{const item=works.get(id);if(item)detail(item);else api.msg('A obra não está mais na biblioteca.')}}
+            device={machine?.name}
+            acceleration={!machine?'Configurar processamento':machine.device==='cpu'?'CPU · Configurar':
+              machine.manga||machine.kitsune||machine.kanaria||machine.alignment?
+                'CUDA automático · Configurar':machine.name?'Configurar GPU':'CPU · Configurar'}/>
           <IdentitySettings api={api} />
         </>
       ) : (
@@ -470,19 +490,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
               aria-label="Processamento local"
               title="Configurar aceleração e modelos"
               disabled={!!busy}
-              onClick={() =>
-                run(
-                  'Consultando o dispositivo',
-                  async () => {
-                    const info = await call<Machine>('accelerator')
-                    machineInfo(info)
-                    chooseDevice(info.device)
-                    chooseModel(info.model)
-                    show('hardware')
-                  },
-                  false,
-                )
-              }
+              onClick={configure}
             >
               {manga ? <ScanText /> : <AudioLines />}
               {manga ? 'OCR LOCAL' : engine ? 'SUBTHX' : 'SINCRONIZAÇÃO LOCAL'} ·{' '}
