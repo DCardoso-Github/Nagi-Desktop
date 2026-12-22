@@ -27,6 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: windows-nsis-v1
           cache-on-failure: true
       - name: Conferir versão e recuperar motores públicos
         shell: pwsh
@@ -88,7 +89,15 @@ jobs:
           $update = Start-Process -FilePath $file.Path -ArgumentList '/P','/UPDATE' -PassThru -Wait -WindowStyle Hidden
           if ($update.ExitCode -ne 0 -or (Get-Item $program).VersionInfo.ProductVersion -ne $env:NAGI_VERSION) { throw 'Versão instalada divergente' }
           if ((Get-Content -LiteralPath $marker) -ne 'nagi') { throw 'O perfil não foi preservado' }
-          if ((Get-FileHash $program).Hash -ne (Get-FileHash src-tauri/target/release/nagi.exe).Hash) { throw 'Binário diferente da compilação' }
+          # Tauri adds an NSIS marker to the bundled executable, then restores the raw build.
+          $unpacked = Join-Path $env:RUNNER_TEMP 'nagi-verify'
+          7z x $file.Path "-o$unpacked" -y -bso0
+          if ($LASTEXITCODE) { throw 'Falha ao conferir o conteúdo do instalador' }
+          $packaged = @(Get-ChildItem -LiteralPath $unpacked -Filter 'nagi.exe' -Recurse -File)
+          if ($packaged.Count -ne 1) { throw 'Executável ausente ou duplicado' }
+          $installedHash = (Get-FileHash -LiteralPath $program).Hash
+          if ($installedHash -ne (Get-FileHash -LiteralPath $packaged[0].FullName).Hash) { throw 'Binário diferente do pacote' }
+          Write-Host "NAGI_EXE_SHA256=$installedHash"
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-windows
