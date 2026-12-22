@@ -1,0 +1,98 @@
+name: Nagi Desktop para Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'release/**']
+    paths: ['package.json', '.github/workflows/windows.yml', 'releases/**', 'src/**', 'src-tauri/**', 'scripts/**']
+permissions:
+  contents: read
+concurrency:
+  group: nagi-windows-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 70
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+      - name: Conferir versão e recuperar motores públicos
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $version -ne (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version) { throw 'Versões divergentes' }
+          "NAGI_VERSION=$version" >> $env:GITHUB_ENV
+          $setup = Join-Path $env:RUNNER_TEMP 'nagi-base.exe'
+          Invoke-WebRequest 'https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-Desktop-0.22.0-x64-setup.exe' -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '9683ef2ecb52d3868c85aea7ee6a9363ee213abf386425d59ed99c9c50467f81') { throw 'Instalador base divergente' }
+          $dest = Join-Path $env:RUNNER_TEMP 'base'
+          7z x $setup "-o$dest" -y -bso0
+          if ($LASTEXITCODE) { throw 'Falha ao extrair o instalador base' }
+          $core = (Get-ChildItem $dest -Filter mpv.exe -File -Recurse | Select-Object -First 1).Directory.FullName
+          if (!$core) { throw 'Pasta Core ausente' }
+          "NAGI_CORE=$core" >> $env:GITHUB_ENV
+      - name: Testar a interface
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build
+      - name: Testar o núcleo
+        run: |
+          ./scripts/prepare-rwkv.ps1
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Compilar instalador e gerar SHA-256
+        run: |
+          ./scripts/build-public.ps1 -CoreDirectory $env:NAGI_CORE
+          $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($files.Count -ne 1) { throw 'Esperado exatamente um instalador' }
+          $dir = New-Item -ItemType Directory -Path 'distribuicao'
+          $name = "Nagi-Desktop-$env:NAGI_VERSION-x64-setup.exe"
+          Copy-Item -LiteralPath $files[0].FullName -Destination "$dir/$name"
+          $sha = (Get-FileHash "$dir/$name").Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content "$dir/Nagi-Desktop-SHA256SUMS.txt" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nagi-windows
+          path: distribuicao/
+          if-no-files-found: error
+          retention-days: 7
+  publicar:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.repository == 'DCardoso-Github/Nagi-Desktop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nagi-windows
+          path: distribuicao
+      - name: Publicar somente versões novas com notas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(jq -r .version package.json)
+          tag="v$version"
+          notes="releases/$version.md"
+          test -f "$notes" || exit 0
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          (cd distribuicao && sha256sum -c Nagi-Desktop-SHA256SUMS.txt)
+          gh release create "$tag" "distribuicao/Nagi-Desktop-$version-x64-setup.exe" distribuicao/Nagi-Desktop-SHA256SUMS.txt --target "$GITHUB_SHA" --title "Nagi Desktop $version" --notes-file "$notes"
