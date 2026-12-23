@@ -137,6 +137,8 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
     }
     if text(p,"deck").is_empty() && p["progress"]!=true && p["works"].as_array().is_some_and(|v| !v.is_empty()) && p["dictionary"]!=true && p["voiceBank"]!=true {
         data["worksOnly"] = json!(true);
+        data["options"] = json!({});
+        data["settings"] = json!([]);
     }
     let mut assets = BTreeMap::<String, String>::new();
     let mut missing = 0;

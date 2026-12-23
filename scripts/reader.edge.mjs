@@ -23,9 +23,13 @@ export async function exerciseReader(browser,base){
             device:'10000000-0000-4000-a000-000000000002',last:0,report:null}
           switch(p.cmd){
             case 'sources':return [
-              {slot:'dictionary',id:'test',kind:'Dicionário',title:'Vocabulário japonês'},
+              {slot:'dictionary',id:'Vocabulário japonês',kind:'Dicionário',title:'Vocabulário japonês',enabled:0},
+              {slot:'bank',id:'pronunciation',kind:'Áudio',title:'Pronúncias'},
               {slot:'voice',id:'example',kind:'Frase',title:'桜'},
               {slot:'image',id:'example',kind:'Imagem',title:'桜'}]
+            case 'prepare':return {size:100,ext:({dictionary:'gz',voice:'opus',image:'jpg',bank:'db'})[p.key.split(':')[0]]}
+            case 'digest':return {sha:'a'.repeat(64)}
+            case 'release':return true
             case 'review':return ''
             case 'login':settings.provider=p.provider;return {...settings}
             case 'logout':settings.provider=null;settings.report=null;return true
@@ -41,6 +45,8 @@ export async function exerciseReader(browser,base){
                 [{key:'sample',local:'桜 · cerejeira',remote:'桜 · flor de cerejeira'}]:[]}
               return {version:1,vault:p.vault,device:p.device,cards:{},examples:{},reviews:[],works:[]}
             case 'commit':
+              if(p.partial)return true
+              window.dictionaryStates=p.states
               settings.catalog=p.catalog
               settings.last=p.last
               return true
@@ -372,13 +378,9 @@ export async function exerciseReader(browser,base){
     await page.setViewportSize({width:1490,height:920})
     await go('cloud')
     await button('Sincronizar agora').waitFor()
-    await button('Enviar').click()
-    const categories=page.locator('.sync-cats button')
-    expect(await categories.count()).toBe(3)
-    for(const [i,title] of ['Dicionário','Frase','Imagem'].entries()){
-      await categories.nth(i).click()
-      expect(await page.locator('.drive-files').innerText()).toContain(title)
-    }
+    expect(await button('Enviar').count()).toBe(0)
+    expect(await button('Baixar').count()).toBe(0)
+    expect(await page.locator('.sync-inventory .sync-line b').allTextContents()).toEqual(['1','1','2'])
     await button('Transferir obras').click()
     await button('Receber do Android').click()
     await button('Gerar código de conexão').waitFor()
@@ -386,6 +388,8 @@ export async function exerciseReader(browser,base){
     await page.getByRole('dialog').waitFor({state:'hidden'})
     await button('Sincronizar agora').click()
     await page.getByText(/Última sincronização/).waitFor()
+    expect(await page.evaluate(()=>window.cloudOptions.catalog.map(a=>a.slot).sort())).toEqual(['bank','dictionary','image','voice'])
+    expect(await page.evaluate(()=>window.dictionaryStates[0].enabled)).toBe(false)
     await cropShot('.cloud-panel','nuvem')
     await button('Sincronizar agora').click()
     await page.locator('.drive-conflict').waitFor()

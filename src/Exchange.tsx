@@ -63,7 +63,6 @@ export function Exchange({
   const items=all.filter(w=>(!kind||w.kind===kind)&&w.title.toLowerCase().includes(query.trim().toLowerCase()))
   const checked=items.length>0&&items.every(w=>works.includes(w.id))
   const local=action==='send'||action==='receive'
-  const originals=local&&!deck&&!progress&&!dictionary&&!voiceBank
   const chooseWorks=()=>take(checked?works.filter(id=>!items.some(w=>w.id===id)):[...new Set([...works,...items.map(w=>w.id)])])
   async function accept(s: Stats) {
     if(s.study)await reconcileStudy([s.study])
@@ -132,13 +131,13 @@ export function Exchange({
       const output = await call<Ticket & Stats>('exchange', {
         op: action,
         path,
-        deck,
-        media,
-        progress,
-        dictionary,
-        voiceBank,
+        deck: local ? '' : deck,
+        media: local || media,
+        progress: !local && progress,
+        dictionary: !local && dictionary,
+        voiceBank: !local && voiceBank,
         works,
-        options,
+        options: local ? {} : options,
       })
       if (output.id) show(output)
       else {
@@ -221,7 +220,7 @@ export function Exchange({
             {local&&<div className="network-intro"><Wifi/><div><strong>Mesma rede Wi-Fi</strong><small>{action==='send'?'Selecione as obras neste computador. No celular, abra Sincronização e escolha Rede local.':'Escolha os arquivos no Android e use o código gerado aqui. O histórico existente será preservado.'}</small></div></div>}
             {out ? (
               <fieldset className="stack" disabled={busy}>
-                {!network&&<>
+                {!local&&<>
                 <label>
                   Baralhos · {num(count)} cartões
                   <select value={deck} onChange={(e) => select(e.target.value)}>
@@ -296,22 +295,21 @@ export function Exchange({
                   </div>
                 </details>
                 <small>
-                  {originals?'Apenas as obras selecionadas serão adicionadas. Cartões e revisões ficam intactos.':action === 'send'
-                    ? 'Antes de substituir a coleção móvel, envie as alterações pendentes do Android. Para adicionar somente obras, escolha Sem cartões e desmarque o histórico.'
+                  {local?'Apenas as obras selecionadas serão adicionadas. Cartões e revisões ficam intactos.'
                     : 'O arquivo .nagi contém dados pessoais e mídia sem senha. Guarde-o em local seguro.'}
                 </small>
               </fieldset>
             ) : (
               <p>
                 {action === 'receive'
-                  ? 'As obras selecionadas no Android acompanham os novos cartões, as revisões e as sessões pendentes.'
+                  ? 'Selecione no Android as obras que deseja enviar. Cartões e recursos de estudo são sincronizados pela nuvem.'
                   : 'Abra um arquivo .nagi da sua coleção. Os cartões existentes serão preservados e as respostas inéditas serão incorporadas. Faça um backup antes de reunir coleções.'}
               </p>
             )}
             <button
               className="primary"
               disabled={
-                busy || (out && !deck && !progress && !works.length && !dictionary && !voiceBank)
+                busy || (action==='send' && !works.length) || (out && !deck && !progress && !works.length && !dictionary && !voiceBank)
               }
               onClick={run}
             >

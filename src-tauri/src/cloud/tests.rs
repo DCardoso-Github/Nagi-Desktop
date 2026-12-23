@@ -245,6 +245,8 @@ fn lan_works_only_preserves_mobile_collection() -> Result<()> {
     let mut archive = zip::ZipArchive::new(fs::File::open(&file)?)?;
     let meta: Value = serde_json::from_reader(archive.by_name("nagi.json")?)?;
     assert_eq!(meta["worksOnly"], true);
+    assert_eq!(meta["settings"],json!([]));
+    assert_eq!(meta["options"],json!({}));
     assert_eq!(meta["cards"].as_array().unwrap().len(), 0);
     assert_eq!(meta["works"][0]["id"], "local");
     let path = meta["works"][0]["path"].as_str().unwrap();
@@ -318,5 +320,28 @@ fn drive_package_preserves_disabled_metadata_and_local_choices() -> Result<()> {
     assert_eq!(applied[0]["enabled"],0);
     assert_eq!(applied[1]["enabled"],1);
     assert_eq!(target.query_row("SELECT info FROM meta WHERE dict='Frequency'",[],|r|r.get::<_,String>(0))?,"23");
+    Ok(())
+}
+
+#[test]
+fn drive_packs_recordings_from_local_audio_for_a_clean_install() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a,b,_) = setup()?;
+    let source=a.join("entries.db");
+    Connection::open(&source)?.execute_batch("CREATE TABLE entries(expression,reading,source,file,display);
+        INSERT INTO entries VALUES('海','うみ','NHK','a.ogg','N');")?;
+    fs::create_dir_all(a.join("NHK_files"))?;
+    fs::write(a.join("NHK_files/a.ogg"),[42;120])?;
+    pronunciation::setup(&data::open(&a)?, &source.to_string_lossy())?;
+    let key="bank:pronunciation";
+    let args=json!({"cmd":"prepare","key":key,"index":0});
+    let packed=online::run(&a,&args)?;
+    let bytes=online::source(&a,&args)?;
+    online::write(&b,&json!({"key":key,"index":0,"sha":hash(&bytes)}),&bytes)?;
+    online::run(&b,&json!({"cmd":"finish","item":{"id":"pronunciation","slot":"bank","ext":"db","size":packed["size"]}}))?;
+    let received=pronunciation::mobile_bank(&data::open(&b)?)?.unwrap();
+    let db=Connection::open(received)?;
+    let restored:Vec<u8>=db.query_row("SELECT data FROM android JOIN entries USING(source,file) WHERE expression='海'",[],|r|r.get(0))?;
+    assert_eq!(restored,vec![42;120]);
     Ok(())
 }

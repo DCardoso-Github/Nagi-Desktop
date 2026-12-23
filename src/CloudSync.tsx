@@ -36,6 +36,26 @@ export function useCloudSync(api:Services,enabled:boolean){
   const current=useRef(api)
   current.current=api
   useEffect(()=>{
+    if(!isTauri())return
+    let closed=false,timer:ReturnType<typeof setTimeout>
+    const schedule=()=>{
+      if(closed)return
+      clearTimeout(timer)
+      timer=setTimeout(async()=>{
+        if(active)return schedule()
+        try{
+          const info=await status()
+          if(closed||!info.provider)return
+          if(active)return schedule()
+          await sync(info)
+          await current.current.refresh()
+        }catch(e){if(!closed)current.current.msg('Sincronização pendente. '+notifyError(e))}
+      },5000)
+    }
+    const off=listen('nagi-resources',schedule)
+    return ()=>{closed=true;clearTimeout(timer);void off.then(fn=>fn())}
+  },[])
+  useEffect(()=>{
     if(!enabled&&!background)return
     let disposed=false
     const tick=async()=>{
