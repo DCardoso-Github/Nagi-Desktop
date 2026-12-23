@@ -286,17 +286,12 @@
   overflow-wrap: anywhere;
 }
 
-.drive-files {max-height:42vh;overflow:auto}
-.drive-files>div {display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-top:1px solid var(--cloud-line)}
-.drive-files span {min-width:0;overflow-wrap:anywhere;font-weight:600}
-.drive-files small {display:block}
-.drive-files button {flex:none}
 .drive-conflict {display:grid;gap:8px;overflow-wrap:anywhere}
 .cloud-panel [role=alert] {color:var(--danger,var(--ink))}
 
-.sync-totals,.sync-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sync-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .sync-totals{padding:18px 24px 0}
-.sync-totals>div,.sync-local,.sync-line,.sync-pager{display:flex;gap:12px;align-items:center}
+.sync-totals>div,.sync-local,.sync-line{display:flex;gap:12px;align-items:center}
 .sync-totals>div{padding:16px;background:var(--paper);border:1px solid var(--cloud-line);border-radius:14px;font-size:14px}
 .sync-totals strong,.sync-local button{margin-left:auto}
 .sync-totals strong{font-size:20px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
@@ -305,10 +300,10 @@
 .sync-line{align-items:start;font-size:14px}
 .sync-line>svg,.sync-local>svg{background:var(--soft);padding:9px;box-sizing:content-box;border-radius:12px}
 .cloud-panel .cloud-options>section+section{gap:13px}
-.sync-cats button{display:flex;min-width:0;flex-direction:column;gap:5px;padding:12px 2px;background:var(--paper);font-size:12px;border:1px solid var(--cloud-line);border-radius:12px}
-.sync-cats b{font-size:16px}
-.sync-cats button:disabled{opacity:1;cursor:default}
-.sync-cats button[aria-pressed=true]:enabled{background:var(--soft);border-color:var(--accent);color:var(--accent)}
-.sync-pager{justify-content:space-between;font-size:13px}
+.sync-inventory{display:grid;align-content:start}
+.sync-inventory .sync-line{padding:15px 0;align-items:center}
+.sync-inventory .sync-line + .sync-line{border-top:1px solid var(--cloud-line)}
+.sync-inventory .sync-line b{margin-left:auto;padding:4px 10px;border-radius:10px;background:var(--soft);color:var(--accent);font-variant-numeric:tabular-nums}
+.sync-inventory .sync-line p{margin-top:3px}
 .cloud-panel [role=status]:empty{display:none}
 @container(max-width:650px){.sync-totals>div{flex-direction:column;gap:4px;padding:10px 3px;font-size:12px}.sync-totals strong{margin:0}.sync-local button{width:100%}.sync-totals{padding:15px 14px 0}}

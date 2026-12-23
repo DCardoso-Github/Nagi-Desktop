@@ -6,28 +6,23 @@ import {BookOpen,Wifi,Layers3,History,Headphones,LibraryBig,Image,ArrowRight} fr
 import {driveIO} from './reviewTransfer'
 import './cloudSync.css'
 import {useEffect,useRef,useState} from 'react'
-import {Cloud,CloudCog,Triangle,Download,RefreshCw,Upload,Unplug,Check,AlertCircle} from 'lucide-react'
+import {Cloud,CloudCog,Triangle,RefreshCw,Unplug,AlertCircle} from 'lucide-react'
 import {call,notifyError} from './core'
 import type {Services} from './ui'
-import {keyOf,synchronize,type Resource} from './drive.js'
+import {synchronize,type Resource} from './drive.js'
 
 type Account={provider:string;device:string;last?:number;catalog?:Resource[];google:boolean;microsoft:boolean;report?:{conflicts:{key:string;local:string;remote:string}[]}}
 const io=<T,>(cmd:string,data:object={})=>call<T>('cloud',{op:'drive',cmd,...data})
 const status=()=>io<Account>('status')
 let active=false
 let started=false
-const groups=[
-  {name:'Dicionários',slots:['dictionary'],Icon:BookOpen},
-  {name:'Áudios',slots:['word','voice','bank'],Icon:Headphones},
-  {name:'Imagens',slots:['image'],Icon:Image}
-]
 async function sync(info:Account,job?:Parameters<typeof synchronize>[2]){
   if(active)throw Error('Já há uma sincronização em andamento.')
   active=true
   try{
     const name=info.provider==='google'?'Google Drive':'OneDrive'
     await observe('cloud',info.provider,name,()=>synchronize(driveIO,info,job,
-      (file,done,total)=>advance('cloud',{phase:job?.upload?.length?'Enviando':'Baixando',file,done,total}),
+      (file,done,total,phase)=>advance('cloud',{phase,file,done,total}),
       (phase,index,count)=>advance('cloud',{phase,index,count,file:'',done:0,total:null})))
   }finally{active=false}
 }
@@ -61,13 +56,12 @@ export function useCloudSync(api:Services,enabled:boolean){
     return ()=>{disposed=true;clearTimeout(timer);clearInterval(interval);window.removeEventListener('online',tick)}
   },[enabled,background])
 }
-const size=(n?:number)=>!n?'':n<1048576?' · '+Math.ceil(n/1024)+' KB':' · '+(n/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB'
 export function CloudSync({api}:{api:Services}){
-  const [lane,group]=useState(0),[localOpen,openNetwork]=useState(false),[page,setPage]=useState(0)
+  const [localOpen,openNetwork]=useState(false)
   const [account,set]=useState<Account>()
   const [sources,local]=useState<Resource[]>([])
   const job=useOperation('cloud')
-  const [pending,task]=useState(''),[error,fail]=useState(''),[query,search]=useState(''),[mode,tab]=useState('download')
+  const [pending,task]=useState(''),[error,fail]=useState('')
   const busy=!!pending||job?.state==='running'
   async function reload(){
     const info=await status()
@@ -75,7 +69,7 @@ export function CloudSync({api}:{api:Services}){
     local(await io<Resource[]>('sources'))
   }
   useEffect(()=>{if(!account||job?.state==='complete'||job?.state==='error')reload().catch(e=>fail(notifyError(e)))},[job?.state])
-  async function run(op:string,item?:Resource,choices?:{key:string;use:string}){
+  async function run(op:string,choices?:{key:string;use:string}){
     if(active||busy)return
     fail('')
     try{
@@ -87,18 +81,21 @@ export function CloudSync({api}:{api:Services}){
         set(info)
       }
       task('')
-      await sync(info,{upload:op==='upload'&&item?[item]:[],download:op==='download'&&item?[keyOf(item)]:[],choices})
+      await sync(info,{choices})
       await api.refresh()
-      api.msg(item?'Transferência concluída.':'Cartões e revisões sincronizados.')
+      api.msg('Estudos, dicionários e mídias dos cartões sincronizados.')
     }catch(e){fail(notifyError(e))}
     finally{if(op==='logout')await reload().catch(e=>fail(notifyError(e)));task('')}
   }
   const connected=!!account?.provider
-  const catalog=(account?.catalog||[]).filter(a=>groups.some(g=>g.slots.includes(a.slot)))
-  const here=new Set(sources.map(keyOf)),there=new Set(catalog.map(keyOf))
-  const scoped=(mode==='download'?catalog:sources)
-  const items=scoped.filter(x=>groups[lane].slots.includes(x.slot)&&(x.kind+' '+x.title).toLowerCase().includes(query.toLowerCase()))
-  const at=Math.min(page,Math.max(0,Math.ceil(items.length/30)-1))
+  const dicts=sources.filter(x=>x.slot==='dictionary')
+  const activeCount=dicts.filter(x=>x.enabled!==false&&x.enabled!==0).length
+  const bank=sources.find(x=>x.slot==='bank')
+  const resources=[
+    {Icon:BookOpen,label:'Dicionários',count:dicts.length,detail:dicts.length?activeCount+' ativos · '+(dicts.length-activeCount)+' desativados · Ordem preservada':'Inclui a ordem e a ativação de cada dicionário.'},
+    {Icon:Headphones,label:'Banco de pronúncias',count:bank?1:0,detail:bank?.size?'Áudio local · '+(bank.size/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB':'Gravações de referência para as consultas.'},
+    {Icon:Image,label:'Mídias dos cartões',count:sources.filter(x=>['word','voice','image'].includes(x.slot)).length,detail:'Áudios das palavras e frases, recortes e imagens.'},
+  ]
   const stats=[
     {Icon:Layers3,label:'Cartões',count:api.db.cards.length},
     {Icon:History,label:'Revisões',count:api.db.reviews.length},
@@ -122,24 +119,14 @@ export function CloudSync({api}:{api:Services}){
             <button className="textbtn" onClick={()=>run('logout')}><Unplug/> Desconectar conta</button></>}
           {pending&&<p role="status">{pending}</p>}{error&&error!==job?.phase&&<p role="alert"><AlertCircle/> {error}</p>}
           {account?.report?.conflicts?.map(row=><div key={row.key} className="drive-conflict"><strong>Edições simultâneas</strong>
-            <button onClick={()=>run('sync',undefined,{key:row.key,use:'local'})}>Manter local · {row.local}</button>
-            <button onClick={()=>run('sync',undefined,{key:row.key,use:'remote'})}>Usar nuvem · {row.remote}</button></div>)}
+            <button onClick={()=>run('sync',{key:row.key,use:'local'})}>Manter local · {row.local}</button>
+            <button onClick={()=>run('sync',{key:row.key,use:'remote'})}>Usar nuvem · {row.remote}</button></div>)}
         </section>
-        <section><h3><Cloud/> Arquivos de estudo</h3>
-          <p>Transfira dicionários, pronúncias e anexos dos cartões entre dispositivos.</p>
-          <div className="sync-cats">{groups.map(({name,slots,Icon},i)=><button key={name} disabled={!connected} aria-pressed={i===lane} onClick={()=>{group(i);setPage(0);search('')}}><Icon/>{name}<b>{(connected?scoped:sources).filter(x=>slots.includes(x.slot)).length}</b></button>)}</div>
-          {!connected&&<small>Os números mostram os arquivos disponíveis neste computador. Conecte uma conta para escolher o que transferir.</small>}
-          {connected&&<>
-            <div className="cloud-services"><button aria-pressed={mode==='download'} onClick={()=>{tab('download');setPage(0)}}><Download/> Baixar</button>
-              <button aria-pressed={mode==='upload'} onClick={()=>{tab('upload');setPage(0)}}><Upload/> Enviar</button></div>
-            <input placeholder="Buscar por nome ou tipo" type="search" aria-label="Buscar por nome ou tipo" value={query} onChange={e=>{search(e.target.value);setPage(0)}}/>
-            <div className="drive-files">{!items.length&&<p>{query?'Nenhum resultado.':'Nenhum arquivo disponível.'}</p>}
-            {items.slice(at*30,(at+1)*30).map(item=>{
-              const id=keyOf(item),exists=mode==='download'?here.has(id):there.has(id)
-              return <div key={id}><span>{item.title}<small>{item.kind}{size(item.size)}</small></span>
-                {exists&&mode==='download'?<Check aria-label="Já instalado"/>:<button className="sub" onClick={()=>run(mode,item)}>{mode==='download'?'Baixar':exists?'Atualizar':'Enviar'}</button>}</div>
-            })}</div>{items.length>30&&<div className="sync-pager"><button disabled={!at} onClick={()=>setPage(at-1)}>Anterior</button>{at+1} / {Math.ceil(items.length/30)}<button disabled={(at+1)*30>=items.length} onClick={()=>setPage(at+1)}>Próxima</button></div>}
-          </>}
+        <section><h3><Cloud/> Recursos neste dispositivo</h3>
+          <p>O envio e o download são automáticos. Na primeira sincronização, os arquivos maiores podem levar mais tempo.</p>
+          <div className="sync-inventory">{resources.map(({Icon,label,detail,count})=>
+            <div key={label} className="sync-line"><Icon/><div><strong>{label}</strong><p>{detail}</p></div>
+              <b>{count.toLocaleString('pt-BR')}</b></div>)}</div>
         </section>
       </div>
     </fieldset>

@@ -152,7 +152,7 @@ Acompanhe o calendário de atividade, as metas diárias, a sequência de dias e 
 
 ## ☁️ Sincronização e acesso offline
 
-**Entre dispositivos**　Em **Configurações → Nuvem**, conecte uma conta disponível do OneDrive ou Google Drive. Cartões, etiquetas, preferências de revisão, histórico e posição de leitura acompanham a coleção. Escolha quais dicionários, pronúncias, áudios e imagens de cartões deseja transferir.
+**Entre dispositivos**　Em **Configurações → Nuvem**, conecte uma conta disponível do OneDrive ou Google Drive. Cartões, etiquetas, preferências de revisão, histórico e posição de leitura acompanham a coleção. Todos os dicionários, a ordem e a ativação de cada um, o banco de pronúncias e as mídias dos cartões são enviados e recebidos automaticamente.
 
 **No celular e no tablet**　A [Nagi Mobile](https://github.com/DCardoso-Github/Nagi-Mobile) mostra o progresso mesmo antes de receber os arquivos das obras. Na mesma rede, abra **Configurações → Nuvem → Transferir obras** no computador e **Sincronização → Rede local** no Android. Escolha o sentido da transferência, selecione as obras e use o código de conexão.
 

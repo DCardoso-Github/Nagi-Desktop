@@ -13,7 +13,7 @@ fn allowed(slot: &str, ext: &str) -> bool {
         "image" => matches!(ext, "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif"),
         "word" | "voice" => matches!(
             ext,
-            "wav" | "mp3" | "m4a" | "webm" | "ogg" | "opus" | "aac" | "flac"
+            "wav" | "mp3" | "m4a" | "webm" | "ogg" | "oga" | "m4b" | "opus" | "aac" | "flac"
         ),
         _ => false,
     }

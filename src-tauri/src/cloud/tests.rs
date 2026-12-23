@@ -290,3 +290,33 @@ fn lan_android_links_files_to_cloud_records_without_rewinding() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn drive_package_preserves_disabled_metadata_and_local_choices() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a,b,_) = setup()?;
+    let db=dict::db(&a)?;
+    db.execute_batch("INSERT INTO packages VALUES('Frequency','r1',1,5);
+        INSERT INTO preferences VALUES('Frequency',0,0);
+        INSERT INTO meta VALUES('音','おと','freq','Frequency','23');")?;
+    let sources=online::run(&a,&json!({"cmd":"sources"}))?;
+    let item=sources.as_array().unwrap().iter().find(|v|v["id"]=="Frequency").unwrap();
+    assert_eq!(item["enabled"],0);
+    assert!(!sources.to_string().contains("PRIVATE"));
+    let args=json!({"cmd":"prepare","key":"dictionary:Frequency","index":0});
+    let package=online::run(&a,&args)?;
+    let bytes=online::source(&a,&args)?;
+    online::write(&b,&json!({"key":"dictionary:Frequency","index":0,"sha":hash(&bytes)}),&bytes)?;
+    let target=dict::db(&b)?;
+    target.execute_batch("INSERT INTO packages VALUES('Words','r1',1,1);
+        INSERT INTO preferences VALUES('Words',0,1);")?;
+    online::run(&b,&json!({"cmd":"finish","item":{"id":"Frequency","slot":"dictionary","ext":"gz","size":package["size"]},
+        "order":["Frequency","Words"],"baseline":[{"title":"Words","enabled":true}],
+        "states":[{"title":"Frequency","enabled":false},{"title":"Words","enabled":true}]}))?;
+    let applied=dict::list(&target)?;
+    assert_eq!(applied[0]["title"],"Frequency");
+    assert_eq!(applied[0]["enabled"],0);
+    assert_eq!(applied[1]["enabled"],1);
+    assert_eq!(target.query_row("SELECT info FROM meta WHERE dict='Frequency'",[],|r|r.get::<_,String>(0))?,"23");
+    Ok(())
+}

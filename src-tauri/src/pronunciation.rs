@@ -306,3 +306,40 @@ pub(crate) fn mobile_bank(c: &Connection) -> Result<Option<PathBuf>> {
     ensure!(path.file_name().is_some_and(|n|n=="android.db"),"Escolha o arquivo android.db do acervo.");
     Ok(Some(path))
 }
+
+// The cloud always carries a self-contained bank. The original database and
+// audio directories stay read-only, including installations using Local Audio.
+pub(crate) fn drive_bank(c: &Connection) -> Result<Option<(PathBuf, bool)>> {
+    let Some(bank) = configured(c)? else {return Ok(None)};
+    Ok(Some((PathBuf::from(bank.db.path().context("Banco de pronúncias indisponível.")?), bank.embedded)))
+}
+
+pub(crate) fn pack_bank(c: &Connection, output: &Path) -> Result<()> {
+    let bank = configured(c)?.context("Banco de pronúncias ausente.")?;
+    ensure!(!bank.embedded, "A origem das pronúncias mudou.");
+    if output.try_exists()? {
+        fs::remove_file(output)?;
+    }
+    let mut out=Connection::open(output)?;
+    let tx=out.transaction()?;
+    tx.execute_batch("CREATE TABLE entries(expression TEXT,reading TEXT,source TEXT,file TEXT);
+        CREATE TABLE android(source TEXT,file TEXT,data BLOB,PRIMARY KEY(source,file)) WITHOUT ROWID;")?;
+    let mut count=0;
+    {
+        let mut read=bank.db.prepare("SELECT expression,reading,source,file FROM entries ORDER BY rowid")?;
+        let mut rows=read.query([])?;
+        let mut entry=tx.prepare("INSERT INTO entries VALUES(?,?,?,?)")?;
+        let mut audio=tx.prepare("INSERT OR IGNORE INTO android VALUES(?,?,?)")?;
+        while let Some(row)=rows.next()? {
+            let (source,file)=(row.get::<_,String>(2)?,row.get::<_,String>(3)?);
+            let Some(path)=local_file(&bank.folder,&source,&file) else {continue};
+            audio.execute(rusqlite::params![source,file,fs::read(path)?])?;
+            entry.execute(rusqlite::params![row.get::<_,String>(0)?,row.get::<_,Option<String>>(1)?,source,file])?;
+            count+=1;
+        }
+    }
+    ensure!(count>0,"Nenhum áudio encontrado para o banco de pronúncias.");
+    tx.execute_batch("CREATE INDEX spelling ON entries(expression)")?;
+    tx.commit()?;
+    Ok(())
+}

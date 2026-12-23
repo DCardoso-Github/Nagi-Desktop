@@ -16,33 +16,50 @@ fn block(path: &Path, index: u64) -> Result<Vec<u8>> {
     ensure!(!buf.is_empty(), "Arquivo incompleto.");
     Ok(buf)
 }
-fn local(root: &Path) -> Result<Vec<(Value, PathBuf)>> {
+fn file_stamp(path: &Path) -> Result<String> {
+    let meta = path.metadata()?;
+    let time = meta
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    Ok(format!("{}:{}", meta.len(), time.as_millis()))
+}
+fn local(root: &Path, wanted: Option<&str>) -> Result<Vec<(Value, PathBuf)>> {
     let c = data::open(root)?;
     let mut result = vec![];
-    let mut q=c.prepare("SELECT id,term,'Pronúncia','word',word_audio FROM cards WHERE word_audio<>'' AND id NOT IN (SELECT card FROM card_trash)
+    let mut q=c.prepare("SELECT * FROM (SELECT id,term,'Pronúncia','word',word_audio FROM cards WHERE word_audio<>'' AND id NOT IN (SELECT card FROM card_trash)
       UNION ALL SELECT e.id,c.term,'Frase','voice',e.voice FROM examples e JOIN cards c ON c.id=e.card WHERE e.voice<>'' AND e.card NOT IN (SELECT card FROM card_trash)
-      UNION ALL SELECT e.id,c.term,'Imagem','image',e.image FROM examples e JOIN cards c ON c.id=e.card WHERE e.image<>'' AND e.card NOT IN (SELECT card FROM card_trash)")?;
-    let mut cursor = q.query([])?;
+      UNION ALL SELECT e.id,c.term,'Imagem','image',e.image FROM examples e JOIN cards c ON c.id=e.card WHERE e.image<>'' AND e.card NOT IN (SELECT card FROM card_trash)) WHERE ?1 IS NULL OR id=?1")?;
+    let mut cursor = q.query([wanted.and_then(|s| s.split_once(':')).map(|pair| pair.1)])?;
     while let Some(r) = cursor.next()? {
         let path = PathBuf::from(r.get::<_, String>(4)?);
         let slot = r.get::<_, String>(3)?;
         if !path.is_file()
+            || path.metadata()?.len() == 0
             || (matches!(slot.as_str(), "image" | "word" | "voice")
                 && card_media::relative(root, &path).is_err())
         {
             continue;
         }
-        result.push((json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"slot":slot,"size":path.metadata()?.len()}),path));
+        result.push((json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"slot":slot,"size":path.metadata()?.len(),"stamp":file_stamp(&path)?}),path));
     }
-    if let Ok(Some(path)) = pronunciation::mobile_bank(&c) {
-        result.push((json!({"id":"pronunciation","slot":"bank","kind":"Áudio","title":"Banco de pronúncias","size":path.metadata()?.len()}),path));
+    if wanted.is_none_or(|k| k == "bank:pronunciation") {
+        if let Some((path, embedded)) = pronunciation::drive_bank(&c)? {
+            result.push((json!({"id":"pronunciation","slot":"bank","kind":"Áudio","title":"Banco de pronúncias","size":path.metadata()?.len(),"stamp":file_stamp(&path)?, "embedded":embedded}),path));
+        }
+    }
+    if wanted.is_some_and(|k| !k.starts_with("dictionary:")) {
+        return Ok(result);
     }
     let lex = dict::db(root)?;
-    let mut query=lex.prepare("SELECT title FROM packages LEFT JOIN preferences USING(title) ORDER BY coalesce(priority,100000),title")?;
-    for title in query.query_map([], |r| r.get::<_, String>(0))? {
-        let name = title?;
+    let dictionaries = dict::list(&lex)?;
+    for row in dictionaries
+        .as_array()
+        .context("Lista de dicionários inválida.")?
+    {
+        let name = required(row, "title")?;
         result.push((
-            json!({"id":name,"title":name,"slot":"dictionary","kind":"Dicionário"}),
+            json!({"id":name,"title":name,"slot":"dictionary","kind":"Dicionário","enabled":row["enabled"],"stamp":format!("{}:{}",row["imported"].as_i64().unwrap_or(0),row["entries"].as_i64().unwrap_or(0))}),
             child(&cache(root)?, "package.gz")?,
         ));
     }
@@ -52,15 +69,25 @@ fn key(a: &Value) -> String {
     format!("{}:{}", text(a, "slot"), text(a, "id"))
 }
 fn prepare(root: &Path, key_name: &str) -> Result<Value> {
-    let (item, path) = local(root)?
+    let (item, path) = local(root, Some(key_name))?
         .into_iter()
         .find(|(a, _)| key(a) == key_name)
         .context("Item ausente.")?;
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .context("Extensão ausente.")?
-        .to_ascii_lowercase();
+    let path = if item["slot"] == "bank" && item["embedded"] == false {
+        let output = child(&cache(root)?, "portable.db")?;
+        pronunciation::pack_bank(&data::open(root)?, &output)?;
+        output
+    } else {
+        path
+    };
+    let ext = if item["slot"] == "bank" {
+        "db".to_owned()
+    } else {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .context("Extensão ausente.")?
+            .to_ascii_lowercase()
+    };
     ensure!(
         supported(text(&item, "slot"), &ext),
         "Este formato ainda não pode ser enviado."
@@ -206,22 +233,60 @@ fn exchange(root: &Path, p: &Value) -> Result<Value> {
     }
     let mut mine = serde_json::to_value(records::snapshot(&mut db, &cfg)?)?;
     activity::publish(&db, &mut mine)?;
-    let d = dict::db(root)?;
-    let mut q=d.prepare("SELECT title FROM packages LEFT JOIN preferences USING(title) ORDER BY coalesce(priority,100000),title")?;
-    let order = q
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    mine["order"] = json!(order);
-    mine["orderedAt"] = if p["previous"]["order"] == mine["order"] {
-        p["previous"]["orderedAt"].clone()
-    } else {
-        json!(stamp())
-    };
     atomic(&child(&cache(root)?, "report.json")?, |f| {
         Ok(serde_json::to_writer(f, &stats)?)
     })?;
     Ok(mine)
 }
+
+fn apply_preferences(root: &Path, p: &Value) -> Result<()> {
+    let Some(states) = p["states"].as_array() else {
+        return Ok(());
+    };
+    let mut db = dict::db(root)?;
+    let list = dict::list(&db)?;
+    let current = list.as_array().context("Dicionários indisponíveis.")?;
+    let mut rows = current.clone();
+    let baseline = p["baseline"].as_array().context("Preferências ausentes.")?;
+    let original = |title: &str| baseline.iter().find(|r| r["title"] == title);
+    let order = p["order"].as_array().context("Ordem ausente.")?;
+    let installed: Vec<_> = rows
+        .iter()
+        .filter(|r| original(text(r, "title")).is_some())
+        .map(|r| &r["title"])
+        .collect();
+    // Do not undo a local edit made during a potentially long upload.
+    if installed
+        .iter()
+        .copied()
+        .eq(baseline.iter().map(|r| &r["title"]))
+    {
+        rows.sort_by_key(|r| {
+            order
+                .iter()
+                .position(|name| *name == r["title"])
+                .unwrap_or(usize::MAX)
+        });
+    }
+    for r in &mut rows {
+        let title = text(r, "title");
+        if original(title).is_some_and(|old| old["enabled"] != (r["enabled"] != 0)) {
+            continue;
+        }
+        if let Some(flag) = states
+            .iter()
+            .find(|s| s["title"] == title)
+            .and_then(|s| s["enabled"].as_bool())
+        {
+            r["enabled"] = json!(i64::from(flag));
+        }
+    }
+    if &rows != current {
+        dict::configure(&mut db, &json!({"items":rows}))?;
+    }
+    Ok(())
+}
+
 pub(super) fn run(root: &Path, p: &Value) -> Result<Value> {
     let dir = cache(root)?;
     let index = child(&dir, "catalog.json")?;
@@ -263,26 +328,34 @@ pub(super) fn run(root: &Path, p: &Value) -> Result<Value> {
         }
         "exchange" => exchange(root, p),
         "sources" => Ok(Value::Array(
-            local(root)?.into_iter().map(|v| v.0).collect(),
+            local(root, None)?.into_iter().map(|v| v.0).collect(),
         )),
         "prepare" => prepare(root, required(p, "key")?),
         "release" => {
-            for name in ["source.json", "package.gz"] {
+            for name in ["source.json", "package.gz", "portable.db"] {
                 let _ = fs::remove_file(child(&dir, name)?);
             }
             Ok(json!(true))
         }
         "digest" => Ok(json!({"sha":hash(&source(root,p)?)})),
-        "cached" => Ok(json!(
-            block(
-                &partial(root, required(p, "key")?)?,
-                p["index"].as_u64().unwrap_or(16384)
-            )
-            .is_ok_and(|b| hash(&b) == p["sha"])
-        )),
-        "finish" => finish(root, &p["item"]),
+        "cached" => Ok(json!(block(
+            &partial(root, required(p, "key")?)?,
+            p["index"].as_u64().unwrap_or(16384)
+        )
+        .is_ok_and(|b| hash(&b) == p["sha"]))),
+        "finish" => {
+            let result = finish(root, &p["item"])?;
+            if p["item"]["slot"] == "dictionary" {
+                apply_preferences(root, p)?;
+            }
+            Ok(result)
+        }
         "commit" => {
             let state = account::status(root)?;
+            apply_preferences(root, p)?;
+            if p["partial"] == true {
+                return Ok(json!(true));
+            }
             atomic(&index, |f| {
                 Ok(serde_json::to_writer(
                     f,
