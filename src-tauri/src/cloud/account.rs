@@ -27,19 +27,28 @@ fn read(root:&Path)->Result<Value>{
     if !path.try_exists()? {return Ok(json!({}));}
     Ok(serde_json::from_slice(&protect(&read_small(&path,128<<10)?,false)?)?)
 }
+const GOOGLE_DESKTOP:&str="931617356501-tgg3rpfeb3hj6ec822i6lso8m3lra913.apps.googleusercontent.com";
+fn configured(c:&Value)->bool {
+    text(c,"client_id").ends_with(".apps.googleusercontent.com") && !text(c,"client_secret").trim().is_empty()
+}
 fn clients(root:&Path)->Result<Value>{
     let file=root.join("oauth-client.json");
     let mut v:Value=if file.try_exists()?{serde_json::from_slice(&read_small(&file,64<<10)?)?}else{json!({})};
     if v.get("microsoft").is_none(){v["microsoft"]=json!("8fa9e84d-fb14-4919-b1eb-f9922402c357");}
     if let Some(id)=option_env!("NAGI_MICROSOFT_CLIENT_ID"){v["microsoft"]=json!(id);}
-    if let Some(id)=option_env!("NAGI_GOOGLE_CLIENT_ID"){v["installed"]["client_id"]=json!(id);}
-    if let Some(secret)=option_env!("NAGI_GOOGLE_CLIENT_SECRET"){v["installed"]["client_secret"]=json!(secret);}
+    // Keep the ID and the native client parameter together. Never combine two registrations.
+    if let Some(secret)=option_env!("NAGI_GOOGLE_CLIENT_SECRET").map(str::trim).filter(|s|!s.is_empty()) {
+        let id=option_env!("NAGI_GOOGLE_CLIENT_ID").unwrap_or(GOOGLE_DESKTOP);
+        if !configured(&v["installed"]) || text(&v["installed"],"client_id")==id {
+            v["installed"]=json!({"client_id":id,"client_secret":secret});
+        }
+    }
     Ok(v)
 }
 pub(super) fn status(root:&Path)->Result<Value>{
     let c=clients(root)?;let state=read(root)?;
     Ok(json!({"provider":state["provider"],"device":state["device"],
-    "google":text(&c["installed"],"client_id").ends_with(".apps.googleusercontent.com"),
+    "google":configured(&c["installed"]),
     "microsoft":Uuid::parse_str(text(&c,"microsoft")).is_ok()}))
 }
 fn agent()->ureq::Agent{
@@ -139,4 +148,16 @@ pub(super) fn http(root:&Path,p:&Value)->Result<Value>{
         online::write(root,&p["target"],&bytes)?;
         Ok(json!(true))
     }else{Ok(r.body_mut().with_config().limit(32<<20).read_json()?)}
+}
+
+#[cfg(test)]
+#[test]
+fn desktop_google_requires_a_complete_pair() {
+    assert!(!configured(&json!({"client_id":GOOGLE_DESKTOP})));
+    assert!(!configured(&json!({"client_id":GOOGLE_DESKTOP, "client_secret":" "})));
+    assert!(configured(&json!({"client_id":GOOGLE_DESKTOP,"client_secret":"test-only"})));
+    if option_env!("NAGI_GOOGLE_CLIENT_SECRET").is_some() {
+        let clean=std::env::temp_dir().join(Uuid::new_v4().to_string());
+        assert!(configured(&clients(&clean).unwrap()["installed"]));
+    }
 }

@@ -36,6 +36,16 @@ function stage(message) {
   console.log('\nNagi ' + version + ' · ' + message)
   writeFileSync(join(tools, 'windows-local.log'), new Date().toISOString() + ' ' + message + '\n', { flag: 'a' })
 }
+function nativeClient() {
+  if (env.NAGI_GOOGLE_CLIENT_SECRET) return
+  const file = join(dirname(app), 'local.nagi.immersao.dev', 'oauth-client.json')
+  if (!existsSync(file)) return
+  const client = read(file).installed
+  if (client?.client_id?.endsWith('.apps.googleusercontent.com') && client.client_secret?.trim()) {
+    env.NAGI_GOOGLE_CLIENT_ID = client.client_id
+    env.NAGI_GOOGLE_CLIENT_SECRET = client.client_secret.trim()
+  }
+}
 async function sha(path) {
   const hash = createHash('sha256')
   for await (const part of createReadStream(path)) hash.update(part)
@@ -113,11 +123,13 @@ async function main() {
   const config = 'src-tauri/tauri.local.conf.json'
   env.VITE_NAGI_LOCAL = '1'
   if (mode === 'dev') {
+    nativeClient()
     return run(process.execPath, cli, 'dev', '--config', config)
   }
   stage('Testando a interface')
   run(process.execPath, 'node_modules/vitest/vitest.mjs', 'run')
   stage('Compilando o executável local')
+  nativeClient()
   run(process.execPath, cli, 'build', '--ci', '--no-bundle', '--config', config, '--', '--locked')
   const file = resolve('src-tauri/target/release/nagi.exe')
   if (!statSync(file).isFile()) throw Error('Executável não encontrado.')

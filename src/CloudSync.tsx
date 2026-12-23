@@ -1,3 +1,6 @@
+import {listen} from '@tauri-apps/api/event'
+import {isTauri} from '@tauri-apps/api/core'
+import {advance,observe,Progress,useOperation} from './Operations'
 import {Exchange} from './Exchange'
 import {BookOpen,Wifi,Layers3,History,Headphones,LibraryBig,Image,ArrowRight} from 'lucide-react'
 import {driveIO} from './reviewTransfer'
@@ -18,25 +21,34 @@ const groups=[
   {name:'Áudios',slots:['word','voice','bank'],Icon:Headphones},
   {name:'Imagens',slots:['image'],Icon:Image}
 ]
-async function sync(info:Account,job?:Parameters<typeof synchronize>[2],show?:Parameters<typeof synchronize>[3]){
+async function sync(info:Account,job?:Parameters<typeof synchronize>[2]){
   if(active)throw Error('Já há uma sincronização em andamento.')
   active=true
   try{
-    await synchronize(driveIO,info,job,show)
+    const name=info.provider==='google'?'Google Drive':'OneDrive'
+    await observe('cloud',info.provider,name,()=>synchronize(driveIO,info,job,
+      (file,done,total)=>advance('cloud',{phase:job?.upload?.length?'Enviando':'Baixando',file,done,total}),
+      (phase,index,count)=>advance('cloud',{phase,index,count,file:'',done:0,total:null})))
   }finally{active=false}
 }
 export function useCloudSync(api:Services,enabled:boolean){
+  const [background,inTray]=useState(false)
+  useEffect(()=>{
+    if(!isTauri())return
+    const off=listen<boolean>('nagi-background',event=>inTray(event.payload))
+    return ()=>{void off.then(fn=>fn())}
+  },[])
   const current=useRef(api)
   current.current=api
   useEffect(()=>{
-    if(!enabled)return
+    if(!enabled&&!background)return
     let disposed=false
     const tick=async()=>{
       if(disposed||active)return
       try{
         const info=await status()
         if(disposed||active||!info.provider)return
-        if(started&&Date.now()-(info.last||0)<15*60_000)return
+        if(!background&&started&&Date.now()-(info.last||0)<15*60_000)return
         started=true
         await sync(info)
         await current.current.refresh()
@@ -45,21 +57,24 @@ export function useCloudSync(api:Services,enabled:boolean){
     }
     const timer=setTimeout(tick,600)
     const interval=setInterval(tick,15*60_000)
-    return ()=>{disposed=true;clearTimeout(timer);clearInterval(interval)}
-  },[enabled])
+    window.addEventListener('online',tick)
+    return ()=>{disposed=true;clearTimeout(timer);clearInterval(interval);window.removeEventListener('online',tick)}
+  },[enabled,background])
 }
 const size=(n?:number)=>!n?'':n<1048576?' · '+Math.ceil(n/1024)+' KB':' · '+(n/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB'
 export function CloudSync({api}:{api:Services}){
   const [lane,group]=useState(0),[localOpen,openNetwork]=useState(false),[page,setPage]=useState(0)
   const [account,set]=useState<Account>()
   const [sources,local]=useState<Resource[]>([])
-  const [busy,task]=useState(''),[error,fail]=useState(''),[query,search]=useState(''),[mode,tab]=useState('download')
+  const job=useOperation('cloud')
+  const [pending,task]=useState(''),[error,fail]=useState(''),[query,search]=useState(''),[mode,tab]=useState('download')
+  const busy=!!pending||job?.state==='running'
   async function reload(){
     const info=await status()
     set(info)
     local(await io<Resource[]>('sources'))
   }
-  useEffect(()=>{reload().catch(e=>fail(notifyError(e)))},[])
+  useEffect(()=>{if(!account||job?.state==='complete'||job?.state==='error')reload().catch(e=>fail(notifyError(e)))},[job?.state])
   async function run(op:string,item?:Resource,choices?:{key:string;use:string}){
     if(active||busy)return
     fail('')
@@ -69,13 +84,14 @@ export function CloudSync({api}:{api:Services}){
       if(op==='google'||op==='microsoft'){
         task('Autorize o acesso no navegador. A Nagi retomará a sincronização.')
         info=await io<Account>('login',{provider:op})
+        set(info)
       }
-      task('Sincronizando cartões e revisões…')
-      await sync(info,{upload:op==='upload'&&item?[item]:[],download:op==='download'&&item?[keyOf(item)]:[],choices},(title,n,total)=>task(title+' · '+Math.round(n/total*100)+'%'))
+      task('')
+      await sync(info,{upload:op==='upload'&&item?[item]:[],download:op==='download'&&item?[keyOf(item)]:[],choices})
       await api.refresh()
       api.msg(item?'Transferência concluída.':'Cartões e revisões sincronizados.')
     }catch(e){fail(notifyError(e))}
-    finally{await reload().catch(e=>fail(notifyError(e)));task('')}
+    finally{if(op==='logout')await reload().catch(e=>fail(notifyError(e)));task('')}
   }
   const connected=!!account?.provider
   const catalog=(account?.catalog||[]).filter(a=>groups.some(g=>g.slots.includes(a.slot)))
@@ -90,26 +106,27 @@ export function CloudSync({api}:{api:Services}){
   ]
   return <section className="cloud-panel" aria-busy={!!busy}>
     <div className="cloud-heading"><span><CloudCog/></span><div><h2>Sincronização em nuvem</h2>
-      <small>{connected?(account.provider==='google'?'Google Drive':'Microsoft OneDrive'):'Escolha onde guardar sua coleção.'}</small></div>
+      <small>{connected?(account.provider==='google'?'Google Drive':'Microsoft OneDrive'):'Conecte uma conta para manter seus dispositivos em dia.'}</small></div>
       <span data-on={connected}>{connected?'Conta conectada':'Somente local'}</span></div>
+    <Progress lane="cloud"/>
     <div className="sync-totals">{stats.map(({Icon,label,count})=><div key={label}><Icon/><span>{label}</span><strong>{count.toLocaleString('pt-BR')}</strong></div>)}</div>
     <fieldset disabled={!!busy||!account}>
       <div className="cloud-options">
-        <section><h3><RefreshCw/> Automático ao abrir</h3>
+        <section><h3><RefreshCw/> Sincronização automática</h3>
           <div className="sync-line"><Layers3/><div><strong>Estudo</strong><p>Cartões, etiquetas, preferências e histórico de revisões.</p></div></div>
           <div className="sync-line"><LibraryBig/><div><strong>Biblioteca</strong><p>Metadados, posição, marcadores e sessões de imersão, mesmo sem o arquivo.</p></div></div>
           {!connected?<div className="cloud-services">{([['google','Google Drive',Triangle],['microsoft','OneDrive',Cloud]] as const).map(([k,name,Icon])=>
-            <button key={k} disabled={!account?.[k]} title={account?.[k] ? name : 'Provedor sem configuração neste computador'} onClick={()=>run(k)}><Icon/>{name}</button>)}{account&&!account.google&&<small style={{gridColumn:'1/-1'}}>Google Drive disponível em computadores configurados para o teste.</small>}</div>:<>
+            <button key={k} disabled={!account?.[k]} title={account?.[k] ? name : 'Cadastro indisponível nesta instalação'} onClick={()=>run(k)}><Icon/>{name}</button>)}{account&&!account.google&&<small style={{gridColumn:'1/-1'}}>Atualize o aplicativo para conectar o Google Drive.</small>}</div>:<>
             <button className="primary" onClick={()=>run('sync')}><RefreshCw/> Sincronizar agora</button>
             <small>{account.last?'Última sincronização · '+new Date(account.last).toLocaleString('pt-BR'):'Primeira sincronização pendente'}</small>
             <button className="textbtn" onClick={()=>run('logout')}><Unplug/> Desconectar conta</button></>}
-          <p role="status">{busy}</p>{error&&<p role="alert"><AlertCircle/> {error}</p>}
+          {pending&&<p role="status">{pending}</p>}{error&&error!==job?.phase&&<p role="alert"><AlertCircle/> {error}</p>}
           {account?.report?.conflicts?.map(row=><div key={row.key} className="drive-conflict"><strong>Edições simultâneas</strong>
             <button onClick={()=>run('sync',undefined,{key:row.key,use:'local'})}>Manter local · {row.local}</button>
             <button onClick={()=>run('sync',undefined,{key:row.key,use:'remote'})}>Usar nuvem · {row.remote}</button></div>)}
         </section>
-        <section><h3><Cloud/> Arquivos opcionais</h3>
-          <p>Escolha os dicionários, o banco de pronúncias e as mídias dos cartões.</p>
+        <section><h3><Cloud/> Arquivos de estudo</h3>
+          <p>Transfira dicionários, pronúncias e anexos dos cartões entre dispositivos.</p>
           <div className="sync-cats">{groups.map(({name,slots,Icon},i)=><button key={name} disabled={!connected} aria-pressed={i===lane} onClick={()=>{group(i);setPage(0);search('')}}><Icon/>{name}<b>{(connected?scoped:sources).filter(x=>slots.includes(x.slot)).length}</b></button>)}</div>
           {!connected&&<small>Os números mostram os arquivos disponíveis neste computador. Conecte uma conta para escolher o que transferir.</small>}
           {connected&&<>

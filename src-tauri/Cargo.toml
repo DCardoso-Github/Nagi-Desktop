@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.24.4"
+version = "0.24.5"
 edition = "2024"
 default-run = "nagi"
 
@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = {version="0.14",default-features=false,features= ["ring"] }
 fushi_rwkv = { path = "vendor/fushi_rwkv" }
-tauri = {version="2", features= ["protocol-asset"] }
+tauri = {version="2", features= ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
 serde = {version="1",features= ["derive"] }
 serde_json = {version="1",features= ["raw_value"] }

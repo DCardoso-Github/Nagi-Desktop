@@ -1,3 +1,4 @@
+import {install} from './Operations'
 import './design/workshop.css'
 import { Online } from './Online'
 import { useEffect, useState, useRef } from 'react'
@@ -829,7 +830,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                   {!machine.local && <small>Baixa 1,29 GB de bibliotecas privadas do Nagi. O teste usa uma imagem local e verifica os dois modelos de OCR.</small>}
                   <button type="button" className="secondary" disabled={!!busy} onClick={()=>
                     run('Preparando CUDA e testando os modelos…',async()=>{
-                      await call('components',{op:'download',key:'cuda13'})
+                      await install('cuda13','Aceleração CUDA')
                       machineInfo(await call<Machine>('accelerator',{device:'auto',model}))
                       chooseDevice('auto')
                       return 'Teste de OCR aprovado na GPU. CUDA automático ativado.'

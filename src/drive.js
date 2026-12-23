@@ -89,24 +89,29 @@ export async function storeFor(provider,io){
   }
 }
 // One writer per installation. Only commit the local catalogue after provider confirmation.
-export async function synchronize(io,account,job={},progress=()=>{}){
+export async function synchronize(io,account,job={},progress=()=>{},stage=()=>{}){
   const {device,provider}=account
   if(!uuid.test(device))throw Error('Identificador de dispositivo inválido.')
   if((job.upload||[]).some(a=>!slots.test(a.slot))||(job.download||[]).some(key=>!slots.test(key.split(':')[0])))
     throw Error('Envie arquivos de obras pela rede local.')
+  stage("Consultando a nuvem")
   const store=await storeFor(provider,io)
   const peers=[],name='nagi-'+device+'.json'
   let previous
-  for(const file of [...store.files.keys()].sort()){
+  const manifests=[...store.files.keys()].filter(file=>deviceFile.test(file)).sort()
+  for(const [index,file] of manifests.entries()){
+    stage("Lendo coleções",index+1,manifests.length)
     const id=file.match(deviceFile)?.[1]
     if(!id)continue
     const peer=validate(await store.get(file),id)
     if(id===device)previous=peer
     else peers.push(peer)
   }
+  stage("Combinando cartões, revisões e progresso")
   const mine=validate(await io('exchange',{peers,previous,device,vault:VAULT,choices:job.choices||[]}),device)
   mine.catalog=previous?.catalog?.filter(a=>!legacyWork(a)).map(clean)||[]
   for(const item of job.upload||[]){
+    stage("Preparando envio")
     const key=keyOf(item)
     try{
       const {ext,size}=await io('prepare',{key})
@@ -125,9 +130,11 @@ export async function synchronize(io,account,job={},progress=()=>{}){
       progress(item.title,size,size)
     } finally {await io('release',{key})}
   }
+  stage("Confirmando alterações na nuvem")
   if(JSON.stringify(previous)!==JSON.stringify(mine))await store.put(name,{json:mine})
   const all=[...peers,mine], catalog=collection(all)
   const order=all.filter(d=>Array.isArray(d.order)&&d.order.length).sort((a,b)=>b.orderedAt-a.orderedAt)[0]?.order||[]
+  stage("Salvando catálogo e preferências")
   await io('commit',{peers:all,catalog,order,last:Date.now()})
   const downloaded=[]
   for(const key of job.download||[]){
@@ -139,6 +146,7 @@ export async function synchronize(io,account,job={},progress=()=>{}){
       progress(title,index*chunk,size)
       if(!(await io('cached',{key,index,sha})))await store.get('nagi-'+sha+'.bin',{key,index,sha})
     }
+    stage('Verificando o arquivo recebido')
     downloaded.push(await io('finish',{item}))
     progress(title,size,size)
   }

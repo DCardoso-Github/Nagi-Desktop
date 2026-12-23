@@ -11,8 +11,7 @@ pub fn tool(app: &tauri::AppHandle, p: &Value) -> Result<Value> {
         "Dicionários" => ("dictionary", "Dicionários", 1020.),
         "Revisão" => {
             let main = app.get_webview_window("main").context("Abra a janela principal do Nagi.")?;
-            main.unminimize()?;
-            main.set_focus()?;
+            crate::tray::restore(app)?;
             main.emit_to("main", "nagi-review-card", required(p,"card")?)?;
             return Ok(Value::Null);
         }

@@ -1,3 +1,4 @@
+import logo from '../src-tauri/icons/128x128.png'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import { call, finishCaptures, notifyError } from './core'
@@ -58,14 +59,14 @@ export function DesktopUpdate({ update }: { update: ReturnType<typeof useDesktop
   const { automatic, toggle, busy, error, release, run, enabled } = update
   if (localBuild) return (
     <div className="stack">
-      <h2>Nagi · {version} · Local</h2>
+      <h2 className="nagi-version"><img width="50" height="50" alt="" src={logo}/> Nagi · {version} · Local</h2>
       <p>Este perfil de testes é separado da sua instalação. As atualizações do GitHub estão desativadas.</p>
       <small>Para atualizar o executável, feche esta janela e execute <code>npm run local:build</code> na pasta do projeto.</small>
     </div>
   )
   return (
     <div className="stack" aria-busy={!!busy}>
-      <h2>Nagi · {version}</h2>
+      <h2 className="nagi-version"><img width="50" height="50" alt="" src={logo}/> Nagi · {version}</h2>
       {enabled && (
         <label className="line">
           <input type="checkbox" checked={automatic} onChange={(e) => toggle(e.target.checked)} />

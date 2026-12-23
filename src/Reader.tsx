@@ -1,3 +1,4 @@
+import {registerReading} from './WindowBehavior'
 import { BookOptions, PlaybackOptions } from './ReaderPanels'
 import { clipOrigin, clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
 import { finishCaptures } from './core'
@@ -498,6 +499,10 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   saveState.current = save
   useEffect(() => {
     const win = getCurrentWindow()
+    if (win.label === 'main') return registerReading(async () => {
+      pauseMedia(screen.current)
+      await saveState.current()
+    })
     const cleanup = win.onCloseRequested(async (e) => {
       e.preventDefault()
       if (busy.current) return

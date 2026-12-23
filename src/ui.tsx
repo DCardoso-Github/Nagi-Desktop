@@ -1,3 +1,4 @@
+import {install,useOperation} from './Operations'
 import { cardCitation } from './partPlan'
 import { normalizePlayback, prepareSpeech } from './leveling'
 import { GrammarInfo, standardVocabulary } from './GrammarInfo'
@@ -127,7 +128,8 @@ export function VoicePanel({api}:{api:Services}) {
   const [speaker,choose]=useState<number>(voiceId)
   const [auto,toggle]=useState(localStorage.getItem('nagi.autoVoice')==='yes')
   const [error,fail]=useState('')
-  useEffect(()=>{void call<{voicevox:boolean}>('components',{op:'status'}).then(x=>set(x.voicevox)).catch(e=>fail(notifyError(e)))},[])
+  const task=useOperation('install')
+  useEffect(()=>{void call<{voicevox:boolean}>('components',{op:'status'}).then(x=>set(x.voicevox)).catch(e=>fail(notifyError(e)))},[task?.state])
   return <section className="panel stack voice-panel">
     <h2><Volume2/> Leitura de frases em japonês</h2>
     <p>Use uma voz local quando a frase não tiver gravação. O texto fica neste computador.</p>
@@ -140,7 +142,7 @@ export function VoicePanel({api}:{api:Services}) {
         <button type="button" className="primary" disabled={waiting} onClick={async()=>{
           fail('');lock(true)
           try{
-            await call('components',{op:'download',key:'voicevox'})
+            await install('voicevox','Vozes japonesas')
             await speak('日本語の練習をしましょう。')
             set(true)
           } catch(e){fail(notifyError(e))} finally{lock(false)}

@@ -165,6 +165,9 @@ import { libraryDefaults } from './libraryIndex'
 import { HybridLibrary } from './HybridLibrary'
 import './design/library.css'
 import './design/study.css'
+import {WindowBehavior,WindowPreferences} from './WindowBehavior'
+import {OperationDock} from './Operations'
+import './design/settings.css'
 import { Artwork } from './Artwork'
 import { PartEditor } from './PartEditor'
 import { partOf, type Series } from './series'
@@ -1384,7 +1387,6 @@ function Settings({ api, seed, update }: {
   seed: string
   update: ReturnType<typeof useDesktopUpdate>
 }) {
-  const [edgePath, setEdgePath] = useState('')
   const [saving, set] = useState(false)
   const [panel, to] = useState<number>(() => initialPanel(seed))
   async function backup() {
@@ -1402,9 +1404,9 @@ function Settings({ api, seed, update }: {
   }
   return (
     <div className="n-settings">
-      <div className="n-heading"><h1>Configurações</h1><span>Nagi 2 · Prévia 2</span></div>
-      <SettingsNav panel={panel} choose={to} />
-      <div className="settings-content stack" key={panel}>
+      <div className="n-heading"><h1>Configurações</h1></div>
+      <SettingsNav panel={panel} choose={id=>{to(id);window.scrollTo(0,0)}} />
+      <div className="settings-content stack" data-panel={panel} key={panel}>
       {panel === 0 && <AppearanceSettings />}
       {panel === 1 && <><AudioLevels/><VoicePanel api={api}/><Pronunciation api={api} /></>}
       {panel === 2 && <IdentitySettings api={api} />}
@@ -1412,7 +1414,7 @@ function Settings({ api, seed, update }: {
       {panel === 3 && <StoragePanel api={api} />}
       {panel === 3 && (
         <section className="panel">
-          <h2>Backup de estudos</h2>
+          <h2><Database/> Backup de estudos</h2>
           <button className="primary" disabled={saving} onClick={backup}>
             <Database />
             {saving ? 'Copiando…' : 'Exportar cópia local'}
@@ -1425,67 +1427,13 @@ function Settings({ api, seed, update }: {
       )}
       {panel === 4 && <SchedulePanel api={api} />}
       {panel === 6 && <ComponentManager api={api} />}
-      {panel === 7 && (
-        <section className="panel stack">
-          <h2>Extensão do Microsoft Edge</h2>
-          <p>
-            Consulte os dicionários locais e crie cartões a partir de legendas, seleções e gravações
-            autorizadas de uma aba.
-          </p>
-          <div className="line wrap">
-            <button
-              className="primary"
-              onClick={async () => {
-                try {
-                  setEdgePath(await call<string>('edge', { op: 'enable' }))
-                  api.msg('Conexão local habilitada para este perfil do Windows.')
-                } catch (e) {
-                  api.msg(notifyError(e))
-                }
-              }}
-            >
-              Conectar ao Edge
-            </button>
-            <button
-              className="secondary"
-              onClick={async () => {
-                try {
-                  await call('edge', { op: 'disable' })
-                  setEdgePath('')
-                  api.msg('Conexão local desativada.')
-                } catch (e) {
-                  api.msg(notifyError(e))
-                }
-              }}
-            >
-              Desconectar
-            </button>
-          </div>
-          <p>
-            Em <b>edge://extensions</b>, ative o modo de desenvolvedor, clique em{' '}
-            <b>Carregar sem compactação</b> e selecione a pasta da extensão. Abra o painel pelo ícone do
-            Nagi na aba desejada. Clique em <b>Ativar Shift nesta aba</b>, aponte para a palavra e
-            pressione <b>Shift</b>. Use <b>Enter</b> para criar o cartão no baralho escolhido.
-          </p>
-          {edgePath && (
-            <input
-              aria-label="Pasta da extensão"
-              readOnly
-              value={edgePath}
-              onFocus={(e) => e.currentTarget.select()}
-            />
-          )}
-          <small>
-            Se mover o Nagi, reconecte pelo novo executável. O Edge pede autorização antes de
-            compartilhar a aba. Alguns serviços restringem as legendas, a imagem ou o som.
-          </small>
-        </section>
-      )}
+      {panel === 9 && <WindowPreferences/>}
       {panel === 5 && (
-        <section className="panel">
+        <section className="panel stack about-nagi">
           <DesktopUpdate update={update} />
-          <p>Windows e Android · Transferências pela rede local ou por arquivo .nagi.</p>
-          <h3>Componentes e atribuição</h3>
+          </section>)}
+      {panel === 5 && (<section className="panel stack credits-nagi">
+          <h2>Componentes e atribuição</h2>
           <p>
             O Nagi é um projeto independente. O motor de revisão inclui uma adaptação baseada no Fushi,
             de hajisensai, W1ght e colaboradores, e no RWKV do Anki. Fushi é software livre e de código
@@ -2032,6 +1980,8 @@ function App() {
   )
   return (
     <>
+      <WindowBehavior msg={msg}/>
+      <OperationDock open={id=>go('Configurações','panel-'+id)} hidden={!!w || focus}/>
       <WindowBar
         capture={() => toggleCapture(!capture)}
         back={index ? () => jump(index - 1) : undefined}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { AudioLines, Blocks, Cloud, Brain, CalendarClock, Search, X, CircleHelp, Database,
-  FolderInput, FolderTree, Globe2, HardDrive, Info, Palette, RotateCcw, Save,
+  FolderInput, FolderTree, Monitor, HardDrive, Info, Palette, RotateCcw, Save,
   ScanSearch, TimerReset, Target, RefreshCw } from 'lucide-react'
 import { call, finishCaptures, notifyError } from './core'
 import { setting } from './jlpt'
@@ -14,16 +14,16 @@ const entries = [
   [4, Brain, 'Revisão', 'Memória e intervalos'],
   [2, ScanSearch, 'Identificação', 'Catálogos e metadados'],
   [3, Database, 'Dados', 'Biblioteca e backup'],
-  [8, Cloud, 'Nuvem', 'Sincronização seletiva'],
+  [8, Cloud, 'Nuvem', 'Google Drive e OneDrive'],
   [6, Blocks, 'Componentes', 'OCR, voz e modelos'],
-  [7, Globe2, 'Microsoft Edge', 'Extensão e capturas'],
+  [9, Monitor, 'Janela', 'Bandeja e fechamento'],
   [5, Info, 'Sobre', 'Versão e atualizações'],
 ] as const
 
 const aliases = [
   'tema tamanho dicionário livros legendas entrelinhas leitura', 'tts voz áudio voicevox',
   'anilist myanimelist mal metadados', 'armazenamento pasta arquivos cópias importar exportar',
-  'fsrs agendamento retenção', 'github atualizar instalador', 'gpu cuda motores', 'navegador web', 'onedrive google drive nuvem sincronizar mídia dicionários cartões conta',
+  'fsrs agendamento retenção', 'github atualizar instalador', 'gpu cuda motores', '', 'onedrive google drive nuvem sincronizar mídia dicionários cartões conta', 'segundo plano perguntar minimizar sair fechar windows',
 ]
 export function initialPanel(seed: string) {
   const found = entries.find(([id]) => seed === 'panel-' + id)

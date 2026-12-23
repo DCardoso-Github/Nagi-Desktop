@@ -1,3 +1,4 @@
+import {ScanSearch as CatalogIcon, ShieldCheck as LocalIcon} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { applicableParts, credits } from './importIdentity'
 import { call, url, base, ext, notifyError, type Work } from './core'
@@ -147,16 +148,22 @@ export function IdentitySettings({ api }: { api: Services }) {
     }
   }
   return (
-    <div className="line filters">
-      <label className="line">
-        <input type="checkbox" checked={enabled} disabled={busy} onChange={toggle} /> Identificar obras
-        online
+    <section className="panel stack n-sources">
+      <h2><CatalogIcon/> Identificação de obras</h2>
+      <label className="line"><span><b>Identificar obras online</b>
+        <small>Busque títulos, capas e informações da série ao importar ou identificar uma obra.</small></span>
+        <input type="checkbox" role="switch" checked={enabled} disabled={busy} onChange={toggle}/>
       </label>
-      <small className="grow">
-        Consulta títulos no AniList, MyAnimeList via Jikan, TMDB, Jiten e NDL. O áudio e os livros ficam
-        neste dispositivo. O TMDB requer a variável TMDB_READ_TOKEN no Windows.
-      </small>
-    </div>
+      <h3>Fontes de metadados</h3>
+      <div className="metadata-list">{[
+        ['AniList','Anime, mangá e light novel','A'],
+        ['MyAnimeList','Anime e mangá via Jikan','M'],
+        ['Jiten','Obras em japonês','字'],
+        ['NDL','Biblioteca Nacional do Japão','本'],
+        ['TMDB','Filmes e séries · Requer TMDB_READ_TOKEN no Windows','T'],
+      ].map(([name,note,mark])=><div key={name}><i aria-hidden>{mark}</i><span><b>{name}</b><small>{note}</small></span></div>)}</div>
+      <small><LocalIcon/> A consulta é feita nos catálogos online. Os arquivos das obras ficam neste dispositivo.</small>
+    </section>
   )
 }
 export function identityLabel(w: Work) {

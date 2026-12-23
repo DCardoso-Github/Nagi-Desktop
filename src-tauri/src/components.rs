@@ -62,6 +62,44 @@ fn installed(root: &Path, key: &str) -> bool {
         _ => false,
     }
 }
+// All work for a single install runs on one blocking worker. Scope the emitter
+// to that call so unrelated tasks and offline tests do not send progress events.
+thread_local! {
+    static REPORT: std::cell::RefCell<Option<tauri::AppHandle>> = const { std::cell::RefCell::new(None) };
+}
+pub fn reporting(root:&Path,p:&Value,app:Option<&tauri::AppHandle>)->Result<Value>{
+    struct Reset;
+    impl Drop for Reset { fn drop(&mut self){REPORT.set(None);} }
+    let _reset=Reset;
+    REPORT.set(app.cloned());
+    run(root,p)
+}
+fn progress(data:Value) {
+    use tauri::Emitter;
+    REPORT.with_borrow(|handle|if let Some(app)=handle {
+        let _=app.emit_to("main","nagi-component-progress",data);
+    });
+}
+fn download_size(raw:&str)->Option<u64>{
+    // Redirects have their own Content-Length. Resumed transfers use Content-Range.
+    let last=raw.rsplit("HTTP/").next()?;
+    let mut total=None;
+    for line in last.lines().skip(1) {
+        if line.is_empty() {break;}
+        let Some((name,val))=line.split_once(':') else {continue};
+        if name.eq_ignore_ascii_case("content-range"){
+            return val.rsplit_once('/')?.1.trim().parse().ok();
+        }
+        if name.eq_ignore_ascii_case("content-length"){total=val.trim().parse().ok();}
+    }
+    total
+}
+#[test]
+fn progress_uses_final_response_and_full_size(){
+    assert_eq!(download_size("HTTP/1.1 302\r\ncontent-length: 40\r\n\r\nHTTP/2 200\r\nContent-Length: 90\r\n"),Some(90));
+    assert_eq!(download_size("HTTP/2 206\nContent-Length: 60\nContent-Range: bytes 30-89/90\n"),Some(90));
+    assert_eq!(download_size("HTTP/2 200\nTransfer-Encoding: chunked\n"),None);
+}
 fn fetch(url: &str, to: &Path) -> Result<()> {
     let curl = PathBuf::from(std::env::var_os("SystemRoot").context("Windows indisponível")?)
         .join("System32/curl.exe");
@@ -73,8 +111,22 @@ fn fetch(url: &str, to: &Path) -> Result<()> {
             "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
             "--speed-time", "90", "--speed-limit", "1024", "--max-time", "1800"]);
         if resume { command.args(["--continue-at", "-"]); }
-        let status = command.arg("--output").arg(to).arg(url).status()
+        let temp=Scratch::new(to.parent().context("Destino do componente")?)?;
+        let headers=temp.0.join("response");
+        let mut child = command.arg("--dump-header").arg(&headers).arg("--output").arg(to).arg(url).spawn()
             .context("Abra o Windows Update para atualizar o curl do Windows.")?;
+        let phase=if attempt>0 {"Retomando download"} else {"Baixando"};
+        let mut next=std::time::Instant::now();
+        let status=loop {
+            if let Some(status)=child.try_wait()? { break status; }
+            if std::time::Instant::now()>=next {
+                let done=fs::File::open(to).and_then(|f| f.metadata()).map(|m|m.len()).unwrap_or(0);
+                let total=fs::read(&headers).ok().and_then(|b|download_size(&String::from_utf8_lossy(&b)));
+                progress(json!({"phase":phase,"done":done,"total":total}));
+                next=std::time::Instant::now()+std::time::Duration::from_millis(400);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(65));
+        };
         if status.success() { return Ok(()); }
         // A server may not support byte ranges, or a stale partial may already be too large.
         if resume && matches!(status.code(), Some(33 | 36 | 22)) {
@@ -97,11 +149,14 @@ fn download(root: &Path, key: &str, source: &impl Fn(&str, &Path) -> Result<()>)
     let temp = Scratch::new(&base)?;
     let output = temp.0.join("files");
     fs::create_dir(&output)?;
-    for asset in files {
+    for (i,asset) in files.iter().enumerate() {
         let name = required(asset, "file")?;
+        progress(json!({"phase":"Preparando download","file":name,"index":i+1,"count":files.len(),"done":0,"total":null}));
         let file = temp.0.join(name);
         source(required(asset, "url")?, &file)?;
+        progress(json!({"phase":"Verificando integridade","done":0,"total":null}));
         let data = checked(&file, required(asset, "sha")?)?;
+        progress(json!({"phase":"Instalando arquivos"}));
         if name.ends_with(".zip") || name.ends_with(".whl") {
             // Only archives named and pinned by the compiled manifest can contain programs.
             let mut z = zip::ZipArchive::new(data)?;
@@ -157,7 +212,9 @@ fn install_subthx(root: &Path, source: &impl Fn(&str, &Path) -> Result<()>) -> R
     let archive = tmp.0.join("subthx.zip");
     let mut zip = None;
     let files: std::collections::BTreeMap<String,String> = serde_json::from_str(SUBTHX_FILES)?;
-    for (name, sha) in files {
+    let count=files.len();
+    for (i,(name,sha)) in files.into_iter().enumerate() {
+        progress(json!({"phase":"Preparando modelo","file":name,"index":i+1,"count":count,"done":0,"total":null}));
         let target = stage.join(&name);
         if checked(&target, &sha).is_ok() { continue; }
         let file = if name.starts_with("models/") {
@@ -175,6 +232,7 @@ fn install_subthx(root: &Path, source: &impl Fn(&str, &Path) -> Result<()>) -> R
             let mut asset = zip.as_mut().context("SubThx")?.by_name(&name)?;
             io::copy(&mut asset, &mut fs::File::create(&file)?)?;
         }
+        progress(json!({"phase":"Verificando modelo","done":0,"total":null}));
         if let Err(error) = checked(&file, &sha) {
             let _ = fs::remove_file(&file);
             return Err(error).with_context(||format!("Arquivo inválido no pacote de IA · {name}"));
@@ -222,6 +280,7 @@ fn extract_parts(index: &Value, folder: &Path, key: &str, stage: &Path) -> Resul
             continue;
         }
         count += 1;
+        progress(json!({"phase":"Verificando e extraindo","file":name,"index":count,"count":if key=="voice" {8} else {18}}));
         ensure!(
             name == format!("{prefix}-{count:03}.zip"),
             "Partes fora de ordem."

@@ -19,8 +19,15 @@ try {
     }
     if($extra){throw "A pasta de preparação contém arquivos alheios ao manifesto."}
     Copy-Item -LiteralPath 'scripts/core-manifest.json' -Destination (Join-Path $dest 'manifest.json') -Force
+    $nativeGoogle=$env:NAGI_GOOGLE_CLIENT_SECRET
+    if([string]::IsNullOrWhiteSpace($nativeGoogle)){throw 'Cadastro do Google Drive ausente. Instalador interrompido.'}
+    $env:NAGI_GOOGLE_CLIENT_SECRET=$null
     npm.cmd ci
     if($LASTEXITCODE){throw 'Falha ao instalar dependências de desenvolvimento.'}
+    $env:NAGI_GOOGLE_CLIENT_SECRET=$nativeGoogle.Trim()
     & '.\node_modules\.bin\tauri.cmd' build --bundles nsis --config src-tauri/tauri.public.conf.json
     if($LASTEXITCODE){throw 'Falha ao compilar o instalador do Windows.'}
-} finally {Pop-Location}
+} finally {
+    if ($nativeGoogle) { $env:NAGI_GOOGLE_CLIENT_SECRET=$nativeGoogle }
+    Pop-Location
+}

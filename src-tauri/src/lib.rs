@@ -14,6 +14,7 @@ mod editorial;
 mod editorial_tests;
 mod card_media;
 mod desktop;
+mod tray;
 mod dict;
 mod dict_art;
 pub use dict_art::supplement as index_illustrations;
@@ -154,7 +155,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "edge" => return edge::configure(root,p),
         "cloud" => return cloud::run(root,p),
         "exchange" => return handoff::run(root,&mut data::open(root)?,p),
-        "components" => return components::run(root,p),
+        "components" => return components::reporting(root,p,app),
         "speak" => return components::speak(root,p),
         "aiInstalled" => return Ok(json!(portable::installed()?)),
         "installAI" => return Ok(json!(portable::install(Path::new(required(p, "path")?))?)),
@@ -381,6 +382,12 @@ async fn request(
     payload: Value,
 ) -> Result<Value, String> {
     let label = window.label().to_string();
+    if action == "background" {
+        if label != "main" { return Err("Use a janela principal.".into()); }
+        return tauri::async_runtime::spawn_blocking(move || {
+            tray::handle(&app, &payload).map_err(|e| format!("{e:#}"))
+        }).await.map_err(|e| e.to_string())?;
+    }
     if app.config().identifier == "local.nagi.immersao.dev" {
         if action == "updateDesktop" {
             return Err("Esta versão é atualizada pelo projeto local.".into());

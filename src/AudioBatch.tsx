@@ -1,3 +1,4 @@
+import {install} from './Operations'
 import {useRef,useState} from 'react'
 import {AudioLines,Volume2} from 'lucide-react'
 import {call,notifyError,num,type Card} from './core'
@@ -25,7 +26,7 @@ export function AudioBatch({api,cards,close}:{api:Services;cards:Card[];close:()
     try{
       if(phrases && examples.some(e=>!e.voice)){
         say('Preparando as vozes japonesas…')
-        await call('components',{op:'download',key:'voicevox'})
+        await install('voicevox','Vozes japonesas')
         localStorage.setItem('nagi.voicevox',String(speaker))
       }
       for(const [index,job] of jobs.entries()){

@@ -1,3 +1,4 @@
+import {install,Progress,useOperation} from './Operations'
 import { useEffect, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
@@ -34,14 +35,16 @@ const optional = [
 type Status = Record<string, boolean>
 export function ComponentManager({ api }: { api: Services }) {
   const [state, set] = useState<Status>({})
-  const [busy, lock] = useState('')
+  const [pending, lock] = useState('')
+  const job=useOperation('install')
+  const busy=job?.state==='running'?job.key:pending
   const [message, report] = useState('')
   const [folder, select] = useState('')
   useEffect(() => {
     void call<Status>('components', { op: 'status' })
       .then(set)
       .catch((e) => report(notifyError(e)))
-  }, [])
+  }, [job?.state])
   async function run(op: 'page' | 'download' | 'restore', key: string, label: string) {
     if (busy) return
     lock(key)
@@ -58,16 +61,8 @@ export function ComponentManager({ api }: { api: Services }) {
         if (!path) return
         select(path)
       }
-      report(
-        label +
-          (op === 'restore'
-            ? ' · Verificando e preparando os arquivos…'
-            : key === 'advanced' ? ' · Instalando os componentes e verificando os modelos. Em caso de interrupção, clique em Baixar para continuar.'
-            : ' · Baixando e verificando os arquivos…'),
-      )
-      set(await call<Status>('components', { op, key, folder: path }))
+      set(await install<Status>(key,label,path,op))
       await api.refresh()
-      report(label + ' · Instalação concluída.')
     } catch (e) {
       report(notifyError(e))
     } finally {
@@ -80,7 +75,7 @@ export function ComponentManager({ api }: { api: Services }) {
   ) {
     const ready = state?.[key]
     return (
-      <div className="component-row" key={key}>
+      <div className="component-row" data-current={busy===key} key={key}>
         <Icon />
         <div className="grow">
           <strong>{label}</strong>
@@ -105,14 +100,24 @@ export function ComponentManager({ api }: { api: Services }) {
   }
   return (
     <div className="component-manager stack" aria-busy={!!busy}>
-      {message && (
+      <Progress lane="install"/>
+      {message && message!==job?.phase && (
         <div className="panel" role="status">
           {message}
         </div>
       )}
       <section className="panel">
+        <h2><Cpu/> Processamento local <span className="component-count">{optional.filter(([key])=>state[key]).length} de {optional.length} instalados</span></h2>
+        <p>O player e a revisão já estão disponíveis. Baixe só os motores que pretende usar.</p>
+        {optional.map((item) => row(item, false))}
+        <p className="hint">
+          OCR e alinhamento compartilham o motor ONNX{' '}
+          {state?.runtime ? 'já instalado' : 'de 53 MB, baixado uma única vez'}.
+        </p>
+      </section>
+      <section className="panel">
         <div className="line spread wrap">
-          <h2>Acervo pessoal</h2>
+          <h2><BookOpenText/> Acervo pessoal</h2>
           <button className="textbtn" disabled={!!busy} onClick={() => run('page', 'resources', '')}>
             Abrir download privado <ExternalLink />
           </button>
@@ -128,15 +133,6 @@ export function ComponentManager({ api }: { api: Services }) {
         )}
         {local.map((item) => row(item, true))}
         <p className="hint">Os baralhos são opcionais. Escolha cada um em Revisar → Baralhos prontos.</p>
-      </section>
-      <section className="panel">
-        <h2>Processamento local</h2>
-        <p>O player e a revisão já estão disponíveis. Baixe só os motores que pretende usar.</p>
-        {optional.map((item) => row(item, false))}
-        <p className="hint">
-          OCR e alinhamento compartilham o motor ONNX{' '}
-          {state?.runtime ? 'já instalado' : 'de 53 MB, baixado uma única vez'}.
-        </p>
       </section>
     </div>
   )

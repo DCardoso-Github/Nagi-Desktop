@@ -159,14 +159,13 @@ export function Pronunciation({ api }: { api: Services }) {
     }
   }
   return (
-    <section className="panel">
-      <h2>Pronúncias japonesas</h2>
+    <section className="panel stack voice-bank">
+      <h2><Volume2/> Pronúncias japonesas</h2>
       <p>
-        O Nagi usa o entries.db do Local Audio ou um android.db. Para a leitura selecionada, procura NHK,
-        Shinmeikai, Daijisen, JPod e Forvo, nessa ordem. No pop-up, escolha outra voz ao lado do
-        alto-falante.
+        Selecione o banco de áudio local. A Nagi procura a leitura na ordem abaixo. Para trocar a voz, use o menu de som do dicionário.
       </p>
-      <div className="line">
+      <ol className="voice-priority">{["NHK","Shinmeikai","Daijisen","JPod","Forvo"].map(name=><li key={name}>{name}</li>)}</ol>
+      <div className="line wrap">
         <button className="secondary" onClick={() => save(false)}>
           <Volume2 />
           {path ? base(path) : 'Escolher banco de áudio'}
