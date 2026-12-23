@@ -103,6 +103,11 @@ export function Modal({
     </Dialog.Root>
   )
 }
+import { phrases } from './japaneseCaption'
+function splitJapanese(text:string) {
+  return phrases(text).map((part,i)=>part.trim() && part.length<=9
+    ? <span key={i} className="jp-phrase">{part}</span> : part)
+}
 export function High({
   ex,
   hint,
@@ -111,10 +116,10 @@ export function High({
   ex: Pick<Example, 'sentence' | 'offset16' | 'target'>
 }) {
   return (
-    <span lang="ja">
-      {ex.sentence.slice(0, ex.offset16)}
-      <mark>{hint || ex.target}</mark>
-      {ex.sentence.slice(ex.offset16 + ex.target.length)}
+    <span lang="ja" className="jp-sentence">
+      {splitJapanese(ex.sentence.slice(0, ex.offset16))}
+      <mark className={(hint || ex.target).length<=9?'jp-phrase':undefined}>{hint || ex.target}</mark>
+      {splitJapanese(ex.sentence.slice(ex.offset16 + ex.target.length))}
     </span>
   )
 }
@@ -568,6 +573,7 @@ export function CaptureDialog({
     [offset, setOffset] = useState(cap.offset16)
   const [kind, type] = useState('term'),
     [wordFile, word] = useState(''),
+    [enhanceVoice, enhance] = useState(() => localStorage.getItem('nagi.voice.clips') === 'on'),
     [phraseFile, phrase] = useState(''),
     [selected, link] = useState(''),
     [saving, busy] = useState(false),
@@ -700,6 +706,7 @@ export function CaptureDialog({
     try {
       const result = await call<{ created: boolean; missing: boolean; duplicate: boolean; replayed?: boolean }>('capture', {
         ...cap,
+        enhanceVoice,
         image: imageFile?'':crop?.image??cap.image,
         work: cap.work.id,
         target,
@@ -983,6 +990,10 @@ export function CaptureDialog({
               <button className="textbtn" onClick={async () => phrase((await choose(voices)) || '')}>
                 Frase · {phraseFile ? base(phraseFile) : 'Adicionar gravação'}
               </button>
+              {cap.end != null && !phraseFile && <label className="line">
+                <input type="checkbox" checked={enhanceVoice} onChange={e=>enhance(e.target.checked)}/>
+                Realçar voz no cartão
+              </label>}
             </details>
           </div>
         )}

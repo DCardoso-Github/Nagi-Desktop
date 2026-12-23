@@ -4,6 +4,7 @@ import { levelingEnabled, setLeveling } from './leveling'
 
 export function AudioLevels() {
   const [on, set] = useState(levelingEnabled)
+  const [enhance, setEnhance] = useState(() => localStorage.getItem('nagi.voice.clips') === 'on')
   return (
     <section className="panel stack">
       <h3>
@@ -25,6 +26,15 @@ export function AudioLevels() {
         Realça falas baixas e limita picos sem alterar os arquivos. Para vídeos abertos no mpv, reabra a
         obra após mudar esta opção.
       </small>
+      <h3><AudioLines /> Áudio de novos cartões</h3>
+      <label className="line">
+        <input type="checkbox" role="switch" checked={enhance} onChange={e=>{
+          setEnhance(e.target.checked)
+          localStorage.setItem('nagi.voice.clips', e.target.checked ? 'on' : 'off')
+        }}/>
+        Realçar voz e reduzir música de fundo
+      </label>
+      <small>Prioriza o diálogo nos recortes de vídeos e audiolivros. O resultado depende da mixagem original. A reprodução da obra permanece igual.</small>
     </section>
   )
 }

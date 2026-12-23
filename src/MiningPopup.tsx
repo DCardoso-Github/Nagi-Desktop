@@ -87,7 +87,7 @@ export function MiningPopup(props: Props) {
   useLayoutEffect(() => {
     const el = box.current!
     const nodes = Array.from(
-      anchor?.parentElement?.querySelectorAll<HTMLElement>('[data-character]') || [],
+      (anchor?.closest('.jtext') ?? anchor?.parentElement)?.querySelectorAll<HTMLElement>('[data-character]') || [],
     ).filter((s) => Number(s.dataset.character) >= at && Number(s.dataset.character) < at + length)
     nodes.forEach((s) => s.classList.add('found-word'))
     function place() {

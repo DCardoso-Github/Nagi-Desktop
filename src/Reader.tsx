@@ -1,6 +1,7 @@
 import {registerReading} from './WindowBehavior'
 import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
 import { adjacentCue } from './subtitleSync'
+import { phrases } from './japaneseCaption'
 import { BookOptions, PlaybackOptions } from './ReaderPanels'
 import { clipOrigin, clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
 import { finishCaptures } from './core'
@@ -738,8 +739,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     const sel =
       node &&
       end &&
-      node.parentElement === anchor?.parentElement &&
-      node.parentElement === end.parentElement
+      node.closest('.jtext') === anchor?.closest('.jtext') &&
+      node.closest('.jtext') === end.closest('.jtext')
         ? selection?.toString().trim()
         : ''
     const from = sel && node ? sentence.indexOf(sel, Number(node.dataset.character)) : -1
@@ -828,7 +829,16 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       },
     })
   }
-  function withReadings(nodes: React.ReactElement[], line: number) {
+  function withReadings(nodes: React.ReactElement[], line: number, sentence: string) {
+    if (timed) {
+      let from = 0
+      return phrases(sentence).map((part,i) => {
+        const length = Array.from(part).length
+        const chunk = nodes.slice(from,from+length)
+        from += length
+        return <span key={i} className={length<=9 && part.trim() ? 'jp-phrase' : undefined}>{chunk}</span>
+      })
+    }
     const ruby = furigana ? layout?.ruby[line] : undefined
     if (!ruby) return nodes
     const result: React.ReactElement[] = []
@@ -901,7 +911,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
           const anchor = selection
             .getRangeAt(0)
             .startContainer.parentElement?.closest<HTMLElement>('[data-character]')
-          if (!anchor || anchor.parentElement !== event.currentTarget) return
+          if (!anchor || anchor.closest('.jtext') !== event.currentTarget) return
           event.stopPropagation()
           if (timed && c && c !== cue) seek(c.s)
           capture(sentence, Number(anchor.dataset.character), line, c, undefined, anchor, undefined, panel)
@@ -955,6 +965,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             )
           }),
           line,
+          sentence,
         )}
       </span>
     )

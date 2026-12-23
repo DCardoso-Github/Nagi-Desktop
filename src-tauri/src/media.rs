@@ -155,13 +155,14 @@ pub fn prepare(
         if image.is_empty() && kind == "Vídeo" {
             image = clip(root, &movie, start, end, true, 0).unwrap_or_default();
         }
-        phrase = super::speech::extract(
+        phrase = super::speech::extract_with_voice(
             root,
             &movie,
             start,
             end,
             v["audio"].as_u64().unwrap_or(0),
             v["exactClip"] == true,
+            v["enhanceVoice"] == true,
         )
         .unwrap_or_default();
     }

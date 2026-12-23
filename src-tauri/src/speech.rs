@@ -64,10 +64,17 @@ fn decode(
     length: f64,
     center: bool,
     measure: bool,
+    enhance: bool,
 ) -> Result<(Vec<f32>, String)> {
     // Keep the dialogue in surround mixes. A conventional mono fold-down
     // attenuates the centre and adds the music from the surround channels.
-    let mix = if center {
+    // At 48 kHz dialoguenhance buffers 1536 samples and afftdn 1200.
+    // Pad and trim by exactly that amount so the last consonant survives.
+    let mix = if enhance && center {
+        "aresample=48000,pan=mono|c0=0.96*FC+0.02*FL+0.02*FR,apad=pad_len=1200,highpass=f=110,lowpass=f=8600,equalizer=f=2600:t=q:w=1:g=2,afftdn=nr=8:nf=-44:tn=1,atrim=start_sample=1200,asetpts=PTS-STARTPTS"
+    } else if enhance {
+        "aresample=48000,aformat=channel_layouts=stereo,apad=pad_len=2736,dialoguenhance=original=0.35:enhance=2.5:voice=4,pan=mono|c0=0.8*FC+0.1*FL+0.1*FR,highpass=f=110,lowpass=f=8600,equalizer=f=2600:t=q:w=1:g=2,afftdn=nr=8:nf=-44:tn=1,atrim=start_sample=2736,asetpts=PTS-STARTPTS"
+    } else if center {
         "pan=mono|c0=0.8*FC+0.1*FL+0.1*FR"
     } else {
         "aformat=channel_layouts=mono"
@@ -171,12 +178,24 @@ pub fn extract(
     track: u64,
     exact: bool,
 ) -> Result<String> {
+    extract_with_voice(root,input,start,end,track,exact,false)
+}
+
+pub fn extract_with_voice(
+    root: &Path,
+    input: &Path,
+    start: f64,
+    end: f64,
+    track: u64,
+    exact: bool,
+    enhance: bool,
+) -> Result<String> {
     let (at, length) = bounds(start, end, exact)?;
     let center = center_available(input, track);
-    let (pcm, log) = decode(input, track, at, length, center, true)
-        .or_else(|_| decode(input, track, at, length, false, false))?;
+    let (pcm, log) = decode(input, track, at, length, center, true, enhance)
+        .or_else(|_| decode(input, track, at, length, false, false, false))?;
     let (pcm, log) = if center && pcm.iter().all(|s| s.abs() < 0.001) {
-        decode(input, track, at, length, false, true).unwrap_or((pcm, log))
+        decode(input, track, at, length, false, true, false).unwrap_or((pcm, log))
     } else {
         (pcm, log)
     };
@@ -205,6 +224,33 @@ pub fn extract(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialogue_reduces_bass_while_preserving_timing() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("voice-{}.wav", Uuid::new_v4()));
+        let status = cmd("ffmpeg").args(["-v","error","-f","lavfi","-i",
+            "aevalsrc=0.1*sin(2*PI*45*t)+0.08*sin(2*PI*1200*t)|0.08*sin(2*PI*1200*t):s=48000:d=2"])
+            .arg(&path).status()?;
+        assert!(status.success());
+        let (plain,_) = decode(&path,0,0.,2.,false,true,false)?;
+        let (clean,_) = decode(&path,0,0.,2.,false,true,true)?;
+        let _ = fs::remove_file(path);
+        assert!(plain.len().abs_diff(clean.len()) < 10);
+        let power = |samples: &[f32], hz:f64| {
+            let (mut x, mut y)=(0.,0.);
+            for (i,s) in samples.iter().enumerate() {
+                let angle=std::f64::consts::TAU * hz * i as f64 / RATE as f64;
+                x+=angle.cos()*(*s as f64);
+                y+=angle.sin()*(*s as f64);
+            }
+            x.hypot(y)
+        };
+        let ratio = |s: &[f32]| power(s,1200.)/power(s,45.);
+        let improvement=20.*(ratio(&clean)/ratio(&plain)).log10();
+        println!("Dialogue test: {improvement:.1} dB");
+        assert!(improvement>8. && power(&clean,1200.)>100.);
+        Ok(())
+    }
 
     #[test]
     fn margins_are_bounded_and_zero_can_be_explicit() -> Result<()> {

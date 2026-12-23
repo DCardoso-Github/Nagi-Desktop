@@ -5,7 +5,7 @@ import { manga } from './book'
 describe('Legendas', () => {
   it('preserva tempo, ordem, japonês e múltiplas linhas de SRT', () => {
     expect(parseSubs('\uFEFF1\r\n00:00:03,250 --> 00:00:06,300\r\n<i>猫</i>\r\nがいる。')).toEqual([
-      { s: 3.25, e: 6.3, body: '猫 がいる。' },
+      { s: 3.25, e: 6.3, body: '猫がいる。' },
     ])
   })
   it('lê parâmetros de VTT e rejeita duração negativa', () => {
@@ -15,7 +15,7 @@ describe('Legendas', () => {
   })
   it('preserva vírgulas e remove marcações ASS', () => {
     expect(parseSubs('Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\i1}雨,雨\\N雨')[0].body).toBe(
-      '雨,雨 雨',
+      '雨,雨雨',
     )
   })
 })

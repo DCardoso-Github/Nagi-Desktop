@@ -522,7 +522,7 @@
   padding: 2px 14px 6px;
   border-radius: 10px;
 }
-.video-room .subline .jtext > span.found-word {
+.video-room .subline .jtext span.found-word {
   -webkit-text-stroke: 0;
   text-shadow: none;
   color: #191626;

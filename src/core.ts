@@ -232,6 +232,7 @@ export function timecode(v: string) {
   const a = v.replace(',', '.').trim().split(':').map(Number)
   return a.reduce((t, n) => t * 60 + n, 0)
 }
+import { cleanSubtitle } from './japaneseCaption'
 export function parseSubs(raw: string): Cue[] {
   const lines = raw
       .replace(/^\uFEFF/, '')
@@ -258,7 +259,7 @@ export function parseSubs(raw: string): Cue[] {
       while (lines[i + 1]?.trim() && !lines[i + 1].includes('-->'))
         phrase += (phrase ? ' ' : '') + lines[++i].trim()
     } else continue
-    const body = phrase.replace(/\{\\[^}]*\}|<[^>]+>/g, '').trim()
+    const body = cleanSubtitle(phrase)
     if (!body || !begin || !finish) continue
     const s = timecode(begin),
       e = timecode(finish)

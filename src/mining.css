@@ -1,5 +1,5 @@
-.jtext > span.found-word,
-.jtext > span.found-word:hover {
+.jtext span.found-word,
+.jtext span.found-word:hover {
   color: var(--hl);
   background: var(--active);
   box-shadow: 0 2px var(--accent);
