@@ -1,0 +1,34 @@
+*{box-sizing:border-box}
+:root{--bg:#f8f8fd;--paper:#fff;--ink:#201a38;--dim:#544f6a;--purple:#603acb;--border:#e3e1ed;--tint:#eee9ff}
+@media(prefers-color-scheme:dark){:root{--bg:#11111b;--paper:#1c1b29;--ink:#f4f3ff;--dim:#c1bfd6;--purple:#bda9ff;--border:#373344;--tint:#30264c}}
+body{font:17px/1.65 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0 auto;padding:0 5vw;max-width:1460px}
+header,footer,nav,.brand,.actions{display:flex;align-items:center;gap:1.35rem;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:1.5rem 0;font-size:.92rem;font-weight:550}
+header{border-bottom:1px solid var(--border)}
+footer{border-top:1px solid var(--border);margin-top:4rem;justify-content:start;padding-block:2rem 3rem}
+.brand{font-size:1.6rem;font-weight:800;letter-spacing:-.05em;gap:12px}
+nav a,.brand,footer a{text-decoration:none;color:var(--ink)}
+a{color:var(--purple);text-underline-offset:4px}
+a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:4fr 5fr;align-items:center;gap:4vw;margin:clamp(3rem,7vw,7rem) 0}
+h1,h2{line-height:1.12;letter-spacing:-.045em}
+h1{font-size:clamp(2.8rem,6vw,5rem);margin:.9rem 0 1.5rem}
+h2{font-size:1.4rem;margin:1.2rem 0 .7rem}
+p{color:var(--dim);margin:0 0 1em}
+.kicker{font-weight:750;font-size:.76rem;letter-spacing:.14em}
+em,.kicker,.features span{font-style:normal;color:var(--purple)}
+.actions{gap:.75rem;margin-top:2rem}
+.actions a{background:#633ed0;color:white;text-decoration:none;padding:.9rem 1.1rem;border-radius:12px;font-size:.92rem;font-weight:650}
+.actions a+a{background:var(--tint);color:var(--purple)}
+.actions a:hover{box-shadow:0 4px 14px #6042c230}
+figure{margin:0;padding:4%;background:linear-gradient(155deg,#9882ef,#382671);border-radius:24px}
+figure img{width:100%;border-radius:12px;display:block;box-shadow:0 10px 28px #27185055}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem}
+.features div{background:var(--paper);border-radius:20px;border:1px solid var(--border);padding:1.65rem}
+.features span{font-size:1.25rem;letter-spacing:.14em;font-weight:700}
+.features p,.note{font-size:1rem;margin:0}
+.note{margin:2.2rem auto;max-width:850px;text-align:center}
+article{max-width:780px;margin:4rem auto;overflow-wrap:anywhere}
+article h1{font-size:clamp(2.2rem,4.5vw,3.6rem)}
+article h2{margin-top:2rem}
+@media(max-width:930px){.hero,.features{grid-template-columns:1fr}.hero{gap:2rem}nav,footer{gap:.9rem;font-size:.84rem}}
