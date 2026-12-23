@@ -1,0 +1,83 @@
+.episode-chapters {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 0 18px;
+  margin: 14px 0;
+}
+.episode-chapters summary,
+.episode-choices {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.episode-chapters summary {
+  padding: 15px 0;
+  cursor: pointer;
+  font-weight: 650;
+  list-style: none;
+}
+.episode-chapters summary svg {
+  color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+.episode-chapters summary svg:last-child {
+  margin-left: auto;
+}
+.episode-chapters[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.episode-chapters summary span {
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: var(--active);
+  color: var(--accent);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+.episode-choices {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.episode-choices > div {
+  flex: 1 1 320px;
+}
+.episode-choices small {
+  display: inline-block;
+  margin-right: 12px;
+}
+.episode-choices p {
+  margin: 0;
+  font-size: 0.94em;
+  line-height: 1.55;
+  color: var(--dim);
+}
+.episode-choices [role='status'] {
+  color: var(--accent);
+  font-size: 0.92em;
+}
+.reader.video-room .cinema .episode-skip {
+  position: absolute;
+  bottom: max(156px, 25%);
+  right: 3%;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: rgb(17 16 27 / 88%);
+  color: white;
+  font-weight: 650;
+  font-size: 15px;
+  border: 1px solid #ffffff8c;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px #0003;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.reader.video-room .cinema .episode-skip:is(:hover, :focus-visible) {
+  background: white;
+  color: #191724;
+}

@@ -24,6 +24,7 @@ export function ClipDetails({ example }: { example: string }) {
   return (
     <section className="clip-origin">
       <button
+        type="button"
         className="clip-summary"
         aria-expanded={open}
         onClick={() => {
@@ -36,7 +37,7 @@ export function ClipDetails({ example }: { example: string }) {
       {open && (
         <div className="clip-info">
           {pending && <small role="status">Consultando falas…</small>}
-          {error && <button onClick={request}>Tentar novamente</button>}
+          {error && <button type="button" onClick={request}>Tentar novamente</button>}
           {origin === null && <small>Recorte indisponível.</small>}
           {origin && (
             <>

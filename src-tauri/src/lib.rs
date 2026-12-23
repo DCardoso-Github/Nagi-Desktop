@@ -4,6 +4,7 @@ mod articles;
 pub use anki::import_deck;
 pub use articles::index as index_articles;
 mod catalog;
+mod episode_chapters;
 mod components;
 mod updates;
 mod storage;
@@ -353,6 +354,8 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
             }
             v
         }
+        "episodeChapters" => episode_chapters::probe(&c, required(p, "id")?)?,
+        "skipTimes" => episode_chapters::lookup(&c, p)?,
         "subtitleAudio" => {
             let (path, _, _) = data::work(&c, required(p, "id")?)?;
             json!(subtitle_audio::levels(Path::new(&path), p["index"].as_u64().unwrap_or(0))?)

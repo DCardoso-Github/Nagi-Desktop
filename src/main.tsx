@@ -1,3 +1,4 @@
+import { observeVideos } from './ChapterControls'
 import {CloudSync,useCloudSync} from './CloudSync'
 import { cardCitation } from './partPlan'
 import { AddChoices } from './AddChoices'
@@ -1554,6 +1555,7 @@ function App() {
       if (request !== requestNumber.current) return
     } while (revision.current !== current)
     if (!data.homeTotals) fullCollection.current = true
+    observeVideos(data)
     set(data)
     error('')
     started(true)

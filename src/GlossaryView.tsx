@@ -335,7 +335,7 @@ const Gloss = memo(function Gloss({
     ...item,
     definition: n ? def.replace(/^[1-9]\ufe0f?\u20e3\s*/u, '') : def,
   })
-  const tags = item.details?.tags || []
+  const tags = (item.details?.tags || []).map((t) => t.trim()).filter(Boolean)
   function explore(ev: MouseEvent<HTMLElement>) {
     if (disabled || !ev.shiftKey || !lookup) return false
     const q = pointedText(ev)

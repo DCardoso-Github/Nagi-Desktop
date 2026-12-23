@@ -21,6 +21,7 @@ export async function exerciseDefinition(browser, base) {
       unregisterCallback: () => {},
       invoke: async (cmd, { action, payload } = {}) => {
         if (cmd === 'plugin:event|listen') return 1
+        if (action === 'voiceVariant') return { mode: 'enhanced', file: window.testAudio }
         if (action === 'edit') {
           window.edited = payload
           return true
@@ -82,6 +83,25 @@ export async function exerciseDefinition(browser, base) {
     await page.locator('.clip-wave').waitFor()
     expect(await page.getByText(/Tradução|Pergunta|Foco do estudo/).count()).toBe(0)
     await shot('exemplos')
+    await button('Recorte original').click()
+    await page.getByText('Recorte indisponível.').waitFor()
+    await button('Recorte original').click()
+    await button('Voz realçada').click()
+    const enhanced = page.locator('.voice-switch [aria-pressed=true]').filter({hasText: 'Voz realçada'})
+    await enhanced.waitFor()
+    expect(await page.locator('.clip-player').count()).toBe(1)
+    await button('Original').click()
+    await button('Voz realçada').click()
+    await button('Campos').click()
+    await button('Exemplos · 1').click()
+    await enhanced.waitFor()
+    await page.locator('.example-edit').getByRole('button', { name: 'Editar', exact: true }).click()
+    const sentence = page.locator('.example-edit textarea')
+    await sentence.fill('あんた携帯持ってなかっ\nたもんね。')
+    await button('Corrigir formatação').click()
+    expect(await sentence.inputValue()).toBe('あんた携帯持ってなかったもんね。')
+    await enhanced.waitFor()
+    expect(await page.evaluate(() => window.edited)).toBeUndefined()
     await button('Campos').click()
     await page.getByLabel('Etiquetas', { exact: true }).fill('revisar')
     await editor.fill('rascunho anterior')
@@ -122,6 +142,8 @@ export async function exerciseDefinition(browser, base) {
     await page.locator('.browser-editor button.primary').click()
     await page.waitForFunction(() => !!window.edited)
     const saved = await page.evaluate(() => window.edited)
+    expect(saved.exampleEdits[0].voiceMode).toBe('enhanced')
+    expect(saved.exampleEdits[0].variant).toBeUndefined()
     expect(saved).toMatchObject({
       card: 'ke',
       term: '携帯',

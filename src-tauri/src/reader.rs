@@ -15,10 +15,13 @@ pub fn begin(c: &mut Connection, p: &Value) -> Result<Value> {
     let owner = required(p, "session")?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let works = rows(&tx,
-        "SELECT w.*,l.plan partPlan,pt.number part,f.digest fileRevision,j.revision processingRevision
+        "SELECT w.*,l.plan partPlan,pt.number part,f.digest fileRevision,j.revision processingRevision,
+         CASE WHEN w.kind='Vídeo' THEN i.local END identity,
+         CASE WHEN w.kind='Vídeo' THEN COALESCE(CASE WHEN i.state='manual' THEN i.result END, a.metadata, i.result) END metadata
          FROM works w LEFT JOIN library_decisions l ON l.work=w.id
          LEFT JOIN parts pt ON pt.work=w.id LEFT JOIN files f ON f.work=w.id
          LEFT JOIN jobs j ON j.work=w.id
+         LEFT JOIN catalog a ON a.work=w.id LEFT JOIN identifications i ON i.work=w.id
          WHERE w.id=? AND w.kind!='Estudo'
          AND NOT EXISTS (SELECT 1 FROM settings WHERE key='trash:'||w.id)", [key])?;
     ensure!(works[0].is_object(), "Obra indisponível nesta coleção.");

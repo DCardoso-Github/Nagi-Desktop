@@ -1,3 +1,4 @@
+import { ChapterActions, observeVideos } from '../src/ChapterControls'
 import {CloudSync} from '../src/CloudSync'
 import {SettingsNav} from '../src/ControlCenter'
 import { ClipDetails } from '../src/ClipDetails'
@@ -118,7 +119,13 @@ if(['manga','interval','narrated','listening','origin','cloud'].includes(mode))d
 if(mode==='interval')saveTracks('tv',{delay:0.5})
 const video={...work,id:'tv',kind:mode==='interval'?'Vídeo':'Escuta',path:'D:/tv.mkv',title:'氷の上で',position:11,fileRevision:'rev-4',processingRevision:7}
 const demoApi={...api,db:{...api.db,readerSession:'e4'}}
+if(mode==='interval'){
+  observeVideos({...initial,works:[]})
+  observeVideos({...initial,works:[video]})
+}
+const oldVideos=[1,2].map(n=>({...video,kind:'Vídeo',id:'old'+n,part:n,metadata:JSON.stringify({mal:20})}))
 createRoot(document.getElementById('root')).render(
+  mode==='chapters'?<ChapterActions work={oldVideos[0]} items={oldVideos} db={initial}/>:
   mode==='cloud'?<div style={{padding:24}} className="n-settings"><div className="n-heading"><h1>Configurações</h1></div><SettingsNav panel={8} choose={()=>{}}/><div className="settings-content stack"><CloudSync api={demoApi}/></div></div>:
   mode==='origin'?<div style={{padding:32,maxWidth:500}}><ClipDetails example="test"/></div>:
   mode==='interval'||mode==='listening'?<Reader work={video} api={demoApi} exit={()=>{}}/>:

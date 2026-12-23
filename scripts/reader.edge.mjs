@@ -58,6 +58,11 @@ export async function exerciseReader(browser,base){
         if(action==='audioOptions')return []
         if(action==='frequencies'&&location.search==='?narrated')return []
         if(action==='frequencies')return [{dict:'Acento',kind:'pitch',info:JSON.stringify({reading:'れんしゅう',pitches:[{position:0}]})}]
+        if(action==='skipTimes'){
+          (window.analyzed??=[]).push(p)
+          return {results:[{skipType:'ed',interval:{startTime:65,endTime:76},episodeLength:80}]}
+        }
+        if(action==='episodeChapters')return {duration:80,chapters:[{start_time:10,end_time:18,tags:{title:'Opening'}}]}
         if(action==='readerTerms')return {cards:[],examples:[],decks:[{deck:'Imersão'}]}
         const linked=['練習を','続ければ、','きっと上手になる。','もう一度やってみよう。','大丈夫だよ。','うん、頑張るよ！','私も一緒に滑る。','ありがとう。'].map((body,i)=>({s:10+i*2,e:12+i*2,body}))
         if(action==='capture'){window.captured=p;localStorage.setItem('test.clip',JSON.stringify(p.clip));return {created:true}}
@@ -72,7 +77,7 @@ export async function exerciseReader(browser,base){
           {field:'sync',value:JSON.stringify(['冬の朝、静かな町に雪が降っていた。','駅に着いたころには、もう空が明るくなっていた。','「海っていう名前だよ」と先生が言った。','氷の上で何度も転んだ。','それでも、もう一度立ち上がった。','朝の練習を終え、𠮷田さんと午後の練習について話した。','「一緒に滑ると、いつもより楽しいね。」','氷の上を進むたび、冷たい空気が頬に触れた。','きっと、明日もまたここに来る。','その日の夜、次の試合に向けて練習の計画を立てた。'].map((body,i)=>({s:2*i,e:2*i+2,body})))}
         ]}
         if(action==='lookup'&&location.search==='?interval')return [
-          {term:'練習',reading:'れんしゅう',source:'学習辞典',kind:'term',ref:'t/1',definition:'技能を身につけるために繰り返して習うこと。'},
+          {term:'練習',reading:'れんしゅう',source:'JMdict',details:{tags:['n','usually kana',' ']},kind:'term',ref:'t/1',definition:'技能を身につけるために繰り返して習うこと。'},
           {term:'練習',reading:'れんしゅう',source:'学習辞典',kind:'term',ref:'t/2',definition:'<ruby>練<rt>れん</rt>習<rt>しゅう</rt></ruby>を重ねる。'},
         ]
         if(action==='lookup'&&location.search==='?narrated')return [
@@ -89,6 +94,7 @@ export async function exerciseReader(browser,base){
         if(action==='openWork')return {path:'D:/book.txt',content:'最初の行。\nスケートの練習。\n最後の行。'}
         if(action==='annotations')return {chapters:[],pages:[],items:[]}
         if(action==='patterns'||action==='lookup')return []
+        if(action==='mpv'&&p.op==='time'){window.seekTarget=p.value;return true}
         if(action==='mpv'&&p.op==='frame'){
           window.framesRequested.push(p.time)
           if(location.search==='?interval') {
@@ -271,7 +277,23 @@ export async function exerciseReader(browser,base){
       await page.evaluate(()=>document.fonts.ready)
       await page.locator(selector).screenshot({path:out+name+'.png',animations:'disabled'})
     }
+    await go('chapters')
+    await page.locator('.episode-chapters summary').click()
+    await button('Analisar episódio').click()
+    await page.getByText('Encerramento · AniSkip').waitFor()
+    expect(await page.evaluate(()=>window.analyzed)).toEqual([{episode:1,mal:20,duration:80}])
+    await button('Analisar 2 vídeos').click()
+    await page.getByText('2 de 2 vídeos com marcações.').waitFor()
+    expect(await page.evaluate(()=>window.analyzed.map(row=>row.episode))).toEqual([1,1,2])
     await go('interval')
+    const skipOp=button('Pular abertura')
+    await skipOp.waitFor()
+    await cropShot('.cinema','abertura')
+    await skipOp.click()
+    await skipOp.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>window.seekTarget===18)
+    await go('interval')
+    await skipOp.waitFor()
     await button('Ajustes de reprodução').click()
     await cropShot('.reader-sheet','video')
     await button('Legendas').click()
@@ -295,6 +317,14 @@ export async function exerciseReader(browser,base){
     await caption.hover()
     await page.keyboard.press('Shift')
     await page.locator('.minipop .ordinal').nth(1).waitFor()
+    const tags=page.locator('.minipop .wordclass')
+    expect(await tags.allTextContents()).toEqual(['n','usually kana'])
+    for(const [fg,bg] of await tags.evaluateAll(nodes=>nodes.map(el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor])))expect(fg).not.toBe(bg)
+    await cropShot('.minipop','jmdict')
+    await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+    await cropShot('.minipop','jmdict-dark')
+    for(const [fg,bg] of await tags.evaluateAll(nodes=>nodes.map(el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor])))expect(fg).not.toBe(bg)
+    await page.evaluate(()=>document.documentElement.dataset.theme='light')
     await page.keyboard.press('Escape')
     await page.locator('.minipop').waitFor({state:'hidden'})
     await button('Alternar transcrição').click()

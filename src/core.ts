@@ -74,6 +74,7 @@ export type Card = {
   memo?: string | null
 }
 export type Example = {
+  voice_enhanced?: number
   has_clip?: number
   translation?: string
   prompt?: string

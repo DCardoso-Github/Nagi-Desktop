@@ -1,3 +1,4 @@
+import { SkipChapter } from './ChapterControls'
 import {registerReading} from './WindowBehavior'
 import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
 import { adjacentCue } from './subtitleSync'
@@ -1589,6 +1590,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                   </button>
                 )}
               </div>
+              {!listening && !drawer && !panel && !drill && !dialog && !tool && !preview &&
+                <SkipChapter work={w} db={api.db} t={t} jump={moveTo} />}
             </Player>
             {drawer === 'tracks' && (
               <TrackMenu

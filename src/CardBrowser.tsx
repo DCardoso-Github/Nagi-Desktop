@@ -3,7 +3,7 @@ import { AudioBatch } from './AudioBatch'
 import { AudioLines } from 'lucide-react'
 import { useEffect } from 'react'
 import { useCardTrash } from './CardTrash'
-import { CardFields, fields } from './CardFields'
+import { CardFields, editPayload, fields } from './CardFields'
 import { Trash2, RotateCcw, Maximize2, Minimize2, CalendarDays, Activity, Library, GraduationCap, BookOpen, CalendarPlus, CircleCheck, CircleX, CalendarClock, Sparkles, Brain, ListChecks, PencilLine } from 'lucide-react'
 import { useState, useMemo, useRef, useDeferredValue } from 'react'
 import {
@@ -141,6 +141,17 @@ export function CardBrowser({
   const pageIds = page.flat().map((c) => c.id)
   const all = pageIds.length > 0 && pageIds.every((id) => picked.has(id))
   const form = card && (drafts[card.id] ?? fields(card))
+  const previewDb = useMemo(() => {
+    if (!preview) return db
+    const changes = new Map(preview.flatMap(c=>drafts[c.id]?.exampleEdits??[]).map(e=>[e.id,e]))
+    if(!changes.size)return db
+    return {...db,examples:db.examples.map(ex=>{
+      const patch=changes.get(ex.id)
+      if(!patch||patch.offset16<0)return ex
+      const {variant,...text}=patch
+      return {...ex,...text,voice:variant?.file??ex.voice}
+    })}
+  }, [db,preview,drafts])
   function reset(n = 0) {
     move(n)
     choose('')
@@ -580,7 +591,7 @@ export function CardBrowser({
             onSubmit={(e) => {
               e.preventDefault()
               apply(
-                () => call('edit', { card: card.id, ...form, deck: form.deck.trim() }),
+                () => call('edit', { card: card.id, ...editPayload(form) }),
                 () => discard(card.id),
               )
             }}
@@ -604,9 +615,20 @@ export function CardBrowser({
                   Ver os {active.length} cartões deste termo
                 </button>
               )}
-              <CardFields key={card.id+revision} db={db} card={card} form={form} change={v=>edit({...drafts,[card.id]:v})}/>
+              <CardFields key={card.id+revision} db={db} card={card} form={form} change={v=>{
+                const initial=fields(card)
+                const clean=!v.exampleEdits.length && Object.entries(initial).every(([key,value])=>
+                  key==='exampleEdits'||v[key as keyof typeof v]===value)
+                edit(previous=>{
+                  const changed={...previous}
+                  if(clean)delete changed[card.id]
+                  else changed[card.id]=v
+                  return changed
+                })
+              }}/>
             </div>
             <footer>
+              {drafts[card.id]&&<small className="example-pending">Alterações pendentes</small>}
               <button
                 className="textbtn"
                 type="button"
@@ -636,7 +658,7 @@ export function CardBrowser({
       {targets && <AudioBatch api={api} cards={targets} close={()=>audio(undefined)}/>}
       {preview && (
         <CardExplorer
-          api={api}
+          api={{...api,db:previewDb}}
           entry={{ card: {...preview[0],...drafts[preview[0].id]} }}
           grouped={grouped}
           selection={preview.map(c=>({...c,...drafts[c.id]}))}

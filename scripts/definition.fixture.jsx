@@ -55,6 +55,7 @@ function recording() {
   return URL.createObjectURL(new Blob([data], { type: 'audio/wav' }))
 }
 const audio = recording()
+window.testAudio = recording()
 const card = {
   term: '携帯',
   reading: 'けいたい',
@@ -90,6 +91,7 @@ const db = {
       target: '携帯',
       offset16: 3,
       voice: audio,
+      has_clip: 1,
       translation: 'tradução',
       prompt: 'teste',
       focus: 'teste',

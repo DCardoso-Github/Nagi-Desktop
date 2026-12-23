@@ -1,0 +1,141 @@
+import { it, expect } from 'vitest'
+import { detectChapters, createChapterIndex, activeChapter } from '../src/episodeChapters.js'
+
+const chapter = (title, start_time, end_time) => ({ tags: { title }, start_time, end_time })
+const probe = {
+  duration: 1440,
+  chapters: [
+    chapter('前編', 0),
+    chapter('OP 2', '52.25'),
+    chapter('本編', 142),
+    chapter('エンディング', 1290, 1390),
+    chapter('次回予告', 1380),
+  ],
+}
+const remote = (skipType, startTime, endTime, episodeLength = 1440) => ({
+  skipType,
+  interval: { startTime, endTime },
+  episodeLength,
+})
+const job = { id: 'episode', file: 'rev-1', episode: 3, mal: 123, online: true }
+function store() {
+  const saved = new Map()
+  return {
+    getItem: (k) => saved.get(k),
+    setItem: (k, v) => saved.set(k, v),
+    removeItem: (k) => saved.delete(k),
+  }
+}
+
+it('uses named chapters and keeps both cold opens and post-credit scenes', () => {
+  const marks = detectChapters(probe)
+  expect(marks).toEqual([
+    { source: 'file', type: 'op', start: 52.25, end: 142 },
+    { source: 'file', type: 'ed', start: 1290, end: 1380 },
+  ])
+  expect(activeChapter(marks, 52.24)).toBeUndefined()
+  expect(activeChapter(marks, 52.25)).toBe(marks[0])
+  expect(activeChapter(marks, 142)).toBeUndefined()
+  expect(activeChapter(marks, 1379)).toBe(marks[1])
+  expect(activeChapter(marks, 1380)).toBeUndefined()
+})
+it('fills only missing compatible intervals, preferring the closest cut', () => {
+  const local = { ...probe, chapters: probe.chapters.slice(0, 3) }
+  const data = [
+    remote('op', 11, 101),
+    remote('ed', 1310, 1400, 1121),
+    remote('ed', 1305, 1395, 1448),
+    remote('ed', 1295, 1385),
+  ]
+  expect(detectChapters(local, data)).toEqual([
+    detectChapters(probe)[0],
+    { type: 'ed', start: 1295, end: 1385, source: 'aniskip' },
+  ])
+  expect(detectChapters(local, [remote('ed', 140, 230)])).toHaveLength(1)
+})
+it('does not guess from blank labels, composite sections, bad durations or recaps', () => {
+  const chapters = [
+    'Episode 1',
+    'Prologue',
+    'Post-ED',
+    'OP / ED',
+    'OP + ED',
+    'ED preview',
+    '',
+    'Opening',
+  ].map((name, i) => chapter(name, i * 90))
+  expect(
+    detectChapters({ duration: 1440, chapters }, [
+      remote('op', -1, 90),
+      remote('ed', 1390, 1480),
+      remote('recap', 0, 20),
+    ]),
+  ).toEqual([])
+})
+it('handles different languages and numbered openings', () => {
+  for (const title of ['オープニング', 'Opening Credits', 'Abertura', 'OP1', 'NCOP', 'Intro', 'ＯＰ']) {
+    expect(detectChapters({ duration: 800, chapters: [chapter(title, 0, 90)] })[0].type).toBe('op')
+  }
+  for (const title of ['エンディング', 'Ending', 'Encerramento', 'ED2', 'NCED', 'End Credits']) {
+    expect(detectChapters({ duration: 800, chapters: [chapter(title, 690, 780)] })[0].type).toBe('ed')
+  }
+})
+it('observes imports, coalesces scans, and keeps cached marks across restarts', async () => {
+  const events = [],
+    storage = store()
+  const api = async (action, payload) => {
+    events.push([action, payload])
+    return probe
+  }
+  const index = createChapterIndex(api, storage)
+  index.observe([{ ...job, id: 'old' }])
+  expect(events).toHaveLength(0)
+  index.observe([job])
+  await Promise.all([index.analyze(job), index.analyze(job, true)])
+  expect(events.map(([action]) => action)).toEqual(['episodeChapters'])
+  const again = createChapterIndex(api, storage)
+  expect(again.read(job).marks).toHaveLength(2)
+  expect(again.read({ ...job, online: false }).marks).toHaveLength(2)
+  expect(again.read({ ...job, file: 'rev-2' })).toBeUndefined()
+  await again.analyze(job)
+  expect(events).toHaveLength(1)
+  await again.analyze(job, true)
+  expect(events).toHaveLength(2)
+})
+it('keeps media local, requires both IDs, and retains marks when offline', async () => {
+  const queries = []
+  let error = false
+  const api = async (action, payload) => {
+    if (action === 'episodeChapters') return { duration: '1440.00', chapters: [] }
+    queries.push(payload)
+    if (error) throw Error()
+    return { results: [remote('op', 22, 112)] }
+  }
+  const index = createChapterIndex(api, store())
+  for (const change of [{ online: false }, { episode: 0 }, { mal: 0 }, { episode: 1.5 }]) {
+    await index.analyze({ ...job, ...change }, true)
+  }
+  expect(queries).toHaveLength(0)
+  const result = await index.analyze(job, true)
+  expect(queries).toEqual([{ mal: 123, episode: 3, duration: 1440 }])
+  error = true
+  const retry = await index.analyze(job, true)
+  expect(retry.issue).toBe('network')
+  expect(retry.marks).toEqual(result.marks)
+})
+
+it('resumes an interrupted import without reprocessing other videos', async () => {
+  const storage = store()
+  const first = createChapterIndex(() => new Promise(() => {}), storage)
+  first.observe([])
+  first.observe([job])
+  const seen = []
+  const resumed = createChapterIndex(async (_, data) => {
+    seen.push(data.id)
+    return probe
+  }, storage)
+  resumed.observe([job, { ...job, id: 'older' }])
+  await resumed.analyze(job)
+  expect(seen).toEqual(['episode'])
+  expect(resumed.read(job).marks).toHaveLength(2)
+})

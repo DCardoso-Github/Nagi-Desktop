@@ -30,6 +30,10 @@ pub(super) fn request_bytes(
         "Nagi-Personal/0.2",
         "--globoff",
     ]);
+    // AniSkip returns a JSON result with HTTP 404 for episodes without marks.
+    if url.starts_with("https://api.aniskip.com/v2/skip-times/") {
+        child.arg("--no-fail");
+    }
     let mut auth = header;
     if auth.is_some() {
         ensure!(

@@ -1,3 +1,4 @@
+import { ChapterActions } from './ChapterControls'
 import {MonitorSmartphone} from 'lucide-react'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
@@ -276,6 +277,7 @@ export function WorkPage({
           </div>
         </div>
       </section>
+      {w.kind==='Vídeo' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
       <div className="subtabs">
         {[parts, 'Visão geral', 'Cartões', 'Histórico'].map((name) => (
           <button
