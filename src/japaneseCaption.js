@@ -46,3 +46,18 @@ export function phrases(value) {
   }
   return result
 }
+
+/** Keep the selected occurrence, including after supplementary characters.
+ * Measure the cleaned prefix so removed spaces are not counted. */
+export function correctCaption(value, word, offset16) {
+  const sentence = cleanSubtitle(value)
+  const target = cleanSubtitle(word)
+  if (!sentence || !target) return null
+  const start = offset16 >= 0 && value.startsWith(word,offset16) ? offset16 : value.indexOf(word)
+  const anchor = start < 0 ? 0 : cleanSubtitle(value.slice(0,start)).length
+  let best = -1
+  for(let i=sentence.indexOf(target);i>=0;i=sentence.indexOf(target,i+1)){
+    if(best < 0 || Math.abs(i-anchor) < Math.abs(best-anchor)) best = i
+  }
+  return best < 0 ? null : {sentence,target,offset16:best}
+}

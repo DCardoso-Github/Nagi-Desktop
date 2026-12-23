@@ -22,9 +22,39 @@ import {
   Tags,
   TextCursorInput,
 } from 'lucide-react'
-import { type Card, type Data, type Example, url } from './core'
+import { type Card, type Data, type Example, url, call, notifyError } from './core'
+import { correctCaption } from './japaneseCaption'
 
-type Fragment = Pick<Example, 'id' | 'sentence' | 'target' | 'offset16'>
+type Variant = {mode:'enhanced'|'original',file:string}
+type Fragment = Pick<Example, 'id' | 'sentence' | 'target' | 'offset16'> & {voiceMode?: Variant['mode']}
+
+function VoiceComparison({ex,mode,select}:{ex:Example,mode?:Variant['mode'],select:(mode?:Variant['mode'])=>void}) {
+  const [other,setOther]=useState<Variant>()
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  async function prepare(){
+    setBusy(true)
+    setError('')
+    try { setOther(await call<Variant>('voiceVariant',{example:ex.id})) }
+    catch(e){setError(notifyError(e))}
+    finally { setBusy(false) }
+  }
+  const label=other?.mode==='original'?'Áudio original':'Voz realçada'
+  return <>
+    <CardAudio label="Áudio atual" file={ex.voice} />
+    {other && <CardAudio label={label} file={other.file}/>}
+    <div className="line filters">
+      {!other && <button type="button" className="secondary" disabled={busy} onClick={prepare}>
+        {busy?'Preparando áudio…':'Comparar voz e original'}
+      </button>}
+      {other && <button type="button" className={mode?'secondary':'primary'} onClick={()=>select(mode?undefined:other.mode)}>
+        {mode?'Manter áudio atual':other.mode==='original'?'Restaurar original':'Usar voz realçada'}
+      </button>}
+      {mode && <small role="status">{mode==='original'?'Áudio original':'Voz realçada'} ao salvar</small>}
+      {error && <small role="alert">{error}</small>}
+    </div>
+  </>
+}
 export const fields = (c: Card) => ({
   definitionRich: c.definitionRich || '',
   term: c.term,
@@ -167,7 +197,7 @@ export function CardFields({
         ) : (
           examples.map((ex, i) => {
             const { id, sentence, target, offset16 } = ex
-            const item = form.exampleEdits.find((f) => f.id === id) || { id, sentence, target, offset16 }
+            const item: Fragment = form.exampleEdits.find((f) => f.id === id) || { id, sentence, target, offset16 }
             const positions = hits(item.sentence, item.target)
             const save = (patch: Partial<Fragment>) => {
               const next = { ...item, ...patch }
@@ -190,12 +220,27 @@ export function CardFields({
                 {ex.tts && ex.sentence === item.sentence && (
                   <small>VOICEVOX:{ex.tts === 3 ? 'ずんだもん' : '四国めたん'}</small>
                 )}
-                {ex.voice && (!ex.synth || (ex.tts && ex.sentence === item.sentence)) ? (
+                {ex.voice && !ex.synth ? (
+                  <VoiceComparison key={ex.voice} ex={ex} mode={item.voiceMode} select={voiceMode=>save({voiceMode})}/>
+                ) : ex.voice && ex.tts && ex.sentence === item.sentence ? (
                   <CardAudio label="Áudio da frase" file={ex.voice} />
                 ) : (
                   <Listen file="" label="Ouvir com VOICEVOX" phrase={item.sentence} msg={msg} />
                 )}
                 {!!ex.has_clip && <ClipDetails key={ex.id} example={ex.id}/>}
+                <div className="line filters">
+                  <button type="button" className="secondary" onClick={()=>{
+                    const fix=correctCaption(item.sentence,item.target,item.offset16)
+                    if(!fix) return msg('Confira o trecho destacado antes de corrigir.')
+                    if(fix.sentence===item.sentence && fix.target===item.target) return msg('A frase já está formatada.')
+                    save(fix)
+                    msg('Confira o texto e o destaque antes de salvar.')
+                  }}>Corrigir formatação</button>
+                  {item.sentence!==sentence && <button type="button" className="ghost" onClick={()=>{
+                    save({sentence,target,offset16})
+                    msg('')
+                  }}>Restaurar texto</button>}
+                </div>
                 {notice && <small role="status">{notice}</small>}
                 {positions.includes(start) && (
                   <p lang="ja">

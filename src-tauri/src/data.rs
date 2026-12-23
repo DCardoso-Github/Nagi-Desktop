@@ -59,6 +59,9 @@ pub fn open(root: &Path) -> Result<Connection> {
     c.execute_batch(reader::SCHEMA)?;
     c.execute_batch(capture::SCHEMA)?;
     c.execute_batch(editorial::SCHEMA)?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS voice_variants(
+        example TEXT PRIMARY KEY REFERENCES examples(id) ON DELETE CASCADE,
+        original TEXT NOT NULL, enhanced TEXT NOT NULL)")?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS library_decisions(
         work TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
         plan TEXT NOT NULL, batch TEXT, external INTEGER NOT NULL DEFAULT 0
@@ -708,6 +711,20 @@ pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
             let sentence = text(e,"sentence");
             let word = text(e,"target");
             let start = e["offset16"].as_i64().unwrap_or(-1);
+            if let Some(mode) = e["voiceMode"].as_str() {
+                let (current, original, enhanced): (String,String,String) = tx.query_row(
+                    "SELECT e.voice,v.original,v.enhanced FROM examples e JOIN voice_variants v ON v.example=e.id
+                     WHERE e.id=? AND e.card=? AND e.synth=0", params![id,key],
+                     |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+                let next = match mode {
+                    "enhanced" if current == original => enhanced,
+                    "original" if current == enhanced => original,
+                    _ => anyhow::bail!("O áudio mudou. Reabra o cartão para comparar."),
+                };
+                ensure!(Path::new(&next).is_file(), "Prévia indisponível. Prepare o áudio novamente.");
+                tx.execute("UPDATE examples SET voice=? WHERE id=?",params![next,id])?;
+                tx.execute("UPDATE example_source SET lock_voice=1 WHERE example=?", [id])?;
+            }
             if old != sentence || word != target || start != offset {
                 let utf16:Vec<_> = sentence.encode_utf16().collect();
                 let selected:Vec<_> = word.encode_utf16().collect();

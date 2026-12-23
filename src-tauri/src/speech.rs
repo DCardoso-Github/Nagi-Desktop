@@ -147,10 +147,10 @@ fn gain(samples: &[f32], log: &str) -> f32 {
     10f64.powf(db.min(-1.8 - peak_db) / 20.) as f32
 }
 
-fn wave(samples: &[f32], multiplier: f32) -> Vec<u8> {
+fn wave(samples: &[f32], multiplier: f32, pad: bool) -> Vec<u8> {
     // Guard the first and last syllables when a device wakes up or the
     // reader resumes. Fade only the outer 5 ms, never the pauses within.
-    let (lead, tail) = (RATE / 20, RATE / 10);
+    let (lead, tail) = if pad { (RATE / 20, RATE / 10) } else { (0,0) };
     let fade = (RATE / 200).min(samples.len() / 4).max(1);
     let bytes = 2 * (lead + samples.len() + tail);
     let mut out = Vec::with_capacity(44 + bytes);
@@ -199,9 +199,51 @@ pub fn extract_with_voice(
     } else {
         (pcm, log)
     };
+    encode(root,&pcm,&log,true)
+}
+
+// Prepare a local A/B comparison. Only a card edit can select the other version.
+pub fn variant(root: &Path, db: &rusqlite::Connection, id: &str) -> Result<serde_json::Value> {
+    use rusqlite::{params, OptionalExtension};
+    use serde_json::json;
+    let voice: String = db.query_row("SELECT voice FROM examples WHERE id=? AND synth=0 AND voice<>''",
+        [id], |r| r.get(0)).optional()?.context("Este exemplo não tem uma gravação.")?;
+    let cache = db.query_row(
+        "SELECT original,enhanced FROM voice_variants WHERE example=?", [id],
+        |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;
+    if let Some((original,enhanced)) = &cache {
+        if &voice == enhanced {
+            ensure!(Path::new(&original).is_file(), "A gravação original não está neste dispositivo.");
+            return Ok(json!({"mode":"original","file":original}));
+        }
+        if &voice == original && Path::new(enhanced).is_file() {
+            return Ok(json!({"mode":"enhanced","file":enhanced}));
+        }
+    }
+    let path = super::media::verify_file(&voice,&["wav","mp3","m4a","aac","flac","webm","ogg","oga","opus","wma","mp4"])?;
+    let probe = cmd("ffprobe").args(["-v","error","-show_entries","format=duration","-of","csv=p=0"])
+        .arg(&path).output()?;
+    let duration: f64 = String::from_utf8_lossy(&probe.stdout).trim().parse().context("Duração indisponível.")?;
+    bounds(0.,duration,true)?;
+    let (pcm,log) = decode(&path,0,0.,duration,center_available(&path,0),true,true)?;
+    ensure!(pcm.iter().any(|s| s.abs()>0.00001), "Não foi possível realçar esta gravação.");
+    let file = encode(root,&pcm,&log,false)?;
+    let saved = db.execute("INSERT INTO voice_variants(example,original,enhanced)
+        SELECT id,voice,?3 FROM examples WHERE id=?1 AND voice=?2
+        ON CONFLICT(example) DO UPDATE SET original=excluded.original, enhanced=excluded.enhanced
+        WHERE voice_variants.enhanced=?4",params![id,voice,file,cache.map(|(_,f)| f)]);
+    if !matches!(saved,Ok(1)) {
+        let _=fs::remove_file(&file);
+        saved?;
+        anyhow::bail!("O áudio mudou. Reabra o cartão.");
+    }
+    Ok(json!({"mode":"enhanced","file":file}))
+}
+
+fn encode(root:&Path, pcm:&[f32], log:&str, pad:bool) -> Result<String> {
     let target = root.join("media").join(format!("{}.wav", Uuid::new_v4()));
     let mut file = fs::File::create_new(&target)?;
-    if let Err(e) = file.write_all(&wave(&pcm, gain(&pcm, &log))) {
+    if let Err(e) = file.write_all(&wave(pcm, gain(pcm, log),pad)) {
         drop(file);
         let _ = fs::remove_file(&target);
         return Err(e.into());
@@ -272,7 +314,7 @@ mod tests {
         assert!(gain(&quiet, "I: -37 LUFS\nPeak: -2 dBFS") < 1.03);
         assert_eq!(gain(&[0.; 100], ""), 1.);
         assert!(gain(&quiet, "") > 1.);
-        let wav = wave(&quiet, g);
+        let wav = wave(&quiet, g,true);
         assert_eq!(wav.len(), 44 + 2 * (100 + RATE * 15 / 100));
         assert!(wav[44..44 + RATE / 10].iter().all(|v| *v == 0));
         assert!(wav[wav.len() - RATE / 5..].iter().all(|v| *v == 0));

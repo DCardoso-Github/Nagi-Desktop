@@ -1393,6 +1393,23 @@ fn narrated_novel_keeps_line_index_and_extracts_continuous_audio() -> Result<()>
     let manual = speech::extract(&root,&file,0.3,1.1,0,true)?;
     assert!((decoded_voice(&manual)?.len() as f64/48000. - 0.95).abs() < 0.024);
     assert_eq!(original,std::fs::read(file)?);
+    let id=required(&row,"example")?;
+    let (card,sentence,target,offset):(String,String,String,i64)=c.query_row(
+        "SELECT card,sentence,target,offset16 FROM examples WHERE id=?",[id],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    let active=|c:&Connection| c.query_row("SELECT voice FROM examples WHERE id=?",[id],|r|r.get::<_,String>(0));
+    let preview=speech::variant(&root,&c,id)?;
+    assert_eq!(active(&c)?,path);
+    assert_eq!(speech::variant(&root,&c,id)?,preview);
+    let change=|mode:&str| json!({"card":card,"reading":"てすと","exampleEdits":[{
+        "id":id,"sentence":sentence,"target":target,"offset16":offset,"voiceMode":mode}]});
+    data::modify(&mut c,&change("enhanced"))?;
+    assert_ne!(active(&c)?,path);
+    assert!(decoded_voice(&active(&c)?)?.len().abs_diff(sound.len()) < 2400);
+    assert!(data::modify(&mut c,&change("enhanced")).is_err());
+    assert_eq!(speech::variant(&root,&c,id)?["mode"],"original");
+    data::modify(&mut c,&change("original"))?;
+    assert_eq!(decoded_voice(&active(&c)?)?,sound);
     Ok(())
 }
 

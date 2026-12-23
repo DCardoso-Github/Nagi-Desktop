@@ -220,6 +220,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
     let mut c = data::open(root)?;
     Ok(match action {
         "addMissingAudio" => card_media::add_audio(root,&mut c,p)?,
+        "voiceVariant" => speech::variant(root,&c,required(p,"example")?)?,
         "accelerator" => accelerator::status(root, &mut c, p)?,
         "mangaOcr" => manga::detect(root, &c, p)?,
         "library" => library::action(root, &mut c, p, app)?,

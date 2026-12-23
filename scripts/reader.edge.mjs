@@ -240,7 +240,12 @@ export async function exerciseReader(browser,base){
     await page.locator('.minipop .popdef').first().waitFor()
     const context=page.locator('.minipop .popcontext mark').first()
     await context.waitFor()
-    expect(await context.evaluate(el=>el.previousSibling?.textContent)).toBe('朝の練習を終え、𠮷田さんと午後の')
+    expect(await context.evaluate(el=>{
+      const before=document.createRange()
+      before.selectNodeContents(el.closest('.jp-sentence'))
+      before.setEndBefore(el)
+      return before.toString()
+    })).toBe('朝の練習を終え、𠮷田さんと午後の')
     await shot('consulta')
     await page.keyboard.press('Escape')
     await page.locator('.minipop').waitFor({state:'hidden'})

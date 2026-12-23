@@ -16,7 +16,8 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
   let browser
   try {
     await server.listen()
-    browser=await chromium.launch({channel:'msedge',headless:true})
+    browser=await chromium.launch({channel:process.env.NAGI_TEST_CHROMIUM?'':'msedge',headless:true,
+      executablePath:process.env.NAGI_TEST_CHROMIUM||undefined})
     await exerciseQuality(browser,server.resolvedUrls.local[0])
     await exerciseImport(browser,server.resolvedUrls.local[0])
     const page=await browser.newPage({viewport:{width:1366,height:768},reducedMotion:'reduce'})

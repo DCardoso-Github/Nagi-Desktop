@@ -8,6 +8,7 @@ use std::{collections::{HashMap,HashSet},fs,io};
 const CARDS:&str="Cartões";
 const DETACHED:&str="Sem vínculo";
 const REFERENCES:&str="SELECT word_audio FROM cards UNION ALL SELECT voice FROM examples
+    UNION ALL SELECT original FROM voice_variants UNION ALL SELECT enhanced FROM voice_variants
     UNION ALL SELECT image FROM examples UNION ALL SELECT path FROM anki_media
     UNION ALL SELECT path FROM works UNION ALL SELECT subtitle FROM works
     UNION ALL SELECT cover FROM works UNION ALL SELECT cover FROM identifications
@@ -229,6 +230,13 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
         };
         if source!=target {
             tx.prepare_cached(updates[field])?.execute(params![target.to_string_lossy(),row])?;
+            if field==1 {
+                tx.execute("UPDATE voice_variants SET
+                    original=CASE WHEN original=?1 THEN ?2 ELSE original END,
+                    enhanced=CASE WHEN enhanced=?1 THEN ?2 ELSE enhanced END
+                    WHERE example=(SELECT id FROM examples WHERE rowid=?3)",
+                    params![path,target.to_string_lossy(),row])?;
+            }
         }
     }
     Ok(count)

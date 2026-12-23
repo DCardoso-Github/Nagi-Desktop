@@ -18,3 +18,13 @@ it('never writes wrapping characters or shifts UTF-16 targets when joining cues'
   expect(parts.every(p=>!/[（「『]$/u.test(p)&& !/^[、。！？）」』]/u.test(p))).toBe(true)
   expect(parts.join('').slice(span.offsets[1]+rows[1].body.indexOf('健康'))).toBe('健康ですか？')
 })
+
+import {correctCaption} from './japaneseCaption.js'
+it('preserva a segunda ocorrência e os deslocamentos UTF-16 nos cartões',()=>{
+  const text='）𠮷田は 練習を終え、午後の\n練習です。'
+  expect(correctCaption(text,'練習',text.lastIndexOf('練習'))).toEqual({
+    sentence:'𠮷田は練習を終え、午後の練習です。', target:'練習', offset16:'𠮷田は練習を終え、午後の'.length
+  })
+  expect(correctCaption('機\n会を作る','機\n会',0)?.target).toBe('機会')
+  expect(correctCaption('またね！','失敗',0)).toBeNull()
+})
