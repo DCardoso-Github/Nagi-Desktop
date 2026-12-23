@@ -161,15 +161,11 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "packQuery" => return packs::query(root, p),
         "article" => return articles::read(root, p),
         "explore" => return catalog::search(p),
+        "catalogCover" => return Ok(json!(catalog::preview_cover(required(p,"cover")?)?)),
         "extractText" => return study::file_text(p, app),
         "writeSrt" => return study::export(p),
         "jlpt" => {
             let d = dict::db(root)?;
-            let words = rows(
-                &d,
-                "SELECT term,reading,level FROM levels ORDER BY term,reading",
-                [],
-            )?;
             let grammar = rows(
                 &d,
                 "SELECT term,substr(definition,1,520) definition,dict,
@@ -179,7 +175,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
                  ORDER BY COALESCE(p.priority,99999),term,t.rowid",
                 [],
             )?;
-            return Ok(json!({"words":words,"grammar":grammar}));
+            return Ok(json!({"grammar":grammar}));
         }
         "levels" => {
             return rows(

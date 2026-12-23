@@ -99,8 +99,11 @@ pub fn identify(
     let work = required(p, "work")?;
     let (file, k, _) = data::work(c, work)?;
     let path = Path::new(&file);
-    ensure!(path.is_file(), "A obra não está disponível");
-    match required(p, "op")? {
+    let op = required(p, "op")?;
+    if matches!(op, "rename" | "probe" | "bookCover") {
+        ensure!(path.is_file(), "A obra não está disponível");
+    }
+    match op {
         "rename" => {
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             ensure!(
@@ -217,7 +220,9 @@ pub fn identify(
                         .exists(params![work,key,required(target,"previous")?,k])?;
                     ensure!(compatible && key!=work && text(&target["local"],"kind")==k,
                       "Uma parte mudou de edição ou já possui uma escolha. Confira a seleção.");
-                    renames.push((key,text(target,"copyTitle")));
+                    if Path::new(&data::work(&tx,key)?.0).is_file() {
+                        renames.push((key,text(target,"copyTitle")));
+                    }
                     tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover)
                       VALUES(?,?,?,'manual',?,?)",params![key,target["local"].to_string(),
                         p["result"].to_string(),p["suggestions"].to_string(),cover])?;
@@ -225,7 +230,7 @@ pub fn identify(
             }
             tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover) VALUES(?,?,?,?,?,?)",params![work,p["local"].to_string(),chosen.map(Value::to_string),state,p["suggestions"].to_string(),cover])?;
             // Keep unconfirmed matches and external files untouched.
-            if chosen.is_some() && matches!(state,"matched"|"manual") {
+            if path.is_file() && chosen.is_some() && matches!(state,"matched"|"manual") {
                 renames.push((work,text(p,"copyTitle")));
             }
             library::managed::finish_titles(tx,&renames)?;
@@ -384,8 +389,7 @@ pub fn search(p: &Value) -> Result<Value> {
     }
     Ok(json!(results))
 }
-fn cache_cover(root: &Path, src: &str) -> Result<String> {
-    use sha2::{Digest, Sha256};
+fn cover_url(src: &str) -> Result<Url> {
     let url = Url::parse(src)?;
     ensure!(
         url.scheme() == "https"
@@ -402,17 +406,31 @@ fn cache_cover(root: &Path, src: &str) -> Result<String> {
             ),
         "Fonte não reconhecida"
     );
+    Ok(url)
+}
+fn cover_data(url: &Url) -> Result<(&'static str, Vec<u8>)> {
+    let data = fetch(url.as_str(), None)?;
+    let mime = if data.starts_with(&[255,216,255]) { "image/jpeg" }
+        else if data.starts_with(b"\x89PNG\r\n\x1a\n") { "image/png" }
+        else if data.starts_with(b"RIFF") && data.get(8..12)==Some(b"WEBP") { "image/webp" }
+        else { bail!("Formato de capa indisponível") };
+    Ok((mime,data))
+}
+// Unconfirmed covers stay in memory. Only a confirmed selection enters the media library.
+pub(super) fn preview_cover(src: &str) -> Result<String> {
+    use base64::{Engine,engine::general_purpose::STANDARD};
+    let (mime,data) = cover_data(&cover_url(src)?)?;
+    Ok(format!("data:{mime};base64,{}", STANDARD.encode(data)))
+}
+pub(super) fn cache_cover(root: &Path, src: &str) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let url = cover_url(src)?;
+    std::fs::create_dir_all(root.join("media"))?;
     let file = root
         .join("media")
         .join(format!("cover-{:x}.jpg", Sha256::digest(src)));
     if !file.exists() {
-        let data = fetch(url.as_str(), None)?;
-        ensure!(
-            data.starts_with(&[255, 216, 255])
-                || data.starts_with(b"\x89PNG\r\n\x1a\n")
-                || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP")),
-            "Formato de capa indisponível"
-        );
+        let (_, data) = cover_data(&url)?;
         std::fs::write(&file, data)?;
     }
     Ok(file.to_string_lossy().into_owned())

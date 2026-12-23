@@ -161,6 +161,7 @@ export function matchTitle(local: Identity, candidates: Candidate[]) {
   const title = canon(local.title)
   const allowed: Record<string, string[]> = {
     Vídeo: ['Anime', 'Série', 'Filme'],
+    Anime: ['Anime'], Série: ['Série', 'Anime'], Filme: ['Filme', 'Anime'],
     Mangá: ['Mangá'],
     Novel: ['Novel'],
     Escuta: ['Novel'],

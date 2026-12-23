@@ -203,7 +203,7 @@ export function WorkPage({
         </button>
         <div className="line">
           {!!w.path&&<button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
-          <IdentityButton w={w} api={api} />
+          <IdentityButton w={w} api={api} labeled />
           <button className="secondary" onClick={() => log()}>
             <NotebookPen />
             Registrar progresso

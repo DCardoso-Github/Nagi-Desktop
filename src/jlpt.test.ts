@@ -32,6 +32,20 @@ describe('Trilha JLPT', () => {
     expect(grammarLevel('[JLPT レベル]\n N4')).toBe('4')
     expect(grammarLevel('N1 + あってのN2')).toBeUndefined()
   })
+  it('fixa as quinze listas e os 2.136 Jōyō mesmo sem dicionários ou cartões',()=>{
+    const items=course(initial)
+    expect(levels.map(level=>areas.map(area=>items.filter(t=>t.level===level&&t.area===area).length))).toEqual([
+      [674,81,84],[630,98,169],[1659,101,387],[1778,123,398],[3070,123,1345],
+    ])
+    expect(new Set(items.map(t=>t.key)).size).toBe(items.length)
+    const joyo=items.filter(t=>t.grade)
+    expect(new Set(joyo.map(t=>t.term)).size).toBe(2136)
+    expect([1,2,3,4,5,6,8].map(g=>joyo.filter(t=>t.grade===g).length)).toEqual([80,160,200,202,193,191,1110])
+    expect(joyo.every(t=>t.strokes && (t.on||t.kun))).toBe(true)
+    expect(joyo.find(t=>t.term==='𠮟')).toBeTruthy()
+    expect(items.find(t=>t.term==='しか〜ない')?.level).toBe('N4')
+    expect(items.find(t=>t.term==='しかない')?.level).toBe('N3')
+  })
   it('distingue leituras e sentidos, agrupando duplicatas no nível e mantendo a prioridade da primeira fonte', () => {
     const idx: Syllabus = {
       words: [
@@ -48,8 +62,9 @@ describe('Trilha JLPT', () => {
     const gram = { ...card('あっての', 'あっての'), kind: 'grammar' }
     const list = course({ ...initial, cards: [c, c, gram] }, idx)
     const vocab = list.filter((t) => t.area === areas[0])
-    expect(coverage(vocab)).toEqual({ total: 3, known: 1, learning: 0, percent: 33 })
-    expect(vocab[0].cards).toBe(2)
+    expect(coverage(vocab)).toEqual({ total: 7811, known: 1, learning: 0, percent: 0 })
+    expect(vocab.find(t=>t.key==='v生|なま')).toMatchObject({cards:2,level:'N3'})
+    expect(list.map(t=>[t.key,t.level])).toEqual(course(initial).map(t=>[t.key,t.level]))
     expect(list.find((t) => t.area === 'Kanji' && t.term === '生')).toMatchObject({
       level: 'N5',
       status: 'Aprendendo',

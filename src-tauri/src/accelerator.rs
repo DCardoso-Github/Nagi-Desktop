@@ -46,8 +46,17 @@ pub fn manga_models(root: &Path) -> PathBuf {
     }
     root.join("manga")
 }
+pub fn subthx(root: &Path) -> Result<PathBuf> {
+    let local = components::directory(root).join("SubThx");
+    if Audio::Cpu.available(&local) { return Ok(local); }
+    Ok(crate::portable::directory()?.join("SubThx"))
+}
 fn libraries(base: &Path) -> [PathBuf; 2] {
-    let nvidia = base.join("CUDA/runtime/Lib/site-packages/nvidia");
+    let nvidia = if base.ends_with("componentes-022") {
+        base.join("cuda13/nvidia")
+    } else {
+        base.join("CUDA/runtime/Lib/site-packages/nvidia")
+    };
     [nvidia.join("cu13/bin/x86_64"), nvidia.join("cudnn/bin")]
 }
 pub fn child_path(dirs: impl IntoIterator<Item = PathBuf>) -> Result<std::ffi::OsString> {
@@ -305,14 +314,15 @@ pub fn status(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
         tx.commit()?;
     }
     let base = crate::portable::directory()?;
-    let dir = base.join("SubThx");
+    let dir = subthx(root)?;
+    let audio_ready = dir.parent().is_some_and(runtime) && Cpu.available(&dir);
     let gpu = query().unwrap_or_default();
     let ready = runtime(&base) && gpu.total > 0;
     let local=local_gpu(root).is_some() && gpu.total>0;
     Ok(json!({"name":gpu.name,"total":gpu.total,"free":gpu.free,
         "local":local,"alignment":(local && components::directory(root).join("alignment/forced_aligner.onnx").is_file()) || (ready && base.join("Alinhamento/forced_aligner.onnx").is_file()),
         "manga":has(&manga_models(root), &["model.onnx","vocab.json"]) && (local || (ready&&has(&base,&["CUDA/detector.onnx","CUDA/runtime/Scripts/python.exe"]))),
-        "kanaria":ready&&Cpu.available(&dir)&&Kanaria(1).available(&dir),"kitsune":ready&&Cpu.available(&dir)&&Kitsune(1).available(&dir),
+        "kanaria":audio_ready&&gpu.total>0&&Kanaria(1).available(&dir),"kitsune":audio_ready&&gpu.total>0&&Kitsune(1).available(&dir),
         "device":preference(c,"computeDevice")?,"model":preference(c,"speechModel")?}))
 }
 

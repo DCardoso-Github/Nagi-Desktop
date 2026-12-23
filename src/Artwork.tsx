@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { call, url, type Work } from './core'
 
 export function coverOf(w: Work) {
-  const local = w.cover || w.autoCover
+  const local = (w.identification === 'manual' && w.autoCover) || w.cover || w.autoCover
   return local ? url(local) : undefined
 }
 export function Artwork({ work: w }: { work: Work }) {

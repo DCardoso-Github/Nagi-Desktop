@@ -33,6 +33,7 @@ const active = (r: Receipt) => !r.trashed
 
 export function useBatchImport({ api, paths, close }: ImportProps) {
   const [rows, set] = useState<ImportRow[]>([])
+  const [newIds, reviewNew] = useState<string[]>([])
   const [receipts, record] = useState<Receipt[]>([])
   const [status, say] = useState('')
   const [error, fail] = useState('')
@@ -253,10 +254,12 @@ export function useBatchImport({ api, paths, close }: ImportProps) {
       }
       set(result)
       const pendingRows = result.filter(pending)
+      const newDigests = new Set(items.map(row => row.inspection!.digest))
       if (pendingRows.length) await persist(pendingRows)
       else await dismiss(batch, checkpoint.current)
       wake()
       await api.refresh()
+      if (!stop.current) reviewNew(journal.filter(i => !i.trashed && newDigests.has(i.digest)).map(i => i.work))
       say(
         pendingRows.length
           ? (stop.current ? 'Importação interrompida. ' : '') + 'Pendências salvas neste dispositivo.'
@@ -290,6 +293,7 @@ export function useBatchImport({ api, paths, close }: ImportProps) {
   }
   return {
     catalog,
+    newIds, reviewNew,
     receipts,
     rows,
     set,

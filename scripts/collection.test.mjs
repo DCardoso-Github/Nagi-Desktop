@@ -38,6 +38,11 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
           if(cmd==='plugin:dialog|open')return files
           const {action,payload:p}=args
           if(action==='snapshot')return structuredClone(db)
+          if(action==='explore')return ['メダリスト','メダリスト 外伝'].map((title,i)=>({
+            key:'anilist:'+i,provider:'AniList',title,kind:'Mangá',format:'MANGA',year:2020+i,cover:'https://s4.anilist.co/'+i+'.png'
+          }))
+          if(action==='catalogCover')return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+          if(action==='identify'&&p.op==='save'&&p.state==='manual'){window.confirmed=p; return true}
           if(action==='library'&&p.op==='inspectImport'){
             const novel=p.path.includes('/Novel/')
             return {digest:(novel?'n':'m')+p.path.match(/（(.)）/)[1],bytes:48,
@@ -70,7 +75,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
           if(action==='addWork'){
             if(failOnce&&p.digest==='m３'){failOnce=false;throw Error('Arquivo indisponível')}
             if(db.works.some(w=>w.digest===p.digest))throw Error('Já importado')
-            db.works.push({...db.works[0],...p,id:p.digest,position:0,progress:'',partPlan:JSON.stringify(p.plan)})
+            db.works.push({...db.works[0],...p,id:p.digest,importBatch:p.batch,position:0,progress:'',partPlan:JSON.stringify(p.plan)})
             return p.digest
           }
           if(action==='trash'){db.works=db.works.filter(w=>!p.ids.includes(w.id));return true}
@@ -98,6 +103,8 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await page.setViewportSize({width:920,height:720})
     await fits()
     await button('Importar 6').click()
+    await button('Identificar depois').waitFor()
+    await page.keyboard.press('Escape')
     await button('1 rascunho').click()
     await page.getByText('Arquivo indisponível',{exact:true}).waitFor()
     await button('Salvar rascunho').click()
@@ -105,6 +112,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await page.locator('.batch-entry').click()
     await button('Retomar lote').click()
     await button('Importar 1').click()
+    await button('Identificar depois').click()
     await page.getByText(/Importação concluída/).waitFor()
     expect(await page.locator('.import-file').count()).toBe(1)
     await assertUI(page.locator('.int-summary')).toContainText('6 itens ativos')
@@ -134,6 +142,17 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await selectPart('４')
     await input('Volume','４').fill('2')
     await button('Importar 6').click()
+    // One confirmation per edition, including covers, with no automatic writes.
+    await button('Identificar depois').waitFor()
+    await assertUI(page.locator('.id-candidate')).toHaveCount(2)
+    await assertUI(page.locator('.id-candidate img')).toHaveCount(2)
+    await assertUI(button('Confirmar em 5 partes')).toBeDisabled()
+    expect(await page.evaluate(()=>window.confirmed)).toBeUndefined()
+    await page.locator('.id-candidate').last().click()
+    await button('Confirmar em 5 partes').click()
+    await assertUI.poll(()=>page.evaluate(()=>window.confirmed?.apply.length)).toBe(4)
+    expect(await page.evaluate(()=>window.confirmed.result.key)).toBe('anilist:1')
+    await button('Identificar depois').click()
     await page.getByText(/Importação concluída/).waitFor()
     await selectPart('２')
     await button('Ver obra').click()

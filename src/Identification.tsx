@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { applicableParts, credits, importMatch } from './importIdentity'
+import { applicableParts, credits } from './importIdentity'
 import { call, url, base, ext, notifyError, type Work } from './core'
 import {
   type Candidate,
@@ -14,7 +14,8 @@ import {
 import { decision, identityFor } from './partPlan'
 import { books, meta, providers } from './Catalog'
 import { Modal, type Services } from './ui'
-import { BookSearch } from 'lucide-react'
+import { BookSearch, Check, CircleCheck, Search } from 'lucide-react'
+import './design/identity.css'
 
 const identify = <T,>(w: Work, op: string, p: object = {}) =>
   call<T>('identify', { work: w.id, op, ...p })
@@ -48,7 +49,7 @@ function reviewedIdentity(w:Work, detected?:Identity) {
 }
 
 const catalogs = (kind: string) =>
-  kind === 'Vídeo'
+  ['Vídeo','Anime','Série','Filme'].includes(kind)
     ? ['Anime', 'MAL Anime', 'TMDB', 'Jiten']
     : kind === 'Mangá'
       ? ['MAL Mangá', 'Mangá', 'Jiten']
@@ -56,7 +57,6 @@ const catalogs = (kind: string) =>
 async function lookUp(w: Work, local: Identity) {
   const providers = catalogs(w.kind)
   let suggestions: Candidate[] = []
-  const combined:Candidate[]=[]
   let ok = false
   for (const provider of providers) {
     try {
@@ -66,11 +66,6 @@ async function lookUp(w: Work, local: Identity) {
       })
       const list = Array.isArray(data) ? data : books(data.xml)
       ok = true
-      if(w.importBatch){
-        combined.push(...list)
-        if(combined.length && (provider==='MAL Anime'||provider==='Mangá'))break
-        continue
-      }
       const { selected, choices } = matchTitle(local, list)
       if (selected) return { result: selected, state: 'matched', suggestions: choices }
       suggestions.push(
@@ -82,11 +77,6 @@ async function lookUp(w: Work, local: Identity) {
     } catch {
       continue
     }
-  }
-  if(w.importBatch&&ok){
-    const match=importMatch(local,base(w.originalPath||w.path),combined)
-    return {result:match.selected, suggestions:match.choices, evidence:match.evidence,
-      state:match.selected?'matched':match.choices.length?'ambiguous':'unmatched'}
   }
   return {
     suggestions: suggestions.slice(0, 8),
@@ -104,7 +94,7 @@ export function useIdentifications(api: Services) {
       const { db } = current.current
       const active = online(current.current)
       const candidates = db.works.filter(
-        (w) => w.path && (!w.linkedBook || w.id === w.linkedBook) && !w.metadata && !failed.has(w.id),
+        (w) => !w.importBatch && w.path && (!w.linkedBook || w.id === w.linkedBook) && !w.metadata && !failed.has(w.id),
       )
       const w =
         candidates.find((w) => !w.identity) ||
@@ -122,8 +112,8 @@ export function useIdentifications(api: Services) {
           if (stop) return
           if (
             await identify(w, 'save', {
-              local:{...local,evidence:'evidence' in info ? info.evidence:undefined},
-              expectedState:w.identification??null,expectedKey:meta(w).key??'',
+              local,
+              expectedState:w.identification??null,expectedKey:w.identityKey??'',
               ...info,
               copyTitle: libraryTitle(local, 'result' in info ? info.result : undefined),
             })
@@ -177,305 +167,181 @@ export function identityLabel(w: Work) {
     .filter(Boolean)
     .join(' · ')
 }
-export function IdentityButton({ api, w }: { api: Services; w: Work }) {
+export function IdentityButton({api,w,labeled=false}:{api:Services;w:Work;labeled?:boolean}) {
   const [show, set] = useState(false)
-  const [candidate,choose]=useState<Candidate>()
-  const [spread,include]=useState(false)
-  const others=show?applicableParts(api.db.works,w):[]
-  const [busy, wait] = useState(false)
-  const [error, fail] = useState('')
-  const local = reviewedIdentity(w,localInfo(w) || undefined)
-  const [query, search] = useState(local?.title || w.title)
-  const [provider, setProvider] = useState('')
-  const [manual, setManual] = useState<Candidate[]>()
-  if (!local || (w.linkedBook && w.id !== w.linkedBook)) return null
-  const copyTitle = libraryTitle(local, meta(w))
-  async function renameCopy() {
-    wait(true)
-    try {
-      await identify(w, 'rename', { copyTitle })
-      await api.refresh()
-      set(false)
-    } catch (e) {
-      fail(notifyError(e))
-    } finally {
-      wait(false)
-    }
-  }
-  const choices: Candidate[] = manual ?? (JSON.parse(w.suggestions || '[]') || [])
-  const state = w.identification
-  const description: Record<string, string> = {
-    local: 'Identificação local',
-    matched: 'Correspondência automática',
-    manual: 'Selecionada por você',
-    offline: 'Catálogos indisponíveis',
-    ignored: 'Mantida a ficha local',
-    unmatched: 'Sem correspondência segura',
-    ambiguous: 'Confira as opções',
-  }
-  async function save(result?: Candidate, retry = false) {
-    wait(true)
-    try {
-      const info = retry
-        ? await lookUp(w, local!)
-        : { state: result ? 'manual' : 'ignored', result, suggestions: choices }
-      const evidence=retry?('evidence' in info?info.evidence:undefined):result?'Escolha manual':'Ficha local'
-      const apply=result&&spread?others.map(item=>({work:item.id,previous:item.partPlan,
-        local:{...(reviewedIdentity(item,localInfo(item))||identifyName(item)),evidence}})):[]
-      const saved=await identify(w, 'save', { ...info, local:{...local,evidence}, retry,apply:apply?.map(row=>({...row,copyTitle:libraryTitle(row.local,info.result)})),
-        expectedState:w.identification??null,expectedKey:meta(w).key??'', copyTitle: libraryTitle(local!, info.result) })
-      if(saved===false)throw Error('A identificação mudou durante a consulta. Reabra a ficha.')
-      await api.refresh()
-      set(false)
-    } catch (e) {
-      fail(notifyError(e))
-    } finally {
-      wait(false)
-    }
-  }
-  return (
-    <>
-      <button
-        className="textbtn"
-        aria-label={'Identificação de ' + w.title}
-        title="Conferir metadados"
-        onClick={() => {choose(undefined);include(false);set(true)}}
-      >
-        <BookSearch />
-        {state === 'ambiguous' || state === 'unmatched' ? 'Conferir' : ''}
-      </button>
-      {show && (
-        <Modal wide title="Identificação da obra" close={() => !busy && set(false)}>
-          <div className="stack">
-            <b>{local.title}</b>
-            <small>
-              {[local.origin, identityLabel(w), description[state || 'local']]
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
-            {localInfo(w)?.evidence&&<small>{localInfo(w)?.evidence}</small>}
-            <small style={{ overflowWrap: 'anywhere' }}>{w.path}</small>
-            {/[\\/]Biblioteca[\\/]/i.test(w.path) && w.title !== copyTitle && (
-              <button className="secondary" disabled={busy} onClick={renameCopy}>
-                Renomear cópia para {copyTitle}
-              </button>
-            )}
-            <label>
-              Catálogo
-              <select
-                value={provider}
-                onChange={(e) => {
-                  setProvider(e.target.value)
-                  setManual(undefined)
-                  fail('')
-                }}
-              >
-                <option value="">Automático</option>
-                {catalogs(w.kind).map((k) => (
-                  <option key={k} value={k}>
-                    {providers[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="line">
-              <input
-                aria-label="Corrigir título para pesquisa"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-                maxLength={100}
-              />
-              <button
-                className="secondary"
-                disabled={busy || !query.trim() || !online(api)}
-                onClick={async () => {
-                  wait(true)
-                  fail('')
-                  try {
-                    const results = await searchCatalog({ ...local, title: query.trim() }, provider)
-                    choose(undefined)
-                    setManual(results.choices)
-                    if (!results.choices.length)
-                      fail('Sem resultados. Experimente o título original ou outra grafia.')
-                  } catch (e) {
-                    fail(notifyError(e))
-                  } finally {
-                    wait(false)
-                  }
-                }}
-              >
-                Buscar
-              </button>
-            </div>
-            {!online(api)&&<small>Para buscar novos resultados, ative os catálogos em Ajustes → Identificação.</small>}
-            <div className="int-candidates">{choices.map((item) => (
-              <button className="secondary" aria-pressed={candidate?.key===item.key} disabled={busy} key={item.key}
-                onClick={()=>choose(item)}>
-                {online(api)&&item.cover&&<img src={item.cover} referrerPolicy="no-referrer" loading="lazy" alt=""/>}
-                <span><b>{item.title||item.alt}</b><small>{[item.kind,item.format,item.year].filter(Boolean).join(' · ')}</small>
-                {credits(item)&&<small>{credits(item)}</small>}
-                <small>{meta(w).key===item.key?'✓ ':''}{item.provider} · {item.key}</small></span>
-              </button>
-            ))}</div>
-            {candidate&&<div className="int-hint">
-              <b>Vincular a {candidate.title||candidate.alt}</b>
-              {!!others.length&&<label className="line"><input type="checkbox" checked={spread}
-                onChange={e=>include(e.target.checked)}/>Aplicar também a outras partes deste lote ({others.length})</label>}
-              {spread&&others.map(item=><small key={item.id}>{item.title} · {base(item.originalPath||item.path)}</small>)}
-              <button className="primary" disabled={busy} onClick={()=>save(candidate)}>
-                Confirmar identificação{spread?' · '+(1+others.length):''}
-              </button>
-            </div>}
-            <div className="line filters">
-              {online(api) && (
-                <button className="secondary" disabled={busy} onClick={() => save(undefined, true)}>
-                  Pesquisar novamente
-                </button>
-              )}
-              <button className="textbtn" disabled={busy} onClick={() => save()}>
-                Manter só dados locais
-              </button>
-            </div>
-            <small>
-              Uma escolha manual fica protegida contra novas identificações automáticas. Busca pelo
-              título nos catálogos disponíveis.
-            </small>
-            {error && <small className="error">{error}</small>}
-          </div>
-        </Modal>
-      )}
-    </>
-  )
+  const target = w.linkedBook && api.db.works.find(x => x.id===w.linkedBook) || w
+  const label = target.metadata ? 'Atualizar metadados' : 'Identificar obra'
+  return <>
+    <button className={labeled?'secondary':'icon'} title={label} aria-label={label} onClick={()=>set(true)}>
+      <BookSearch/>{labeled && label}
+    </button>
+    {show && <IdentityDialog key={target.id} api={api} w={target} close={()=>set(false)}/>}
+  </>
 }
-export type Preview = {
-  local: Identity
-  result?: Candidate
-  state: 'manual' | 'matched' | 'ignored' | 'ambiguous' | 'unmatched'
-  suggestions: Candidate[]
+
+const downloads = new Map<string, Promise<string>>()
+function Poster({item}:{item:Candidate}) {
+  const [src, set] = useState('')
+  const cover = item.cover
+  useEffect(()=>{
+    set('')
+    if(!cover) return
+    let current = true
+    let promise = downloads.get(cover)
+    if(!promise) {
+      promise = call<string>('catalogCover',{cover})
+      downloads.set(cover, promise)
+      void promise.finally(()=>downloads.delete(cover)).catch(()=>{})
+    }
+    promise.then(path=>{if(current)set(path)}).catch(()=>{})
+    return ()=>{current=false}
+  },[cover])
+  return <span className="id-poster">{src?<img src={src} alt="" onError={()=>set('')}/>:<BookSearch/>}</span>
 }
-export async function searchCatalog(local: Identity, only?: string) {
+
+type Lookup = { choices: Candidate[]; selected?: Candidate }
+export async function searchCatalog(local: Identity, only?: string): Promise<Lookup> {
   const sources = only ? [only] : catalogs(local.kind)
   const suggestions: Candidate[] = []
   let success = false
   for (const provider of sources) {
     try {
       const data = await call<Candidate[] | { xml: string }>('explore', { provider, query: local.title })
-      const { selected, choices } = matchTitle(local, Array.isArray(data) ? data : books(data.xml))
+      const list = Array.isArray(data) ? data : books(data.xml)
       success = true
-      if (selected)
-        return {
-          selected,
-          choices: choices.some((c) => c.key === selected.key) ? choices : [selected, ...choices],
-        }
-      suggestions.push(
-        ...choices.filter(
-          (x) => !suggestions.some((y) => x.key === y.key || (x.mal && x.mal === y.mal)),
-        ),
-      )
-      if (suggestions.length >= 9) break
-    } catch (e) {
-      if (only) throw e
-      continue
-    }
+      for(const item of list){
+        if(!item.title && !item.alt)continue
+        const old = suggestions.find(x=>x.key===item.key || (x.kind===item.kind && !!x.mal && x.mal===item.mal))
+        if(!old) suggestions.push(item)
+        else if(!old.cover && item.cover) old.cover=item.cover
+      }
+      const match=matchTitle(local,suggestions)
+      if(match.selected || only) return match
+    } catch(e) { if(only)throw e }
   }
-  if (!success) throw Error('Catálogos indisponíveis. A obra pode ser adicionada com dados locais.')
-  return { choices: suggestions.slice(0, 9), selected: undefined }
+  if(!success) throw Error('Os catálogos não responderam. Confira a conexão e tente novamente.')
+  return matchTitle(local,suggestions)
 }
-export function CatalogPreview({
-  path,
-  kind,
-  choose,
-}: {
-  path: string
-  kind: string
-  choose: (entry: Preview | undefined) => void
-}) {
-  const local = identifyName({ path, kind, title: path.split(/[\\/]/).pop() || '' })
-  const [provider, setProvider] = useState('')
-  const [query, change] = useState(local.title.slice(0, 100)),
-    [busy, set] = useState(true),
-    [info, update] = useState<Preview>(),
-    [err, fail] = useState('')
-  useEffect(() => {
-    let active = true
-    choose(undefined)
-    update(undefined)
-    fail('')
-    set(true)
-    if (!query.trim()) {
-      set(false)
-      return
-    }
-    const timer = window.setTimeout(() => {
-      const identity = { ...local, title: query.trim() }
-      searchCatalog(identity, provider)
-        .then(({ selected, choices }) => {
-          if (!active) return
-          const item: Preview = {
-            local: identity,
-            state: selected ? 'matched' : choices.length ? 'ambiguous' : 'unmatched',
-            result: selected,
-            suggestions: choices,
-          }
-          update(item)
-          choose(item)
-        })
-        .catch((e) => {
-          if (active) fail(notifyError(e))
-        })
-        .finally(() => {
-          if (active) set(false)
-        })
-    }, 700)
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [query, path, kind, choose, provider])
-  return (
-    <div className="catalog-preview stack">
-      <label>
-        Catálogo · {kind}
-        <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-          <option value="">Automático</option>
-          {catalogs(kind).map((id) => <option key={id} value={id}>{providers[id]}</option>)}
-        </select>
-      </label>
-      <label>
-        Título para identificação
-        <input maxLength={100} value={query} onChange={(e) => change(e.target.value)} />
-      </label>
-      <small>
-        {busy
-          ? 'Consultando catálogos…'
-          : err ||
-            (info?.state === 'matched'
-              ? 'Correspondência automática'
-              : info?.suggestions.length
-                ? 'Confira a edição ou escolha outra obra'
-                : 'Sem correspondência. Corrija o título ou mantenha os dados locais.')}
-      </small>
-      {!!info?.suggestions.length && (
-        <select
-          aria-label="Identificação da obra"
-          value={info.result?.key || ''}
-          onChange={(e) => {
-            const result = info.suggestions.find((x) => x.key === e.target.value)
-            const selected: Preview = { ...info, result, state: result ? 'manual' : 'ignored' }
-            update(selected)
-            choose(selected)
-          }}
-        >
-          <option value="">Manter só dados locais</option>
-          {info.suggestions.map((x) => (
-            <option key={x.key} value={x.key}>
-              {[x.title || x.alt, x.kind, x.format, x.year, x.provider, x.mal ? 'MAL ' + x.mal : '']
-                .filter(Boolean)
-                .join(' · ')}
-            </option>
-          ))}
-        </select>
-      )}
+
+type PickerProps = {
+  local:Identity; enabled:boolean; disabled?:boolean; selected?:Candidate; existing?:string
+  change:(item:Candidate|undefined, choices:Candidate[], title:string)=>void
+}
+function CatalogPicker({local, enabled, disabled, selected, existing, change}:PickerProps){
+  const [query,search]=useState(local.title.slice(0,100))
+  const [source,pick]=useState('')
+  const [revision,retry]=useState(0)
+  const [matches,results]=useState<Lookup>({choices:[]})
+  const [busy,wait]=useState(enabled)
+  const [error,fail]=useState('')
+  const title=query.trim()
+  const reset=()=>{change(undefined,[],title);results({choices:[]});fail('')}
+  useEffect(()=>{
+    if(!enabled||!title){wait(false);return}
+    let active=true
+    wait(true)
+    const task=window.setTimeout(()=>{
+      searchCatalog({...local,title},source).then(r=>{if(active)results(r)})
+        .catch(e=>{if(active)fail(notifyError(e))})
+        .finally(()=>{if(active)wait(false)})
+    },revision ? 100 : 380)
+    return ()=>{active=false;clearTimeout(task)}
+  },[enabled,source,query,revision,local.kind])
+  if(!enabled) return <p className="hint">Ative a consulta a catálogos em Ajustes → Identificação para pesquisar.</p>
+  const refresh=()=>{reset();retry(n=>n+1)}
+  return <div className="id-picker">
+    <div className="id-search">
+      <label><Search/><input value={query} maxLength={100} disabled={disabled}
+        aria-label="Título para identificação" placeholder="Pesquisar título"
+        onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();refresh()}}}
+        onChange={e=>{search(e.target.value);reset()}}/></label>
+      <select aria-label="Catálogo" value={source} disabled={disabled} onChange={e=>{pick(e.target.value);reset()}}>
+        <option value="">Todos os catálogos</option>
+        {catalogs(local.kind).map(id=><option key={id} value={id}>{providers[id]}</option>)}
+      </select>
+      <button className="secondary" disabled={disabled||!title} onClick={refresh}>Buscar</button>
     </div>
-  )
+    {busy || error || !matches.choices.length ?
+      <div role="status" className="id-empty"><BookSearch/>{busy?'Consultando catálogos…':error||(!title?'Informe o nome da obra.':'Nenhum título compatível. Tente outra grafia ou fonte.')}</div> :
+      <div className="id-results" role="group" aria-label="Resultados do catálogo">
+        {matches.choices.map(item=>{
+          const active=selected?.key===item.key
+          const titleText=item.title||item.alt
+          const other=[item.alt,item.english].find(x=>x&&x!==titleText)
+          return <button key={item.key} aria-pressed={active} disabled={disabled} className="id-candidate"
+            onClick={()=>change(item,matches.choices,title)}>
+            <Poster item={item}/>
+            <span className="id-description">
+              <small>{existing===item.key?'Ficha atual':matches.selected===item?'Sugestão':item.kind}</small>
+              <b lang="ja">{titleText}</b>{other&&<span>{other}</span>}
+              <span>{[item.year,item.format||item.kind,item.total && (item.total + (item.kind==='Anime'?' ep.':' vol.'))].filter(Boolean).join(' · ')}</span>
+              {credits(item)&&<span>{credits(item)}</span>}
+              <em>{item.provider}</em>
+            </span>
+            {active && <CircleCheck className="id-tick"/>}
+          </button>
+        })}
+      </div>}
+  </div>
+}
+
+export function IdentityDialog({api,w,close,parts,remaining,next}:{
+  api:Services; w:Work;close:()=>void; parts?:Work[]; remaining?:number; next?:()=>void
+}){
+  const local=reviewedIdentity(w,localInfo(w)) || identifyName({...w,path:w.path||w.title})
+  const siblings=parts??applicableParts(api.db.works,w)
+  const [spread,include]=useState(true)
+  const [choice,select]=useState<Candidate>()
+  const [busy,wait]=useState(false)
+  const [error,fail]=useState('')
+  const [expected]=useState({expectedState:w.identification??null,expectedKey:w.identityKey??''})
+  const targets=spread?siblings:[]
+  const count=targets.length+1
+  const label=w.metadata?'Atualizar metadados':'Identificar obra'
+  const titleFor=(item:Work,info:Identity)=>libraryTitle(info,choice,decision(item)?.customTitle?item.title:'')
+  async function save(){
+    if(!choice||busy)return
+    wait(true); fail('')
+    try{
+      const apply=targets.map(item=>{
+        const info=reviewedIdentity(item,localInfo(item))||identifyName(item)
+        return {work:item.id,previous:item.partPlan,local:info,copyTitle:titleFor(item,info)}
+      })
+      const saved=await identify(w,'save',{...expected,state:'manual',local,apply,
+        copyTitle:titleFor(w,local),result:choice,suggestions:[choice]})
+      if(saved===false)throw Error('A identificação mudou. Abra a ficha novamente.')
+      await api.refresh()
+      api.msg('Metadados atualizados · '+(choice.title||choice.alt))
+      if(next)next();else close()
+    }catch(e){fail(notifyError(e))}finally{wait(false)}
+  }
+  return <Modal wide title={label} close={()=>{if(!busy)close()}} heading={<span className="dialog-name"><BookSearch/>{label}</span>}>
+    <section className="id-review">
+      <div className="id-context"><div><b>{local.title}</b><small>{[local.kind,local.season?'Temporada '+local.season:'',w.edition].filter(Boolean).join(' · ')}</small></div>
+        {remaining&&<span className="tag">{remaining===1?'Última obra':remaining+' obras pendentes'}</span>}
+      </div>
+      <CatalogPicker local={local} enabled={online(api)} disabled={busy} existing={meta(w).key} selected={choice}
+        change={item=>{select(item);fail('')}}/>
+      {!!siblings.length && <label className="id-spread">
+        <input type="checkbox" checked={spread} disabled={busy} onChange={e=>include(e.target.checked)}/>
+        Usar esta ficha nas {siblings.length+1} partes compatíveis do lote
+      </label>}
+      {error&&<p role="alert" className="error">{error}</p>}
+    </section>
+    <footer>
+      <button className="textbtn" disabled={busy} onClick={next||close}>{next?'Identificar depois':'Cancelar'}</button>
+      <button className="primary" disabled={!choice||busy} onClick={save}><Check/>{busy?'Aplicando…':count>1?'Confirmar em '+count+' partes':'Confirmar identificação'}</button>
+    </footer>
+  </Modal>
+}
+export type Preview = {
+  local: Identity; result?: Candidate; state:'manual'|'ignored'; suggestions: Candidate[]
+}
+export function CatalogPreview({path,kind,choose}:{path:string;kind:string;choose:(entry:Preview|undefined)=>void}){
+  const local=identifyName({path,kind,title:base(path)})
+  const [selected,select]=useState<Candidate>()
+  return <CatalogPicker local={local} enabled selected={selected} change={(result,suggestions,title)=>{
+    select(result)
+    choose(result?{local:{...local,title},state:'manual',result,suggestions}:undefined)
+  }}/>
 }

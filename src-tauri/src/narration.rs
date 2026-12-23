@@ -91,8 +91,8 @@ fn cut(path: &Path, start: i64, end: i64) -> i64 {
     best.unwrap_or(target)
 }
 
-fn cuda_transcription(device: accelerator::Audio, wav: &Path, stem: &Path) -> Result<Value> {
-    let dir = crate::portable::directory()?.join("SubThx");
+fn cuda_transcription(root: &Path, device: accelerator::Audio, wav: &Path, stem: &Path) -> Result<Value> {
+    let dir = accelerator::subthx(root)?;
     let srt = stem.with_extension("srt");
     let mut cmd = media::cmd(
         dir.join("subthx.exe")
@@ -115,7 +115,7 @@ fn fushi_dir(root: &Path) -> PathBuf {
 }
 fn recognize(root: &Path, wav: &Path, stem: &Path, device: accelerator::Audio) -> Result<Value> {
     if device != accelerator::Audio::Cpu {
-        if let Ok(result) = cuda_transcription(device, wav, stem) {
+        if let Ok(result) = cuda_transcription(root, device, wav, stem) {
             return Ok(result);
         }
         let _ = fs::remove_file(stem.with_extension("srt"));
@@ -200,8 +200,8 @@ pub fn part(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
     let generation = fushi_dir(root)
         .join("data/asr_models/reazonspeech-k2-v2/tokens.txt")
         .is_file();
-    let device = crate::portable::directory()
-        .map(|base| accelerator::audio(c, &base.join("SubThx"), kind == "Novel"))
+    let device = accelerator::subthx(root)
+        .map(|dir| accelerator::audio(c, &dir, kind == "Novel"))
         .unwrap_or(accelerator::Audio::Cpu);
     // Only the source determines continuity. A busy GPU can change the
     // processor between chunks without invalidating the whole narration.

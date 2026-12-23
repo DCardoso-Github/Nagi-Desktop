@@ -309,6 +309,25 @@ fn catalog_keeps_user_tracking_and_deduplicates() -> Result<()> {
         serde_json::from_str::<Value>(required(item, "metadata")?)?["words"],
         500
     );
+    let confirmation = json!({
+        "op":"save", "work":id, "state":"manual", "expectedState":null, "expectedKey":"",
+        "local":{"title":"朝", "kind":"Anime"},
+        "result":{"title":"朝", "kind":"Anime", "key":"anilist:1818", "year":2024},
+        "suggestions":[]
+    });
+    assert_eq!(catalog::identify(&dir, &mut db, &confirmation, None)?, json!(true));
+    assert!(catalog::identify(&dir, &mut db, &confirmation, None).is_err());
+    let mut late = confirmation.clone();
+    late["state"] = json!("matched");
+    late["result"]["key"] = json!("anilist:17");
+    assert_eq!(catalog::identify(&dir, &mut db, &late, None)?, json!(false));
+    let updated = execute(&dir, "snapshot", &json!({}), None)?;
+    let row = updated["works"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+    assert_eq!(row["identityKey"], "anilist:1818");
+    assert_eq!(serde_json::from_str::<Value>(required(row, "metadata")?)?["year"], 2024);
+    assert_eq!(row["units"], 5);
+    assert_eq!(row["rating"], 9);
+    assert!(catalog::preview_cover("https://example.com/bad.png").is_err());
     Ok(())
 }
 

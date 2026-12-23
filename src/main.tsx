@@ -26,7 +26,7 @@ import { library as manageLibrary, useProcessing, wake } from './processing'
 import {
   useIdentifications,
   IdentitySettings,
-  IdentityButton,
+  IdentityDialog,
   identityLabel,
   CatalogPreview,
   online,
@@ -170,7 +170,7 @@ import { PartEditor } from './PartEditor'
 import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
-import { GraduationCap, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
+import { GraduationCap, Languages, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
 import { SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
@@ -292,7 +292,7 @@ function Add({
         const existing = api.db.works.find((w) => w.id === key)
         if (!existing?.identity || preview?.state === 'manual') {
           const local = identifyName({ path: file, kind, title })
-          const value = match ? preview : { local, state: 'ignored', suggestions: [] }
+          const value = match && preview ? preview : { local, state: 'ignored', suggestions: [] }
           if (value)
             await call('identify', { op: 'save', work: key, ...value, copyTitle }).catch((e) =>
               api.msg(notifyError(e)),
@@ -321,7 +321,7 @@ function Add({
     </Modal>
   )
   return (
-    <Modal title={manual ? 'Registro manual' : 'Adicionar obra'} close={() => { if (!busy) close() }}>
+    <Modal wide={!manual && !!file && match && !chapters} title={manual ? 'Registro manual' : 'Adicionar obra'} close={() => { if (!busy) close() }}>
       <fieldset disabled={busy} style={{margin:0,padding:0,border:0,minWidth:0}}>
         <div className="stack">
           <button className="textbtn" style={{justifySelf:'start'}} onClick={() => {
@@ -393,8 +393,8 @@ function Add({
           {!manual && file && !chapters && (
             <>
               <label className="line">
-                <input type="checkbox" checked={match} onChange={(e) => setMatch(e.target.checked)} />
-                Identificar pelo título no MyAnimeList e em outros catálogos
+                <input type="checkbox" checked={match} onChange={(e) => {identify(undefined);setMatch(e.target.checked)}} />
+                Selecionar uma ficha de catálogo
               </label>
               {match && (
                 <CatalogPreview key={file + '-' + kind} path={file} kind={kind} choose={identify} />
@@ -419,13 +419,13 @@ function Add({
           Cancelar
         </button>
         {!manual && file && (
-          <button className="secondary" disabled={busy || !title.trim()} onClick={() => save(false)}>
+          <button className="secondary" disabled={busy || !title.trim() || (match && !chapters && !preview)} onClick={() => save(false)}>
             {kind === 'Mangá' ? 'Adicionar e gerar OCR' : 'Só adicionar'}
           </button>
         )}
         <button
           className="primary"
-          disabled={!title.trim() || (!manual && !file) || busy}
+          disabled={!title.trim() || (!manual && (!file || (match && !chapters && !preview))) || busy}
           onClick={() => save()}
         >
           {busy ? 'Preparando…' : manual ? 'Registrar' : 'Adicionar e abrir'}
@@ -580,7 +580,7 @@ function Sections({
   return (
     <div className="zone-tools section-switch">
       {tabs.map((title, n) => {
-        const Icon=(tabs[0]==='JLPT'?[GraduationCap,ChartColumn,CalendarRange,HistoryIcon]:[BookOpenCheck,Boxes])[n]
+        const Icon=(tabs[0]==='JLPT'?[GraduationCap,Languages,ChartColumn,CalendarRange,HistoryIcon]:[BookOpenCheck,Boxes])[n]
         return (
         <button key={title} aria-pressed={current === n} onClick={() => set(n)}>
           {Icon && <Icon/>}{title}
@@ -1338,9 +1338,9 @@ function Progress({ api, db, log }: { api: Services; db: Data; log: (w: Work, s?
   const [panel, to] = useState(0)
   return (
     <>
-      <Sections tabs={['JLPT', 'Atividade', 'Calendário', 'Histórico de imersão']} current={panel} set={to} />
-      {panel === 0 && <JlptProgress api={api}/>}
-      {panel === 1 && (
+      <Sections tabs={['JLPT', 'Jōyō Kanji', 'Atividade', 'Calendário', 'Histórico de imersão']} current={panel} set={to} />
+      {panel < 2 && <JlptProgress key={panel} api={api} joyo={panel === 1}/>}
+      {panel === 2 && (
         <div className="stack">
           <div className="progress-strip">
             <div>
@@ -1374,8 +1374,8 @@ function Progress({ api, db, log }: { api: Services; db: Data; log: (w: Work, s?
           {goals && <Goals api={api} close={() => edit(false)} />}
         </div>
       )}
-      {panel === 2 && <StudyCalendar db={db} />}
-      {panel === 3 && <ImmersionHistory db={db} log={log} />}
+      {panel === 3 && <StudyCalendar db={db} />}
+      {panel === 4 && <ImmersionHistory db={db} log={log} />}
     </>
   )
 }
@@ -1386,27 +1386,6 @@ function Settings({ api, seed, update }: {
 }) {
   const [edgePath, setEdgePath] = useState('')
   const [saving, set] = useState(false)
-  const [installed, available] = useState<boolean>()
-  const [installing, installingNow] = useState(false)
-  useEffect(() => {
-    void call<boolean>('aiInstalled')
-      .then(available)
-      .catch(() => {})
-  }, [])
-  async function install() {
-    try {
-      const path = await open({ directory: true, title: 'Selecione a pasta Nagi-IA' })
-      if (!path) return
-      installingNow(true)
-      await call('installAI', { path })
-      available(true)
-      api.msg('Pacote instalado. Os próximos processamentos usarão os motores locais.')
-    } catch (e) {
-      api.msg(notifyError(e))
-    } finally {
-      installingNow(false)
-    }
-  }
   const [panel, to] = useState<number>(() => initialPanel(seed))
   async function backup() {
     try {
@@ -1445,26 +1424,7 @@ function Settings({ api, seed, update }: {
         </section>
       )}
       {panel === 4 && <SchedulePanel api={api} />}
-      {panel === 6 && (
-        <>
-        <ComponentManager api={api} />
-        <details className="panel"><summary>Pacote local com CUDA e SubThx</summary>
-          <h2>Instalação avançada</h2>
-          <h3>Pacote de IA · 4 GB</h3>
-          <p>
-            Adiciona sincronização pelo SubThx, alinhamento de fala e aceleração CUDA em computadores
-            compatíveis. Selecione a pasta Nagi-IA da mesma versão.
-          </p>
-          <button className="primary" disabled={installing || !!installed} onClick={install}>
-            {installed
-              ? 'Pacote instalado'
-              : installing
-                ? 'Verificando e instalando…'
-                : 'Instalar pacote local'}
-          </button>
-        </details>
-        </>
-      )}
+      {panel === 6 && <ComponentManager api={api} />}
       {panel === 7 && (
         <section className="panel stack">
           <h2>Extensão do Microsoft Edge</h2>
@@ -1599,6 +1559,7 @@ function Detached({options}:{options:DetachedOptions}) {
 }
 
 function App() {
+  const [catalogId, showCatalog] = useState('')
   const [arranging, arrangeParts] = useState<Series>()
   const [detailEdition, selectDetailEdition] = useState('')
   const [groupEdit, editGroup] = useState<GroupTarget>()
@@ -1992,9 +1953,12 @@ function App() {
   function prepareMedia(work:Work) {
       prepare({section:work.kind==='Mangá'?'mangas':work.kind==='Vídeo'?'legendas':'audio',work})
   }
+  const catalogWork = db.works.find(item => item.id === catalogId)
   function options(menu: Work, e?: MouseEvent) {
     openMenu(e, [
       { name: 'Abrir ficha', Icon: BookOpen, run: () => openDetail(menu) },
+      { name: menu.metadata ? 'Atualizar metadados' : 'Identificar obra', Icon: SearchIcon,
+        run: () => showCatalog(menu.linkedBook || menu.id) },
       ...(menu.path ? [{ name: menu.fileOnline===0?'Reconectar':'Continuar', Icon: BookMarked, run: () => stage(menu) }] : []),
       ...(menu.path
         ? [
@@ -2294,6 +2258,7 @@ function App() {
         </Modal>
       )}
       {bin && <RecycleBin initial={bin==='all'?undefined:'work'} api={api} close={()=>showBin(undefined)}/>}
+      {catalogWork && <IdentityDialog key={catalogWork.id} api={api} w={catalogWork} close={() => showCatalog('')} />}
       <ContextMenu
         work={(id, e) => {
           const w = db.works.find((w) => w.id === id)

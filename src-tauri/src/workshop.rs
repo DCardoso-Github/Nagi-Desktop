@@ -3,18 +3,16 @@ use std::{process::Stdio, thread::sleep, time::Duration};
 #[path = "volumes.rs"]
 mod volumes;
 
-fn engine() -> Result<PathBuf> {
-    Ok(crate::portable::directory()?.join("SubThx"))
-}
+use crate::accelerator::subthx as engine;
 fn ready(dir: &Path) -> bool {
     accelerator::Audio::Cpu.available(dir)
 }
 
-pub(super) fn auto_book(c: &Connection, data: &Value) -> bool {
+pub(super) fn auto_book(root: &Path, c: &Connection, data: &Value) -> bool {
     data["kind"] == "Novel"
         && data["automatic"] == true
         && data["duration"].as_f64().is_some_and(|n| n > 0.)
-        && engine().is_ok_and(|dir| {
+        && engine(root).is_ok_and(|dir| {
             ready(&dir) && accelerator::audio(c, &dir, true) != accelerator::Audio::Cpu
         })
 }
@@ -36,7 +34,7 @@ fn name(p: &Value) -> Result<&str> {
     );
     Ok(s)
 }
-fn batch(c: &mut Connection, p: &Value) -> Result<Value> {
+fn batch(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     let keys: Vec<String> = serde_json::from_value(p["ids"].clone())?;
     let op = required(p, "action")?;
     ensure!(
@@ -95,7 +93,7 @@ fn batch(c: &mut Connection, p: &Value) -> Result<Value> {
             }
             "subthx"=>{
                 let mode=required(p,"mode")?;
-                ensure!(ready(&engine()?),"Instale o SubThx e os modelos locais em Motores/SubThx.");
+                ensure!(ready(&engine(root)?),"Baixe o pacote de IA avançado em Configurações → Componentes.");
                 match mode{
                     "book"=>ensure!(kind=="Novel" && (study::attachment(&tx,key)?.is_some() || tx.prepare("SELECT 1 FROM chapter_sets WHERE book=?")?.exists([key])?),"Vincule o áudio ao livro primeiro."),
                     "gen"|"words"|"retime"=>{
@@ -179,7 +177,7 @@ fn render(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     } else {
         source.clone()
     };
-    let dir = engine()?;
+    let dir = engine(root)?;
     ensure!(ready(&dir), "SubThx indisponível");
     let out = root.join("prepared/subthx");
     fs::create_dir_all(&out)?;
@@ -332,12 +330,12 @@ pub(super) fn action(root: &Path, c: &mut Connection, p: &Value) -> Result<Value
             c.execute("UPDATE works SET cover=? WHERE id=? AND kind='Mangá' AND cover='' AND EXISTS(SELECT 1 FROM jobs WHERE work=? AND revision=? AND state='running')",params![path.to_string_lossy(),key,key,p["revision"].as_i64()])?;
             Ok(json!(true))
         }
-        "batch" => batch(c, p),
+        "batch" => batch(root, c, p),
         "volumePlan" => volumes::plan(root, p),
         "importVolume" => volumes::import(root, c, p),
         "volumeData" => volumes::info(c, p),
         "writeVolume" => volumes::export(c, p),
-        "studioEngine" => Ok(json!(ready(&engine()?))),
+        "studioEngine" => Ok(json!(ready(&engine(root)?))),
         "studioOutput" => {
             let v: String = c.query_row(
                 "SELECT value FROM annotations WHERE work=? AND field='studioOutput'",
@@ -384,7 +382,7 @@ mod tests {
                 true
             );
         }
-        assert_eq!(batch(&mut c, &json!({"action":"cancel","ids":[key]}))?, 1);
+        assert_eq!(batch(&root, &mut c, &json!({"action":"cancel","ids":[key]}))?, 1);
         assert_eq!(
             super::super::action(&root, &mut c, &page(2, false), None)?,
             false
@@ -393,7 +391,7 @@ mod tests {
             c.query_row("SELECT COUNT(*) FROM pages", [], |r| r.get::<_, i64>(0))?,
             2
         );
-        batch(&mut c, &json!({"action":"clear","ids":[key]}))?;
+        batch(&root, &mut c, &json!({"action":"clear","ids":[key]}))?;
         assert_eq!(
             c.query_row("SELECT group_concat(number) FROM pages", [], |r| r
                 .get::<_, String>(0))?,
@@ -406,7 +404,7 @@ mod tests {
         );
         assert!(
             batch(
-                &mut c,
+                &root, &mut c,
                 &json!({"action":"add","ids":[key,"missing"],"name":"Teste"})
             )
             .is_err()

@@ -9,6 +9,7 @@ import {
   ScanText,
   Subtitles,
   Timer,
+  Cpu,
 } from 'lucide-react'
 import { call, notifyError } from './core'
 import type { Services } from './ui'
@@ -28,6 +29,7 @@ const optional = [
   ['fushi-subs', 'ReazonSpeech', 'Reconhecimento de japonês em narrações · 150 MB', AudioLines],
   ['ocr', 'OCR de mangás', 'Detecção de balões e leitura de texto · 55 MB', ScanText],
   ['alignment', 'Alinhamento de áudio', 'Sincronização de texto e narração · 943 MB', Timer],
+  ['advanced', 'Pacote de IA avançado', 'SubThx, alinhamento, OCR e CUDA para GPUs compatíveis · cerca de 4 GB', Cpu],
 ] as const
 type Status = Record<string, boolean>
 export function ComponentManager({ api }: { api: Services }) {
@@ -60,6 +62,7 @@ export function ComponentManager({ api }: { api: Services }) {
         label +
           (op === 'restore'
             ? ' · Verificando e preparando os arquivos…'
+            : key === 'advanced' ? ' · Instalando os componentes e verificando os modelos. Em caso de interrupção, clique em Baixar para continuar.'
             : ' · Baixando e verificando os arquivos…'),
       )
       set(await call<Status>('components', { op, key, folder: path }))

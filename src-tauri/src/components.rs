@@ -65,33 +65,24 @@ fn installed(root: &Path, key: &str) -> bool {
 fn fetch(url: &str, to: &Path) -> Result<()> {
     let curl = PathBuf::from(std::env::var_os("SystemRoot").context("Windows indisponível")?)
         .join("System32/curl.exe");
-    let ok = media::cmd(curl.to_str().context("Caminho do Windows inválido")?)
-        .args([
-            "-q",
-            "--fail",
-            "--silent",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "20",
-            "--max-time",
-            "1800",
-            "--output",
-        ])
-        .arg(to)
-        .arg(url)
-        .status()
-        .context("Abra o Windows Update para atualizar o curl do Windows.")?;
-    ensure!(
-        ok.success(),
-        "Falha no download. Confira a conexão e o espaço livre e tente novamente."
-    );
-    Ok(())
+    let executable = curl.to_str().context("Caminho do Windows inválido")?;
+    for attempt in 0..4 {
+        let resume = to.metadata().is_ok_and(|m| m.len() > 0);
+        let mut command = media::cmd(executable);
+        command.args(["-q", "--fail", "--silent", "--location",
+            "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
+            "--speed-time", "90", "--speed-limit", "1024", "--max-time", "1800"]);
+        if resume { command.args(["--continue-at", "-"]); }
+        let status = command.arg("--output").arg(to).arg(url).status()
+            .context("Abra o Windows Update para atualizar o curl do Windows.")?;
+        if status.success() { return Ok(()); }
+        // A server may not support byte ranges, or a stale partial may already be too large.
+        if resume && matches!(status.code(), Some(33 | 36 | 22)) {
+            fs::remove_file(to)?;
+        }
+        if attempt < 3 { std::thread::sleep(std::time::Duration::from_secs(1 << attempt)); }
+    }
+    bail!("Falha no download. Confira a conexão e o espaço livre e tente novamente.")
 }
 fn download(root: &Path, key: &str, source: &impl Fn(&str, &Path) -> Result<()>) -> Result<()> {
     let modules: Value = serde_json::from_str(MODULES)?;
@@ -133,6 +124,79 @@ fn download(root: &Path, key: &str, source: &impl Fn(&str, &Path) -> Result<()>)
     );
     Ok(())
 }
+const SUBTHX_ZIP: &str = "https://github.com/Kellenok/SubThx/releases/download/v0.2.6/subthx-0.2.6-windows-x64.zip";
+const SUBTHX_SHA: &str = "bfe1033cd03296c5be1959c358de56b107d9754ea5ebc5e43776fb9678006446";
+const SUBTHX_FILES: &str = include_str!("../engine-manifests/SubThx.json");
+
+fn model_url(file: &str) -> Result<String> {
+    let (repo, rev) = match file.split('/').next().unwrap_or("") {
+        "kitsune-p0.05b" | "nemo80_fbanks.npy" => ("kitsune","62a5559038be824139716492cadabb196752ad32"),
+        "kanaria-v1.0" => ("kanaria","ad6fb0f8bfb15848c628783d6e0c219361df16e1"),
+        "ja-punct" => ("ja-punct","f1c178d4d70db4ee98b95dec618ed05d2439e8ea"),
+        "pyannote-vad" => ("pyannote-vad","82bfe3436d351cf1fa021b622c36d4a99edafd0f"),
+        name if name.starts_with("firered_") => ("firered-vad","8d9b1ee9c8f785936de7545b03cd31771267928d"),
+        _ => bail!("Modelo de fala desconhecido.")
+    };
+    Ok(format!("https://huggingface.co/subthx/{repo}-onnx/resolve/{rev}/{file}"))
+}
+
+fn subthx_ready(dir: &Path) -> bool {
+    use accelerator::Audio::*;
+    Cpu.available(dir) && Kitsune(1).available(dir) && Kanaria(1).available(dir)
+}
+
+// Only the files in the compiled manifest can reach a live engine. Keep verified
+// models across network failures, separately from the installed directory.
+fn install_subthx(root: &Path, source: &impl Fn(&str, &Path) -> Result<()>) -> Result<()> {
+    let base = directory(root);
+    let dest = base.join("SubThx");
+    if subthx_ready(&dest) { return Ok(()); }
+    let stage = base.join(".subthx-0.2.6.partial");
+    fs::create_dir_all(&stage)?;
+    let tmp = Scratch::new(&base)?;
+    let archive = tmp.0.join("subthx.zip");
+    let mut zip = None;
+    let files: std::collections::BTreeMap<String,String> = serde_json::from_str(SUBTHX_FILES)?;
+    for (name, sha) in files {
+        let target = stage.join(&name);
+        if checked(&target, &sha).is_ok() { continue; }
+        let file = if name.starts_with("models/") {
+            base.join(format!(".subthx-{sha}.part"))
+        } else { tmp.0.join("download") };
+        if let Some(model) = name.strip_prefix("models/") {
+            if checked(&file, &sha).is_err() {
+                source(&model_url(model)?, &file).with_context(||format!("Falha ao baixar {model}. Tente novamente para continuar."))?;
+            }
+        } else {
+            if zip.is_none() {
+                source(SUBTHX_ZIP, &archive)?;
+                zip = Some(zip::ZipArchive::new(checked(&archive, SUBTHX_SHA)?)?);
+            }
+            let mut asset = zip.as_mut().context("SubThx")?.by_name(&name)?;
+            io::copy(&mut asset, &mut fs::File::create(&file)?)?;
+        }
+        if let Err(error) = checked(&file, &sha) {
+            let _ = fs::remove_file(&file);
+            return Err(error).with_context(||format!("Arquivo inválido no pacote de IA · {name}"));
+        }
+        fs::create_dir_all(target.parent().context("Destino do modelo")?)?;
+        fs::rename(&file, target)?;
+    }
+    ensure!(subthx_ready(&stage), "Modelos do SubThx incompletos.");
+    let backup = tmp.0.join("old");
+    if dest.exists() { fs::rename(&dest, &backup)?; }
+    if let Err(err) = fs::rename(&stage, &dest) {
+        if backup.exists() { fs::rename(&backup, &dest)?; }
+        return Err(err.into());
+    }
+    Ok(())
+}
+
+fn advanced_ready(root: &Path) -> bool {
+    (installed(root, "ocr") && installed(root, "alignment") && installed(root, "cuda13")
+        && subthx_ready(&directory(root).join("SubThx"))) || crate::portable::installed().unwrap_or(false)
+}
+
 fn data_index(path: &Path) -> Result<Value> {
     let input = checked(&path.join("Nagi-Dados.json"), INDEX_SHA)?;
     let index: Value = serde_json::from_reader(input)?;
@@ -342,6 +406,15 @@ pub fn run(root: &Path, p: &Value) -> Result<Value> {
                 io::copy(&mut src, &mut fs::File::create(&copy)?)?;
                 return anki::import_deck(root, &copy);
             }
+            "download" if key == "advanced" => {
+                if !advanced_ready(root) {
+                    for item in ["ocr", "alignment", "cuda13"] {
+                        download(root, item, &fetch)?;
+                    }
+                    install_subthx(root, &fetch)?;
+                    ensure!(advanced_ready(root), "Pacote de IA incompleto. Tente novamente.");
+                }
+            }
             "download" if key=="cuda13" => {
                 download(root,"ocr",&fetch)?;
                 download(root,key,&fetch)?;
@@ -365,12 +438,37 @@ pub fn run(root: &Path, p: &Value) -> Result<Value> {
     ] {
         state[key] = json!(installed(root, key));
     }
+    state["advanced"] = json!(advanced_ready(root));
     Ok(state)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn advanced_verifies_every_file_before_installing() -> Result<()> {
+        let tmp = Scratch::new(&std::env::temp_dir())?;
+        let files: std::collections::BTreeMap<String,String> = serde_json::from_str(SUBTHX_FILES)?;
+        for name in files.keys().filter_map(|n| n.strip_prefix("models/")) {
+            assert!(model_url(name)?.ends_with(name));
+        }
+        assert!(install_subthx(&tmp.0, &|url, path| {
+            assert_eq!(url, SUBTHX_ZIP);
+            fs::write(path, b"bad")?;
+            Ok(())
+        }).is_err());
+        assert!(!directory(&tmp.0).join("SubThx").exists());
+        Ok(())
+    }
+    #[test]
+    #[ignore = "Downloads SubThx and all its models to an isolated folder"]
+    fn subthx_download() -> Result<()> {
+        let tmp = Scratch::new(&std::env::temp_dir())?;
+        install_subthx(&tmp.0, &fetch)?;
+        assert!(subthx_ready(&directory(&tmp.0).join("SubThx")));
+        install_subthx(&tmp.0, &|_,_| panic!("Repeated download"))?;
+        Ok(())
+    }
     #[test]
     fn rejects_untrusted_inputs_and_preserves_profiles() -> Result<()> {
         let dir = Scratch::new(&std::env::temp_dir())?;

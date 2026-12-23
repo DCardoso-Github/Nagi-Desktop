@@ -21,7 +21,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { call, num, notifyError, type Data } from './core'
-import { areas, course, levels, setting, states, type Area, type Syllabus, type Topic } from './jlpt'
+import { areas, course, gradeNames, gradeLabel, searchForm, levels, setting, states, type Area, type Syllabus, type Topic } from './jlpt'
 import { Listen, Modal, type Services } from './ui'
 import { eligible } from './reviewQueue'
 
@@ -31,12 +31,7 @@ const legends = ['Sem cartão', 'No baralho', 'Aprendendo', 'Dominado']
 const icons = [BookMarked, Languages, Grid3X3]
 const percent = (n: number, total: number) =>
   total ? ((100 * n) / total).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '—'
-const norm = (v: string) =>
-  v
-    .normalize('NFKC')
-    .toLowerCase()
-    .trim()
-    .replace(/[ァ-ヶ]/gu, (c) => String.fromCharCode(c.charCodeAt(0) - 96))
+const norm = (v:string) => searchForm(v).toLowerCase()
 function StudyStats({ db }: { db: Data }) {
   const [period, range] = useState(30)
   const now = new Date()
@@ -130,13 +125,13 @@ function StudyStats({ db }: { db: Data }) {
   )
 }
 
-export function JlptProgress({ api }: { api: Services }) {
+export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean }) {
   const { db } = api
   const [index, setIndex] = useState<Syllabus>()
-  const [error, fail] = useState('')
-  const [area, choose] = useState<Area>('Vocabulário')
+  const bands = joyo ? gradeNames : levels
+  const [area, choose] = useState<Area>(joyo ? 'Kanji' : 'Vocabulário')
   const [level, select] = useState(() =>
-    levels.includes(setting(db, 'jlpt.target')) ? setting(db, 'jlpt.target') : 'N1',
+    joyo ? 'Todos' : levels.includes(setting(db, 'jlpt.target')) ? setting(db, 'jlpt.target') : 'N1',
   )
   const [filter, by] = useState(-1)
   const [q, search] = useState('')
@@ -155,27 +150,27 @@ export function JlptProgress({ api }: { api: Services }) {
   const [related, link] = useState('')
   const [busy, wait] = useState(false)
   useEffect(() => {
+    if (joyo) return
     let alive = true
     void call<Syllabus>('jlpt')
       .then((data) => {
         if (alive) setIndex(data)
       })
-      .catch((e) => {
-        if (alive) fail(notifyError(e))
-      })
+      .catch(() => { /* The bundled reference works offline without a dictionary DB. */ })
     return () => {
       alive = false
     }
-  }, [])
-  const topics = useMemo(() => (index ? course(db, index) : []), [db, index])
+  }, [joyo])
+  const catalog = useMemo(() => course(db, index), [db, index])
+  const topics = useMemo(() => joyo ? catalog.filter(t=>t.grade) : catalog, [catalog,joyo])
   const groups = useMemo(
     () =>
-      levels.map((n) => {
-        const items = topics.filter((t) => t.level === n && t.area === area)
+      bands.map((n) => {
+        const items = topics.filter((t) => t.area === area && (joyo ? n === 'Todos' || gradeLabel(t.grade) === n : t.level === n))
         const counts = statusNames.map((_, i) => items.filter((t) => status(t) === i).length)
         return { n, items, counts }
       }),
-    [topics, area],
+    [topics, area, bands, joyo],
   )
   const { items, counts } = groups.find((g) => g.n === level)!
   const priority = useMemo(() => topics.filter((t) => pinned.has(t.key)), [topics, pinned])
@@ -200,7 +195,7 @@ export function JlptProgress({ api }: { api: Services }) {
         (t) =>
           (filter === -1 || (filter === 4 ? sightings.has(t.key) : status(t) === filter)) &&
           (!query ||
-            norm([t.term, t.reading, t.meaning, t.example, ...(t.related || [])].join(' ')).includes(
+            norm([t.term, t.reading, t.on, t.kun, t.meaning, t.example, ...(t.related || [])].join(' ')).includes(
               query,
             )),
       ),
@@ -218,7 +213,7 @@ export function JlptProgress({ api }: { api: Services }) {
   const visible = list.slice(current * size, (current + 1) * size)
   // Looking up a related word should not replace the user's list, filters or page.
   const selected = key ? topics.find((t) => t.key === key) : undefined
-  const active = related ? (topics.find((t) => t.key === related) ?? selected) : selected
+  const active = related ? (catalog.find((t) => t.key === related) ?? selected) : selected
   const position = selected ? list.indexOf(selected) : -1
   const pages = Math.ceil(list.length / size)
   function visit(i: number) {
@@ -228,7 +223,7 @@ export function JlptProgress({ api }: { api: Services }) {
     turn(Math.floor(i / size))
   }
   function follow(word: string) {
-    const found = topics.find((t) => t.area === 'Vocabulário' && t.term === word)
+    const found = catalog.find((t) => t.area === 'Vocabulário' && t.term === word)
     if (found) link(found.key)
   }
   const examples = useMemo(() => {
@@ -257,37 +252,38 @@ export function JlptProgress({ api }: { api: Services }) {
     }
   }
   const target = setting(db, 'jlpt.target', 'N1')
-  if (!index)
-    return <section className="panel">{error || 'Cruzando os cartões com as listas do JLPT…'}</section>
   const dateKey = 'jlpt.deadline.' + level
   return (
-    <div className="jlpt-dash stack">
+    <div className={'jlpt-dash stack' + (joyo?' joyo-dash':'')}>
       <section className="jlpt-overview panel">
         <div className="study-goal">
           <header>
             <h3>
-              <GraduationCap /> Preparação para o JLPT
+              {joyo ? <><Languages /> Jōyō Kanji</> : <><GraduationCap /> Preparação para o JLPT</>}
             </h3>
-            <button
+            {joyo ? <small lang="ja">常用漢字表</small> : <button
               className="textbtn"
               disabled={busy || level === target}
               onClick={() => void persist('jlpt.target', level)}
             >
               <Target />
               {target === level ? 'Minha meta' : 'Definir como meta'}
-            </button>
+            </button>}
           </header>
           <div className="study-big">
-            <strong>{level}</strong>
+            <strong>{joyo ? '常用' : level}</strong>
             <div>
               <b>
                 {num(counts[3])} de {num(items.length)}
               </b>
-              <small>{area} · domínio estimado</small>
+              <small>{joyo ? level : area} · domínio estimado</small>
             </div>
             <span>{percent(counts[3], items.length)}</span>
           </div>
-          <div className="study-areas">
+          {joyo ? <div className="joyo-summary">
+            <span><b>{num(groups[0].counts[3])} / {num(topics.length)}</b> no total</span>
+            <span><b>{num(groups.slice(1,7).reduce((acc,g)=>acc+g.counts[3],0))} / {num(topics.length-groups[7].items.length)}</b> do 1º ao 6º ano</span>
+          </div> : <div className="study-areas">
             {areas.map((a, i) => {
               const Icon = icons[i]
               return (
@@ -305,7 +301,7 @@ export function JlptProgress({ api }: { api: Services }) {
                 </button>
               )
             })}
-          </div>
+          </div>}
           <div className="study-counts">
             {statusNames.map((name, i) => (
               <button
@@ -326,7 +322,7 @@ export function JlptProgress({ api }: { api: Services }) {
               </button>
             ))}
           </div>
-          <Pace
+          {joyo ? <small className="joyo-note">Selecione um ano escolar ou explore a lista completa. As marcações de cada kanji valem também para o JLPT.</small> : <Pace
             key={level}
             count={counts[0]}
             area={area}
@@ -340,16 +336,16 @@ export function JlptProgress({ api }: { api: Services }) {
               reset()
               document.querySelector('.study-explorer')?.scrollIntoView({ block: 'start' })
             }}
-          />
+          />}
         </div>
         <div className="study-levels">
           <header>
             <h3>
-              <Library /> Cobertura por nível
+              <Library /> {joyo ? 'Cobertura por etapa' : 'Cobertura por nível'}
             </h3>
             <small>Domínio</small>
           </header>
-          {groups.map(({ n, counts, items }) => (
+          {groups.slice(joyo ? 1 : 0).map(({ n, counts, items }) => (
             <button
               key={n}
               onClick={() => {
@@ -382,9 +378,9 @@ export function JlptProgress({ api }: { api: Services }) {
           ))}
         </div>
       </section>
-      <section className="study-explorer panel" aria-label="Explorar o JLPT">
+      <section className="study-explorer panel" aria-label={joyo?'Explorar Jōyō Kanji':'Explorar o JLPT'}>
         <div className="catalog-controls">
-          <div className="catalog-areas" role="group" aria-label="Área de estudo">
+          {joyo ? <h3><Grid3X3/> 常用漢字</h3> : <div className="catalog-areas" role="group" aria-label="Área de estudo">
             {areas.map((a, i) => {
               const Icon = icons[i]
               return (
@@ -401,9 +397,9 @@ export function JlptProgress({ api }: { api: Services }) {
                 </button>
               )
             })}
-          </div>
-          <div className="catalog-level" role="group" aria-label="Nível do JLPT">
-            {levels.map((n) => (
+          </div>}
+          <div className="catalog-level" role="group" aria-label={joyo?'Etapa escolar':'Nível do JLPT'}>
+            {bands.map((n) => (
               <button
                 key={n}
                 aria-pressed={!favorites && n === level}
@@ -442,7 +438,7 @@ export function JlptProgress({ api }: { api: Services }) {
             </>
           )}
           <small>
-            {favorites ? 'Prioridades de N5 a N1' : area + ' · ' + level} · {num(list.length)}{' '}
+            {favorites ? (joyo ? 'Prioridades de todas as etapas' : 'Prioridades de N5 a N1') : area + ' · ' + level} · {num(list.length)}{' '}
             {list.length === 1 ? 'item' : 'itens'}
           </small>
           {area === 'Gramática' && (
@@ -462,9 +458,9 @@ export function JlptProgress({ api }: { api: Services }) {
             <Search />
             <input
               type="search"
-              aria-label="Buscar no JLPT"
+              aria-label={joyo?'Buscar no Jōyō':'Buscar no JLPT'}
               value={q}
-              placeholder={kanji ? 'Kanji ou palavra' : 'Termo, leitura ou explicação'}
+              placeholder={kanji ? 'Kanji, leitura ou palavra' : 'Termo, leitura ou explicação'}
               onChange={(e) => {
                 search(e.target.value)
                 reset()
@@ -710,18 +706,19 @@ export function JlptProgress({ api }: { api: Services }) {
             <CircleHelp /> Como o Nagi calcula o domínio
           </summary>
           <p>
-            O Nagi usa os níveis dos dicionários e das lições disponíveis.{' '}
-            {index.words.length ? '' : 'Sem lista de vocabulário, usamos apenas as lições iniciais. '}A
-            cobertura é uma estimativa de estudo, sem equivalência com a nota do exame. O filtro de
+            O catálogo incorporado é fixo. Os cartões e dicionários só acrescentam evidências de estudo e verbetes.
+            A lista por nível é uma referência de preparação. O JLPT não divulga uma lista oficial fechada.
+            A cobertura é uma estimativa de estudo, sem equivalência com a nota do exame. O filtro de
             gramática procura sequências literais de pelo menos dois caracteres nos exemplos. Uma
             ocorrência pode ter outro sentido e não concede domínio.
           </p>
           <p>
             O melhor cartão do termo e leitura conta uma vez. Domínio automático exige 3 revisões,
-            estabilidade de 21 dias e revisão em dia. A marcação manual tem prioridade. O nível do kanji
-            vem da palavra mais básica. Duas palavras distintas dominadas indicam domínio estimado do
+            estabilidade de 21 dias e revisão em dia. A marcação manual tem prioridade. Duas palavras distintas dominadas indicam domínio estimado do
             kanji.
           </p>
+          <p>常用漢字表 · Agência de Assuntos Culturais do Japão, 2010. Distribuição escolar do MEXT, 2017.</p>
+          <p>Dados adaptados de <a href="https://github.com/evanclan/OpenJLPT" target="_blank" rel="noreferrer">OpenJLPT</a> · Jonathan Waller · JMdict e KANJIDIC2 (EDRDG) · Tatoeba · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>.</p>
         </details>
       </section>
       <StudyTrend db={db} />

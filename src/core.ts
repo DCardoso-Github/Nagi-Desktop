@@ -33,6 +33,7 @@ export type Work = {
   shelves?: string
   metadata?: string
   identity?: string
+  identityKey?: string | null
   autoCover?: string
   identification?: string
   suggestions?: string

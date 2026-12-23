@@ -328,7 +328,7 @@ pub(super) fn import(root: &Path, c: &mut Connection, p: &Value) -> Result<Value
             .filter(|n| (0..=99999).contains(n))
             .unwrap_or_else(|| p["position"].as_i64().unwrap_or(1));
         batch(
-            c,
+            root, c,
             &json!({"action":"series","name":series,"ids":[key],"start":number}),
         )?;
     }

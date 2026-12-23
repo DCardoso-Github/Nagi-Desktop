@@ -28,6 +28,8 @@ import { compareRows, pending, needsReader, type ImportRow } from './batchImport
 import { useBatchImport, type ImportProps } from './useBatchImport'
 import { ImportDetails, sizeText } from './ImportDetails'
 import { partName } from './partPlan'
+import { IdentityDialog, online } from './Identification'
+import { pendingCatalogGroups } from './importIdentity'
 import './design/intake.css'
 
 const perPage = 45
@@ -79,6 +81,17 @@ export function BatchImport(props: ImportProps) {
   const add = (source: 'folder' | 'files') => {
     reset()
     void m.add(source)
+  }
+  const pendingGroups = useMemo(() => pendingCatalogGroups(props.api.db.works, m.newIds),
+    [props.api.db.works, m.newIds])
+  if (!busy && !undo && online(props.api) && pendingGroups.length) {
+    const [work, ...parts] = pendingGroups[0]
+    const skip = () => {
+      const reviewed = new Set(pendingGroups[0].map(w => w.id))
+      m.reviewNew(m.newIds.filter(id => !reviewed.has(id)))
+    }
+    return <IdentityDialog key={work.id} api={props.api} w={work} parts={parts}
+      remaining={pendingGroups.length} close={() => m.reviewNew([])} next={skip}/>
   }
   const controls = (
     <div className="int-line">

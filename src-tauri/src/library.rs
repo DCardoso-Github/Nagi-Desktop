@@ -928,7 +928,7 @@ pub fn action(
             let mut data = load(root, c, work, app)?;
             if rev >= 0 {
                 data["studio"] = json!(workshop::pending(c, work)?);
-                data["autoBook"] = json!(data["studio"] != true && workshop::auto_book(c, &data));
+                data["autoBook"] = json!(data["studio"] != true && workshop::auto_book(root, c, &data));
             }
             return Ok(data);
         }

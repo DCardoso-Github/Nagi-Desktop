@@ -252,3 +252,12 @@
   .trend-kpis { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .trend-kpis span svg { display:none }
 }
+
+.joyo-dash .study-levels button {grid-template-columns: 92px minmax(50px,1fr) 90px 55px 16px;min-height:34px;padding-block:6px}
+.joyo-dash .study-big strong {font-family:inherit;font-size:36px;letter-spacing:0}
+.joyo-summary {display:flex;flex-wrap:wrap;gap:10px 25px;color:var(--dim);font-size:13px;margin-bottom:18px}
+.joyo-summary b {color:var(--accent);font-variant-numeric:tabular-nums}
+.joyo-note {display:block;line-height:1.6;margin-top:18px}
+.joyo-dash .catalog-controls h3 {display:flex;gap:8px;align-items:center;margin:0}
+.joyo-dash .catalog-controls h3 svg,.kanji-readings b {color:var(--accent)}
+@media(max-width:980px) { .joyo-dash .study-levels button {grid-template-columns:86px minmax(32px,1fr) 80px 48px} .joyo-dash .study-levels button>svg {display:none} }

@@ -4,6 +4,7 @@ import { call, type Entry } from './core'
 import { type Topic } from './jlpt'
 import { readingKana } from './pitch'
 import { dictionaryText } from './glossary'
+import { gradeLabel } from './jlpt'
 import { grammarSections, studyNote } from './grammarGuide'
 import { definitionChoices, selectedArticle } from './definitionChoice'
 import { GlossText } from './CardAppearance'
@@ -40,7 +41,7 @@ function Grammar({ topic }: { topic: Topic }) {
             e.ref === topic.more &&
             e.kind === 'grammar' &&
             e.source === topic.source &&
-            e.term === topic.term,
+            e.term.replace(/^[〜～~]/,'') === topic.term,
         )
         if (alive) setFull(match?.definition || null)
       })
@@ -164,6 +165,11 @@ function Lexicon({ topic }: { topic: Topic }) {
   }, [kanji, topic.term, topic.reading, attempt])
   return (
     <>
+      {kanji && <section className="kanji-readings">
+        <h4><BookOpen />{topic.strokes} {topic.strokes === 1 ? 'traço' : 'traços'} · {topic.grade ? 'Jōyō · ' + gradeLabel(topic.grade) : 'Fora da lista Jōyō'}</h4>
+        {topic.on && <p lang="ja"><b>音読み</b>　{topic.on}</p>}
+        {topic.kun && <p lang="ja"><b>訓読み</b>　{topic.kun}</p>}
+      </section>}
       {topic.meaning && (
         <section>
           <h4>

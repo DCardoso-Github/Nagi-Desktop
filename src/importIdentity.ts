@@ -103,3 +103,17 @@ export function relatedImports(works: Work[], source: Work) {
     )
     .map((w) => w.id)
 }
+
+/** One confirmation per compatible part group, restricted to the new receipts. */
+export function pendingCatalogGroups(works: Work[], ids: string[]) {
+  const byId = new Map(works.map(w => [w.id, w]))
+  const pending = new Set(ids)
+  const groups: Work[][] = []
+  for (const id of ids) {
+    const work = byId.get(id)
+    if (!pending.delete(id) || !work || work.metadata || ['manual','ignored'].includes(work.identification ?? '')) continue
+    const parts = applicableParts(works, work).filter(part => pending.delete(part.id))
+    groups.push([work, ...parts])
+  }
+  return groups
+}

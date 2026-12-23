@@ -8,7 +8,7 @@ import {
   updatePlan,
   type Inspection,
 } from './batchImport'
-import { applicableParts, importMatch, relatedImports } from './importIdentity'
+import { pendingCatalogGroups, applicableParts, importMatch, relatedImports } from './importIdentity'
 import { type Work } from './core'
 
 const check = (digest: string, kind = 'Mangá'): Inspection => ({
@@ -137,5 +137,8 @@ describe('Identificação por edição', () => {
     ]
     expect(applicableParts(all, first).map((w) => w.id)).toEqual(['2'])
     expect(relatedImports(all, first)).toEqual(['3'])
+    const groups = pendingCatalogGroups(all, ['1','2','3','4','6','1','missing'])
+    expect(groups.map(g=>g.map(w=>w.id))).toEqual([['1','2'],['3'],['6']])
+    expect(pendingCatalogGroups(all,['1']).flat().map(w=>w.id)).toEqual(['1'])
   })
 })

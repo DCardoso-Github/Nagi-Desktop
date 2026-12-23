@@ -1,11 +1,12 @@
 import { mastery, type Data } from './core'
+import snapshot from './study-reference.txt?raw'
 import raw from './lessons.txt?raw'
 export const levels = ['N5', 'N4', 'N3', 'N2', 'N1']
 export const areas = ['Vocabulário', 'Gramática', 'Kanji'] as const
 export type Area = (typeof areas)[number]
 export const states = ['Novo', 'Aprendendo', 'Dominado'] as const
 type Base = { term: string; reading: string; level: string }
-type Material = Base & { more?: string | null; meaning?: string; example?: string; source?: string }
+type Material = Base & { grade?:number; strokes?:number; on?:string; kun?:string; more?: string | null; meaning?: string; example?: string; source?: string }
 export type Syllabus = { words: Base[]; grammar: { term: string; definition: string; dict: string; more?: string | null }[] }
 export type Topic = Material & {
   key: string
@@ -18,7 +19,20 @@ export type Topic = Material & {
 }
 const norm = (s: string) => s.normalize('NFKC').trim()
 const kana = (s: string) => norm(s).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 96))
-const grammarKey = (term: string) => norm(term).replace(/[〜～~…\s]/gu, '')
+const grammarKey = (term:string) => {
+  const pattern = norm(term).replace(/^[〜～~…]+/u,'')
+  return /^しか[〜～~…]ない$/u.test(pattern) ? 'しか〜ない' : pattern.replace(/[〜～~…\s]/gu, '')
+}
+export const gradeNames = ['Todos', '1º ano','2º ano','3º ano','4º ano','5º ano','6º ano','Secundário']
+export const gradeLabel = (grade?: number) => grade ? gradeNames[grade === 8 ? 7 : grade] : ''
+type Reference = {
+  words: [string,string,string,string][]
+  grammar: [string,string,string,string,string][]
+  kanji: [string,string,number,number,string,string,string][]
+}
+let reference:Reference | undefined
+const standard = (s:string) => norm(s).replace(/[剥叱填頬]/gu,c=>({剥:'剝',叱:'𠮟',填:'塡',頬:'頰'})[c]!)
+export const searchForm = (s:string) => kana(standard(s))
 const wordKey = (w: Pick<Base, 'term' | 'reading'>) => norm(w.term) + '|' + kana(w.reading || w.term)
 export const setting = (db: Data, key: string, fallback = '') =>
   db.settings.find((v) => v.key === key)?.value || fallback
@@ -43,7 +57,8 @@ export function grammarLevel(definition: string) {
     /(?:JLPT|日本語能力試験)(?:\s*レベル)?[\s\]】・:【\[]*N\s*([1-5])\b/i,
   )?.[1]
 }
-export function course(db: Data, index: Syllabus) {
+export function course(db: Data, index?: Syllabus) {
+  const catalog = reference ??= JSON.parse(snapshot) as Reference
   const custom = new Map(
     db.settings.filter((s) => s.key.startsWith('study:')).map((s) => [s.key.slice(6), s.value]),
   )
@@ -57,11 +72,11 @@ export function course(db: Data, index: Syllabus) {
       states.findIndex((s) => s === mastery(card)),
     )
     compiled.set(id, { rank, count: (old?.count || 0) + 1 })
-    if (card.kind === 'term') for (const k of new Set(norm(card.term).match(/\p{Script=Han}/gu)||[])) {
+    if (card.kind === 'term') for (const k of new Set(standard(card.term).match(/\p{Script=Han}/gu)||[])) {
       const code='k'+k
       const past=compiled.get(code)
       const words=knownWords.get(k) || new Set<string>()
-      if (rank===2) words.add(norm(card.term))
+      if (rank===2) words.add(standard(card.term))
       knownWords.set(k,words)
       compiled.set(code,{rank:words.size>=2?2:Math.min(1,Math.max(past?.rank||0,rank)),count:(past?.count||0)+1})
     }
@@ -86,46 +101,31 @@ export function course(db: Data, index: Syllabus) {
       status: custom.get(key) || automatic,
     })
   }
-  const defaults = starter.filter((x) => !x.grammar)
-  const gloss = new Map(defaults.map((x) => [wordKey(x), x]))
-  const kanji = new Map<string, { level: string; words: string[] }>()
-  for (const word of index.words.length ? index.words : defaults) {
-    if (!levels.includes(word.level)) continue
-    const key = wordKey(word)
-    add({ ...gloss.get(key), ...word }, areas[0], 'v' + key)
-    for (const k of new Set(word.term.match(/\p{Script=Han}/gu) || [])) {
-      const entry = kanji.get(k) ?? { level: word.level, words: [] as string[] }
-      if (word.level > entry.level) entry.level = word.level
-      if (entry.words.length < 8 && !entry.words.includes(word.term)) entry.words.push(word.term)
-      kanji.set(k, entry)
+  const gloss = new Map(starter.filter(x => !x.grammar).map(x => [wordKey(x), x]))
+  const related = new Map<string,string[]>()
+  for (const [level, term, reading, meaning] of catalog.words) {
+    const key = wordKey({term,reading})
+    add({meaning,source:'OpenJLPT',...gloss.get(key), level,term,reading}, areas[0], 'v'+key)
+    for (const k of new Set(standard(term).match(/\p{Script=Han}/gu) || [])) {
+      const words = related.get(k) || []
+      if (words.length < 8 && !words.includes(term)) words.push(term)
+      related.set(k,words)
     }
   }
-  for (const [term, e] of kanji)
-    add(
-      { term, reading: '', level: e.level, source: 'Estimativa pelo vocabulário' },
-      areas[2],
-      'k' + term,
-      e.words,
-    )
-  for (const row of index.grammar) {
-    const n = grammarLevel(row.definition)
+  for (const [level,term,grade,strokes,on,kun,meaning] of catalog.kanji)
+    add({term,reading:'',level,grade,strokes,on,kun,meaning,source:'KANJIDIC2 · OpenJLPT'}, areas[2],'k'+term,related.get(term))
+  // A local article can enrich an existing topic, never add it or change its level.
+  const articles = new Map<string, Syllabus['grammar'][number]>()
+  for (const row of index?.grammar || []) {
     const key = grammarKey(row.term)
-    if (!n || !key) continue
-    add(
-      {
-        term: row.term,
-        reading: row.term,
-        level: 'N' + n,
-        meaning: row.definition,
-        more: row.more,
-        source: row.dict,
-        example: grammarExamples.get(key),
-      },
-      areas[1],
-      'g' + key,
-    )
+    if (!articles.has(key) && row.definition.trim()) articles.set(key,row)
   }
-  for (const g of starter.filter((x) => x.grammar)) add(g, areas[1], 'g' + grammarKey(g.term))
+  for (const [level,term,meaning,example] of catalog.grammar) {
+    const key = grammarKey(term)
+    const row = articles.get(key)
+    add({term,reading:term,level,meaning:row?.definition || meaning,more:row?.more,
+      source:row?.dict || 'OpenJLPT', example:grammarExamples.get(key) || example},areas[1],'g'+key)
+  }
   return items
 }
 export function coverage(items: Topic[]) {
