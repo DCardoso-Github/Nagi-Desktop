@@ -267,6 +267,21 @@ export function BookBar({
     [rate, speed] = useState(1),
     [vol, volume] = useState(1)
   const priorVolume = useRef(1)
+  useEffect(() => {
+    function arrow(e: KeyboardEvent) {
+      if (!['ArrowLeft','ArrowRight'].includes(e.key) || e.defaultPrevented || e.isComposing ||
+        e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role=dialog],.minipop,[role=menu]') ||
+        (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable=true],[role=slider]'))) return
+      const el = ref.current?.querySelector('audio')
+      if (!el) return
+      e.preventDefault()
+      const dir = e.key === 'ArrowRight' ? 1 : -1
+      if (e.shiftKey || !synced) el.currentTime = Math.max(0,el.currentTime+dir*5)
+      else go(dir)
+    }
+    window.addEventListener('keydown',arrow,true)
+    return () => window.removeEventListener('keydown',arrow,true)
+  },[go,synced])
   function gain(v: number) {
     const el = ref.current?.querySelector('audio')
     if (!el) return

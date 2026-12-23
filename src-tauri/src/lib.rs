@@ -27,6 +27,7 @@ mod learning;
 mod library;
 mod manga;
 mod media;
+mod subtitle_audio;
 mod speech;
 #[cfg(windows)]
 mod mpv;
@@ -350,6 +351,14 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
                 v["content"] = json!(media::timed_text(file)?);
             }
             v
+        }
+        "subtitleAudio" => {
+            let (path, _, _) = data::work(&c, required(p, "id")?)?;
+            json!(subtitle_audio::levels(Path::new(&path), p["index"].as_u64().unwrap_or(0))?)
+        }
+        "subtitleReference" => {
+            let f = media::verify_file(required(p, "path")?, &["srt", "ass", "vtt"])?;
+            json!(media::timed_text(&f)?)
         }
         "subs" => {
             let (path, _, _) = data::work(&c, required(p, "id")?)?;

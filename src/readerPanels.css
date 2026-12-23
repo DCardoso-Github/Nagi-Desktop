@@ -394,6 +394,30 @@
   border-block: 1px solid var(--sheet-rule);
   margin: 8px 0;
 }
+.reader .sub-timing {
+  margin: 8px 0;
+  border-radius: 14px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-surface);
+}
+.sub-timing summary, .timing-active, .reader .timing-content button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.sub-timing summary { color: var(--accent); cursor: pointer; padding: 12px; list-style: none }
+.sub-timing summary svg:last-child { margin-left: auto }
+.sub-timing[open] summary svg:last-child { transform: rotate(180deg) }
+.timing-content { display: grid; grid-template-columns: minmax(0,1fr); padding: 0 12px 12px; gap: 10px }
+.timing-content [role=status]:empty { display: none }
+.timing-content small { display: block; line-height: 1.5; color: var(--dim); font-size: 12px }
+.timing-mode { display: grid; grid-template-columns: 1fr 1.45fr; gap: 3px; padding: 3px; background: var(--float); border-radius: 11px }
+.reader .timing-content button { justify-content: center; padding: 8px 4px; border-radius: 9px }
+.reader .timing-content button[aria-pressed=true] { background: var(--sheet-emphasis); color: var(--accent) }
+.reader .timing-content button.timing-confirm { color: #fff; background: #6546ca }
+.timing-content select { min-width: 0; width: 100%; color: var(--ink); background: var(--float); padding: 9px; border: 1px solid var(--sheet-rule); border-radius: 9px }
 .reader .reader-cues {
   min-width: 0;
   gap: 11px;

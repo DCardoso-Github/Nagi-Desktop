@@ -124,12 +124,12 @@ export function Player({
     const handle = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented || e.isComposing ||
-        document.querySelector('[role=dialog]') ||
+        document.querySelector('[role=dialog],.minipop,[role=menu]') ||
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||
         (e.target instanceof HTMLElement &&
-          e.target.matches('input,textarea,select,option,[contenteditable=true]'))
+          e.target.closest('input,textarea,select,option,[contenteditable=true],[role=slider]'))
       )
         return
       if (!e.repeat) {
@@ -152,7 +152,9 @@ export function Player({
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
-        seek((screen.current?.currentTime ?? t) + (e.key === 'ArrowLeft' ? -5 : 5))
+        const jump = e.key === 'ArrowLeft' ? previous : next
+        if (jump && !e.shiftKey) jump()
+        else seek((screen.current?.currentTime ?? t) + (e.key === 'ArrowLeft' ? -5 : 5))
       }
     }
     window.addEventListener('keydown', handle)

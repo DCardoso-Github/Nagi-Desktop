@@ -1,7 +1,7 @@
 {
   "name": "nagi-immersao",
   "private": true,
-  "version": "0.24.6",
+  "version": "0.24.7",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",

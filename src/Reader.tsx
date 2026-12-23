@@ -1,4 +1,6 @@
 import {registerReading} from './WindowBehavior'
+import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
+import { adjacentCue } from './subtitleSync'
 import { BookOptions, PlaybackOptions } from './ReaderPanels'
 import { clipOrigin, clipWindow, joinedCues, selectLine, validClip, type Bounds } from './subtitleRange'
 import { finishCaptures } from './core'
@@ -110,8 +112,10 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   const [ready, load] = useState(false),
     [err, error] = useState(''),
     [src, setSrc] = useState(''),
-    [cues, setCues] = useState<Cue[]>([]),
+    [originalCues, setCues] = useState<Cue[]>([]),
     [lines, setLines] = useState<string[]>([])
+  const timing = useSubtitleTiming(w.id, selected, originalCues)
+  const cues = timing.cues
   const [layout, setLayout] = useState<{
     chapters: { title: string; line: number }[]
     ruby: Record<number, import('./book').RubyNote[]>
@@ -1046,11 +1050,14 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   const sibling = (dir: 1 | -1) => {
     const el = screen.current
     if (!el) return
-    const next =
-      dir > 0
-        ? cues.find((a) => a.s + delay > t + 0.1)
-        : [...cues].reverse().find((a) => a.s + delay < t - 0.1)
-    if (next) el.currentTime = Math.max(0, next.s + delay)
+    const next = cues[adjacentCue(cues, el.currentTime-delay, dir)]
+    if (!next) return
+    stopClip()
+    boundary.current = 0
+    loop.current = null
+    repeat(false)
+    el.currentTime = Math.max(0, next.s + delay)
+    seconds(el.currentTime)
   }
   const rounds = [
     { label: 'Ouvir sem texto', rate: 0.85, hidden: true },
@@ -1271,7 +1278,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         position: player?.currentTime ?? progress.current,
         track: audio,
         sub: hidden ? null : selected,
-        delay,
+        delay: delay + (timing.current?.offset ?? 0),
+        subRate: timing.current?.rate ?? 1,
       })
       closeDrawer()
     } catch (e) {
@@ -1573,6 +1581,15 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             </Player>
             {drawer === 'tracks' && (
               <TrackMenu
+                timing={!listening && !hidden && !changingSub && !switching && originalCues.length > 0 &&
+                  <SubtitleTiming key={timing.key + ':' + audio} id={w.id} rows={originalCues} streams={streams}
+                    track={selected} audio={audio} current={timing.current} apply={next=>{
+                      timing.save(next)
+                      shift(0)
+                      loop.current = null
+                      boundary.current = 0
+                      api.msg(next ? 'Sincronização aplicada à legenda.' : 'Tempos originais restaurados.')
+                    }}/>}
                 streams={streams}
                 audio={audio}
                 sub={selected}
@@ -1865,13 +1882,11 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
               el.currentTime = Math.max(0, el.currentTime + step * 5)
               return
             }
-            for (let n = i + step; n >= 0 && n < narration.length; n += step) {
-              const r = narration[n]
-              if (r) {
-                el.currentTime = r.s
-                page(n)
-                break
-              }
+            const n = adjacentCue(narration,el.currentTime,step)
+            const row = narration[n]
+            if (row) {
+              el.currentTime = row.s
+              page(n)
             }
           }}
         >

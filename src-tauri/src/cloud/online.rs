@@ -155,6 +155,21 @@ pub(super) fn write(root: &Path, p: &Value, data: &[u8]) -> Result<()> {
     out.set_len(i * CHUNK + data.len() as u64)?;
     Ok(())
 }
+// Some Windows volumes disallow hard links. Keep the verified download
+// available for retry until the receiver has committed its copy.
+fn stage(src: &Path, dest: &Path) -> Result<()> {
+    if fs::hard_link(src, dest).is_ok() {
+        return Ok(());
+    }
+    let mut input = fs::File::open(src)?;
+    let mut out = fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
+    if let Err(error) = std::io::copy(&mut input, &mut out).and_then(|_| out.sync_all()) {
+        drop(out);
+        let _ = fs::remove_file(dest);
+        return Err(error.into());
+    }
+    Ok(())
+}
 fn finish(root: &Path, item: &Value) -> Result<Value> {
     let base = cache(root)?;
     let src = partial(root, &key(item))?;
@@ -173,7 +188,7 @@ fn finish(root: &Path, item: &Value) -> Result<Value> {
                 let digest = library::fingerprint(&src)?;
                 let voice = child(&folder(&base, "voices")?, &format!("{digest}.db"))?;
                 if !voice.exists() {
-                    fs::hard_link(&src, &voice)?;
+                    stage(&src, &voice)?;
                 }
                 let r = bank::exchange(root, &base, &c, BTreeSet::from([digest]));
                 let _ = fs::remove_file(voice);
@@ -183,7 +198,7 @@ fn finish(root: &Path, item: &Value) -> Result<Value> {
                 let name = format!("{}.{ext}", library::fingerprint(&src)?);
                 let file = child(&folder(&base, "assets")?, &name)?;
                 if !file.exists() {
-                    fs::hard_link(&src, &file)?;
+                    stage(&src, &file)?;
                 }
                 let list = vec![serde_json::from_value(
                     json!({"key":name,"id":id,"slot":slot,"synth":0}),

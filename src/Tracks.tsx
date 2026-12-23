@@ -95,6 +95,7 @@ export function initialTracks(
   }
 }
 type Props = {
+  timing?: React.ReactNode
   streams: Stream[]
   audio: number
   sub: SubChoice
@@ -111,6 +112,7 @@ type Props = {
   shift: (n: number) => void
 }
 export function TrackMenu({
+  timing,
   streams,
   audio,
   sub,
@@ -189,6 +191,7 @@ export function TrackMenu({
           <FilePlus2 />
           Carregar legenda…
         </button>
+        {timing}
         <div className="track-sync">
           <span>Atraso da legenda</span>
           <button aria-label="Adiantar legenda" onClick={() => shift(Math.round(delay * 10 - 1) / 10)}>

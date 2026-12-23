@@ -269,6 +269,10 @@ pub fn launch(c: &Connection, p: &Value) -> Result<Value> {
     .arg(format!(
         "--sub-delay={:.3}",
         p["delay"].as_f64().unwrap_or_default()
+    ))
+    .arg(format!(
+        "--sub-speed={:.9}",
+        p["subRate"].as_f64().unwrap_or(1.).clamp(0.9, 1.1)
     ));
     if tracks(&streams, "audio").count() > 0 {
         let n = p["track"].as_u64().unwrap_or_default();
