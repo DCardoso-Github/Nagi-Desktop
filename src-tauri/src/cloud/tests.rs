@@ -204,3 +204,89 @@ fn bank_needs_opt_in_and_is_verified() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn metadata_and_history_without_files()->Result<()> {
+    let dir=std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut c=data::open(&dir)?;
+    c.execute_batch("INSERT INTO works(id,title,kind,changed,path) VALUES('local','Obra','Vídeo',5,'C:/private/movie.mp4');
+        INSERT INTO tracking VALUES('local',3,12,'episódio',9,'continuar');
+        INSERT INTO annotations VALUES('local','marks','[]');")?;
+    let mut first=json!({});
+    activity::publish(&c,&mut first)?;
+    assert_eq!(first["works"][0]["details"]["tracking"]["rating"],9);
+    assert!(!first.to_string().contains("private"));
+    let doc=json!({"works":[{"id":"local","title":"作品 第1話","changed":16,"kind":"Vídeo","position":45.5,"progress":"00:45","marksAt":13,"marks":[{"pos":13.0,"label":"ここ"}]}],
+        "sessions":[{"id":"s","work":"local","stamp":13,"seconds":45,"listening":39,"chars":12,"pages":2,"note":"Android"}]});
+    activity::receive(&mut c,&doc)?;
+    activity::receive(&mut c,&doc)?;
+    activity::receive(&mut c,&first)?;
+    let mut next=json!({});
+    activity::publish(&c,&mut next)?;
+    assert_eq!(next["sessions"].as_array().unwrap().len(),1);
+    assert_eq!(next["sessions"][0]["listening"],39);
+    assert_eq!(next["works"][0]["marks"][0]["label"],"ここ");
+    assert_eq!(next["works"][0]["position"],45.5);
+    assert_eq!(data::work(&c,"local")?.0,"C:/private/movie.mp4");
+    Ok(())
+}
+
+#[test]
+fn lan_works_only_preserves_mobile_collection() -> Result<()> {
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let c = data::open(&dir)?;
+    let src = dir.join("a.txt");
+    fs::write(&src, "朝")?;
+    c.execute("INSERT INTO works(id,title,kind,path,changed) VALUES('local','作品','Novel',?,100)", params![src.to_string_lossy()])?;
+    c.execute_batch("INSERT INTO cards(id,sense,term,reading,definition,source,created,word_audio,word_synth,deck,kind)
+    VALUES('c','sense','海','うみ','mar','dic',0,'',0,'Nagi','term');")?;
+    let file = dir.join("work.nagi");
+    bundle::write(&dir, &c, &json!({"deck":"","works":["local"],"media":true}), &file)?;
+    let mut archive = zip::ZipArchive::new(fs::File::open(&file)?)?;
+    let meta: Value = serde_json::from_reader(archive.by_name("nagi.json")?)?;
+    assert_eq!(meta["worksOnly"], true);
+    assert_eq!(meta["cards"].as_array().unwrap().len(), 0);
+    assert_eq!(meta["works"][0]["id"], "local");
+    let path = meta["works"][0]["path"].as_str().unwrap();
+    assert!(path.starts_with("media/"));
+    assert_eq!(archive.by_name(path)?.size(), 3);
+    drop(archive);
+    drop(c);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn lan_android_links_files_to_cloud_records_without_rewinding() -> Result<()> {
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut c = data::open(&dir)?;
+    c.execute_batch("INSERT INTO works(id,title,kind,position,changed) VALUES('w','朝 第1巻','Novel',80,200);")?;
+    let file = dir.join("delta.nagi");
+    let manifest = json!({
+        "format":"nagi/1","delta":true, "lanWorks":["w"],
+        "works":[{"id":"w","kind":"Novel","title":"朝 第1巻","position":0,"changed":50,"status":"Em andamento",
+            "progress":"","cover":"","subtitle":"","path":"media/朝_第1巻.txt"}],
+        "narration":[{"work":"w","path":"media/朝.m4a"}]
+    });
+    let mut zip = zip::ZipWriter::new(fs::File::create_new(&file)?);
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("nagi.json", options)?;
+    serde_json::to_writer(&mut zip, &manifest)?;
+    for path in ["media/朝_第1巻.txt","media/朝.m4a"] {
+        zip.start_file(path, options)?;
+        zip.write_all(b"test")?;
+    }
+    zip.finish()?;
+    for _ in 0..2 {
+        bundle::read(&dir, &mut c, &file, true)?;
+        let result = rows(&c,"SELECT w.position,w.path,n.path AS audio FROM works w JOIN narration n ON n.work=w.id",[])?;
+        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert_eq!(result[0]["position"].as_f64(), Some(80.));
+        for field in ["path", "audio"] {
+            assert_eq!(fs::read(text(&result[0],field))?, b"test");
+        }
+    }
+    drop(c);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

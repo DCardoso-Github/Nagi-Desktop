@@ -1932,7 +1932,7 @@ function App() {
   const home = tab === 'Início'
   const stage = async (item: Work) => {
     showFinder(false)
-    if (!item.path) return openDetail(item)
+    if(!item.path)return openDetail(item)
     if (item.fileOnline===0) {
       try {
         const file=await choose(mediaFiles,'Reconectar · '+item.title)

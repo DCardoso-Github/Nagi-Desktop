@@ -198,6 +198,7 @@ pub fn identify(
                 }
             }
             ensure!(data::work(&tx, work)?.0 == file, "A obra foi movida.");
+            let mut renames=vec![];
             if let Some(others)=p["apply"].as_array().filter(|v|!v.is_empty()) {
                 ensure!(state=="manual" && chosen.is_some(),"Confirme a ficha escolhida.");
                 for target in others {
@@ -216,16 +217,18 @@ pub fn identify(
                         .exists(params![work,key,required(target,"previous")?,k])?;
                     ensure!(compatible && key!=work && text(&target["local"],"kind")==k,
                       "Uma parte mudou de edição ou já possui uma escolha. Confira a seleção.");
+                    renames.push((key,text(target,"copyTitle")));
                     tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover)
                       VALUES(?,?,?,'manual',?,?)",params![key,target["local"].to_string(),
                         p["result"].to_string(),p["suggestions"].to_string(),cover])?;
                 }
             }
             tx.execute("INSERT OR REPLACE INTO identifications(work,local,result,state,suggestions,cover) VALUES(?,?,?,?,?,?)",params![work,p["local"].to_string(),chosen.map(Value::to_string),state,p["suggestions"].to_string(),cover])?;
-            // A delayed catalog lookup must not rename a reviewed copy. Explicit
-            // rename requests use their own command above.
-            let reviewed = tx.prepare("SELECT 1 FROM library_decisions WHERE work=?")?.exists([work])?;
-            library::managed::finish_title(tx, work, if reviewed { "" } else { text(p, "copyTitle") })?;
+            // Keep unconfirmed matches and external files untouched.
+            if chosen.is_some() && matches!(state,"matched"|"manual") {
+                renames.push((work,text(p,"copyTitle")));
+            }
+            library::managed::finish_titles(tx,&renames)?;
         }
         _ => bail!("Comando de identificação desconhecido"),
     }

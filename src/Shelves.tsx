@@ -1,3 +1,4 @@
+import {MonitorSmartphone} from 'lucide-react'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
@@ -126,6 +127,7 @@ export function Tile({
               : unitOf(w)}
         </small>
       </button>
+      {!w.path && w.kind!=='Estudo'&&<small><MonitorSmartphone size={15}/> Sem arquivo local</small>}
       {quick && w.path && (
         <button className="quick-start" title={'Abrir ' + w.title} onClick={() => quick(w)}>
           <Play fill="currentColor" />

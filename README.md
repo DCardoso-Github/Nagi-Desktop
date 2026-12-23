@@ -152,9 +152,9 @@ Acompanhe o calendário de atividade, as metas diárias, a sequência de dias e 
 
 ## ☁️ Sincronização e acesso offline
 
-**Entre computadores**　Em **Configurações → Nuvem**, conecte uma pasta privada do Google Drive ou do OneDrive pessoal, profissional ou escolar. Cartões, exemplos e revisões acompanham a sincronização. Escolha se deseja incluir dicionários, banco de pronúncias, imagens e áudio dos cartões. Confira edições simultâneas e programe a sincronização automática.
+**Entre dispositivos**　Em **Configurações → Nuvem**, conecte uma conta disponível do OneDrive ou Google Drive. Cartões, etiquetas, preferências de revisão, histórico e posição de leitura acompanham a coleção. Escolha quais dicionários, pronúncias, áudios e imagens de cartões deseja transferir.
 
-**No celular e no tablet**　Conecte a pasta `Nagi-Sync` na [Nagi Mobile](https://github.com/DCardoso-Github/Nagi-Mobile) para sincronizar cartões e respostas. Para levar arquivos completos, baralhos e recursos offline, use **Revisar → Transferir dados** pela rede local ou exporte um pacote `.nagi`.
+**No celular e no tablet**　A [Nagi Mobile](https://github.com/DCardoso-Github/Nagi-Mobile) mostra o progresso mesmo antes de receber os arquivos das obras. Na mesma rede, abra **Configurações → Nuvem → Transferir obras** no computador e **Sincronização → Rede local** no Android. Escolha o sentido da transferência, selecione as obras e use o código de conexão.
 
 **Na coleção local**　Organize mídias por baralho, faça cópias de segurança e recupere itens pela lixeira. O aplicativo pode baixar atualizações automaticamente e solicitar a confirmação para instalar.
 

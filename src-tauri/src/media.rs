@@ -65,7 +65,7 @@ pub fn clip(
     let at = if end - start > 0.002 { (start + end) / 2. } else { start };
     let mut proc = cmd("ffmpeg");
     proc.args(["-nostdin","-hide_banner","-loglevel","error","-ss",&format!("{at:.4}"),"-i"])
-        .arg(input).args(["-map","0:v:0","-frames:v","1","-vf","scale=min(960\\,iw):-2","-q:v","3"]);
+        .arg(input).args(["-map","0:v:0","-frames:v","1","-vf","scale=min(1600\\,iw):-2:flags=lanczos","-q:v","2"]);
     let result = proc
         .arg(&target)
         .output()

@@ -1,6 +1,7 @@
+import {reconcileStudy} from './reviewTransfer'
 import { useEffect, useState } from 'react'
 import { save, open } from '@tauri-apps/plugin-dialog'
-import { ArrowUpFromLine, ArrowDownToLine, Smartphone, Copy } from 'lucide-react'
+import { ArrowUpFromLine, ArrowDownToLine, Smartphone, Copy, Wifi, Search, LibraryBig } from 'lucide-react'
 import { call, notifyError, num } from './core'
 import { Modal, type Services } from './ui'
 import { deckGroups } from './deckGroups'
@@ -11,8 +12,10 @@ type Stats = {
   cards?: number
   reviews?: number
   sessions?: number
+  works?: number
   assets?: number
   missing?: number
+  study?: unknown
   options?: Record<string, string>
 }
 type Ticket = { id: string; code: string; address: string; state: string; error?: string; stats?: Stats }
@@ -30,14 +33,16 @@ export function Exchange({
   close,
   initial = '*',
   history = false,
+  network = false,
 }: {
   api: Services
   close: () => void
   initial?: string
   history?: boolean
+  network?: boolean
 }) {
   const { db } = api
-  const [action, choose] = useState<Action>('export'),
+  const [action, choose] = useState<Action>(network?'send':'export'),
     [deck, select] = useState(initial)
   const [media, attach] = useState(true),
     [progress, track] = useState(history),
@@ -53,8 +58,15 @@ export function Exchange({
   const group = (n: string) => deck === '*' || (deck !== '' && (n === deck || n.startsWith(deck + '::')))
   const count = db.cards.filter((c) => group(c.deck)).length
   const out = action === 'send' || action === 'export'
-  const items = db.works.filter((w) => w.path)
+  const [query,search]=useState(''),[kind,filter]=useState('')
+  const all=db.works.filter(w=>w.path&&w.fileOnline!==0)
+  const items=all.filter(w=>(!kind||w.kind===kind)&&w.title.toLowerCase().includes(query.trim().toLowerCase()))
+  const checked=items.length>0&&items.every(w=>works.includes(w.id))
+  const local=action==='send'||action==='receive'
+  const originals=local&&!deck&&!progress&&!dictionary&&!voiceBank
+  const chooseWorks=()=>take(checked?works.filter(id=>!items.some(w=>w.id===id)):[...new Set([...works,...items.map(w=>w.id)])])
   async function accept(s: Stats) {
+    if(s.study)await reconcileStudy([s.study])
     for (const [k, v] of Object.entries(s.options || {})) {
       if (typeof v === 'string' && !localStorage.getItem(prefix + k) && v.length < 5000) {
         try {
@@ -114,7 +126,7 @@ export function Exchange({
       if (!path && (action === 'export' || action === 'import')) return
       const options = Object.fromEntries(
         Object.keys(localStorage)
-          .filter((k) => k.startsWith(prefix) && group(k.slice(prefix.length)))
+          .filter((k) => k.startsWith(prefix) && (k===prefix || group(k.slice(prefix.length))))
           .map((k) => [k.slice(prefix.length), localStorage.getItem(k)]),
       )
       const output = await call<Ticket & Stats>('exchange', {
@@ -145,15 +157,16 @@ export function Exchange({
     close()
   }
   return (
-    <Modal title="Transferir dados" close={dismiss}>
+    <Modal title={network?'Transferir pela rede local':'Transferir dados'} close={dismiss}>
       <div className="stack exchange">
         {ticket ? (
           <section className="panel stack">
+            <div className="network-intro"><Wifi/><div><strong>{action==='send'?'Computador → Android':'Android → Computador'}</strong><small>{ticket.state==='moving'?'Mantenha os dois dispositivos conectados.':'Aguardando o outro dispositivo'}</small></div></div>
             <h2>
               <Smartphone /> {ticket.state === 'moving' ? 'Transferindo…' : 'Conectar Android'}
             </h2>
             <p>
-              Na mesma rede Wi-Fi, abra <b>Transferir</b> no Nagi do aparelho e informe o endereço e o
+              Na mesma rede Wi-Fi, abra <b>Sincronização → Rede local</b> no Nagi do aparelho e informe o endereço e o
               código abaixo.
             </p>
             <label>
@@ -183,7 +196,7 @@ export function Exchange({
         ) : (
           <>
             <div className="exchange-modes">
-              {(Object.keys(modes) as Action[]).map((a) => (
+              {(network?['send','receive'] as Action[]:Object.keys(modes) as Action[]).map((a) => (
                 <button
                   key={a}
                   aria-pressed={a === action}
@@ -205,8 +218,10 @@ export function Exchange({
                 </button>
               ))}
             </div>
+            {local&&<div className="network-intro"><Wifi/><div><strong>Mesma rede Wi-Fi</strong><small>{action==='send'?'Selecione as obras neste computador. No celular, abra Sincronização e escolha Rede local.':'Escolha os arquivos no Android e use o código gerado aqui. O histórico existente será preservado.'}</small></div></div>}
             {out ? (
               <fieldset className="stack" disabled={busy}>
+                {!network&&<>
                 <label>
                   Baralhos · {num(count)} cartões
                   <select value={deck} onChange={(e) => select(e.target.value)}>
@@ -249,19 +264,22 @@ export function Exchange({
                     espaço para o pacote e a cópia extraída.
                   </small>
                 )}
-                <details>
-                  <summary>Arquivos de obras · {works.length} selecionados</summary>
+                </>}
+                <details open={network||undefined}>
+                  <summary className="network-heading"><LibraryBig/> Obras <small>{works.length} de {all.length} selecionadas</small></summary>
+                  <div className="network-search"><Search/><input type="search" aria-label="Buscar obra" placeholder="Buscar obra" value={query} onChange={e=>search(e.target.value)}/>
+                  <select aria-label="Tipo de obra" value={kind} onChange={e=>filter(e.target.value)}><option value="">Todos os tipos</option>{[...new Set(all.map(w=>w.kind))].map(k=><option key={k}>{k}</option>)}</select></div>
                   <div className="exchange-works">
                     {items.length ? (
                       <button
                         type="button"
                         className="textbtn"
-                        onClick={() => take(works.length === items.length ? [] : items.map((w) => w.id))}
+                        onClick={chooseWorks}
                       >
-                        {works.length === items.length ? 'Limpar' : 'Selecionar todas'}
+                        {checked?'Limpar seleção visível':'Selecionar resultados'} · {items.length}
                       </button>
                     ) : (
-                      <small>Sem arquivos na coleção.</small>
+                      <small>Nenhuma obra disponível.</small>
                     )}
                     {items.map((w) => (
                       <label className="line" key={w.id}>
@@ -272,21 +290,21 @@ export function Exchange({
                             take(e.target.checked ? [...works, w.id] : works.filter((id) => id !== w.id))
                           }
                         />
-                        {w.title}
+                        <span lang="ja">{w.title}</span><small>{w.kind}</small>
                       </label>
                     ))}
                   </div>
                 </details>
                 <small>
-                  {action === 'send'
-                    ? 'No Android, envie primeiro suas alterações pendentes. A nova seleção substituirá a coleção móvel.'
+                  {originals?'Apenas as obras selecionadas serão adicionadas. Cartões e revisões ficam intactos.':action === 'send'
+                    ? 'Antes de substituir a coleção móvel, envie as alterações pendentes do Android. Para adicionar somente obras, escolha Sem cartões e desmarque o histórico.'
                     : 'O arquivo .nagi contém dados pessoais e mídia sem senha. Guarde-o em local seguro.'}
                 </small>
               </fieldset>
             ) : (
               <p>
                 {action === 'receive'
-                  ? 'Receba as revisões, novos cartões e sessões registrados no Android. O Nagi atualiza os intervalos pelo histórico de respostas.'
+                  ? 'As obras selecionadas no Android acompanham os novos cartões, as revisões e as sessões pendentes.'
                   : 'Abra um arquivo .nagi da sua coleção. Os cartões existentes serão preservados e as respostas inéditas serão incorporadas. Faça um backup antes de reunir coleções.'}
               </p>
             )}
@@ -297,7 +315,7 @@ export function Exchange({
               }
               onClick={run}
             >
-              {busy ? 'Preparando…' : modes[action]}
+              {busy ? 'Preparando…' : local?'Gerar código de conexão':modes[action]}
             </button>
           </>
         )}
@@ -310,7 +328,7 @@ export function Exchange({
           <div className="panel" role="status">
             <b>Transferência concluída</b>
             <p>
-              {num(result.cards || 0)} cartões · {num(result.reviews || 0)} revisões ·{' '}
+              {num(result.works || 0)} obras · {num(result.cards || 0)} cartões · {num(result.reviews || 0)} revisões ·{' '}
               {num(result.sessions || 0)} sessões
             </p>
             {!!result.missing && <small>{result.missing} anexos indisponíveis.</small>}

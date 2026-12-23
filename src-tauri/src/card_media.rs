@@ -67,7 +67,7 @@ fn label(raw:&str,limit:usize)->String {
     value
 }
 
-fn folder(media:&Path,deck:&str,term:&str,reading:&str,card:&str)->Result<PathBuf>{
+fn folder(media:&Path,deck:&str,term:&str,reading:&str,_card:&str)->Result<PathBuf>{
     let mut dir=sub(media,CARDS)?;
     let levels=deck.split("::").map(|s|label(s,35)).collect::<Vec<_>>();
     let len=|p:&Path| p.as_os_str().to_string_lossy().encode_utf16().count();
@@ -81,7 +81,7 @@ fn folder(media:&Path,deck:&str,term:&str,reading:&str,card:&str)->Result<PathBu
     }
     let term=if reading.is_empty()||term==reading {term.to_owned()} else {format!("{term} ({reading})")};
     let title=label(&term,185usize.saturating_sub(len(&dir)).clamp(14,56));
-    sub(&dir,&format!("{title} [{}]",short(card)))
+    sub(&dir,&title)
 }
 
 fn fingerprint(path:&Path)->Result<Vec<u8>>{
@@ -214,11 +214,14 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
         let target=if let Some(dest)=known.get(&path) {
             dest.clone()
         } else {
-            let title=match field {
+            let suffix=match field {
                 0=>name,
-                3=>format!("Anki {n:02} - {}",label(&name,20)),
-                _=>format!("{n:02} - {name}"),
+                3=>format!("Anki {n:02} - {}",label(&name,16)),
+                _=>format!("{name} {n:02}"),
             };
+            let display=if reading.is_empty()||reading==term{term.clone()}else{format!("{term} ({reading})")};
+            let room=242usize.saturating_sub(dir.to_string_lossy().encode_utf16().count()+suffix.encode_utf16().count()+20);
+            let title=format!("{} - {suffix}",label(&display,room.clamp(14,50)));
             let dest=plan.put(source,dir,&title)?;
             if source!=dest {count+=1;}
             known.insert(path.clone(),dest.clone());

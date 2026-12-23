@@ -416,9 +416,14 @@ pub(crate) fn cleanup(c: &Connection, old: BTreeSet<PathBuf>) {
 }
 
 pub fn finish_title(tx: rusqlite::Transaction<'_>, work: &str, title: &str) -> Result<()> {
+    finish_titles(tx, &[(work,title)])
+}
+pub fn finish_titles(tx: rusqlite::Transaction<'_>, titles:&[(&str,&str)]) -> Result<()> {
     let mut old = BTreeSet::new();
-    if !title.trim().is_empty() && tx.prepare("SELECT 1 FROM media_origins WHERE work=?")?.exists([work])? {
-        organize_one(&tx,work,title,&mut old)?;
+    for &(work,title) in titles {
+        if !title.trim().is_empty() && tx.prepare("SELECT 1 FROM media_origins WHERE work=?")?.exists([work])? {
+            organize_one(&tx,work,title,&mut old)?;
+        }
     }
     let db = tx.path().map(PathBuf::from);
     tx.commit()?;

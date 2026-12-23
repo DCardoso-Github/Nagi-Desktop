@@ -146,7 +146,7 @@ pub fn run(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
                 tls.read_exact(&mut len)?;
                 let size = u64::from_be_bytes(len);
                 ensure!(
-                    (1..=536870912).contains(&size),
+                    (1..=(64u64<<30)).contains(&size),
                     "Tamanho de envio inválido."
                 );
                 let mut file = File::create_new(&tmp)?;

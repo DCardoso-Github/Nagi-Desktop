@@ -11,6 +11,9 @@ use std::{
     sync::Mutex,
 };
 use uuid::Uuid;
+mod account;
+mod activity;
+mod online;
 mod bank;
 mod files;
 mod lexicon;
@@ -331,6 +334,7 @@ pub fn run(root: &Path, p: &Value) -> Result<Value> {
     let _lock = RUN
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Uma sincronização já está em andamento."))?;
+    if op=="drive" {return online::run(root,p);}
     let mut cfg = config(root)?;
     match op {
         "save" => cfg = connect(root, &cfg, p)?,

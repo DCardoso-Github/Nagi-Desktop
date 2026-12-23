@@ -443,7 +443,7 @@ async fn request(
             }
         }
         let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
-        if (action=="cloud" && payload["op"]=="sync") || matches!(action.as_str(),"mobileVotes"|"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
+        if (action=="cloud" && (payload["op"]=="sync" || payload["cmd"]=="commit" || payload["cmd"]=="finish")) || matches!(action.as_str(),"mobileVotes"|"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
             let _ = app.emit("nagi-learning",json!({"window":label}));
         }
         if action=="capture" && result["duplicate"]!=true {

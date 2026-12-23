@@ -1184,7 +1184,7 @@ fn organized_cards_rename_move_export_and_keep_shared_media() -> Result<()> {
     let pic=image(&db,first)?;
     let media=root.join("media");
     assert!(pic.starts_with(media.join("Cartões").join("JLPT").join("N1")));
-    assert_eq!(pic.file_name().unwrap(),"01 - Imagem.jpg");
+    assert_eq!(pic.file_name().unwrap(),"海 (うみ) - Imagem 01.jpg");
     assert!(pic.is_file());
     let sound=media.join(format!("anki-{}.wav","a".repeat(64)));
     std::fs::write(&sound,b"wav")?;
@@ -1238,7 +1238,7 @@ fn failed_organization_rolls_back_paths_and_does_not_replace_files() -> Result<(
     let file=PathBuf::from(db.query_row("SELECT word_audio FROM cards",[],|r|r.get::<_,String>(0))?);
     assert!(!loose.exists());
     assert_eq!(std::fs::read(&file)?,b"test");
-    let next=file.with_file_name("Pronúncia (2).wav");
+    let next=file.with_file_name("海 (うみ) - Pronúncia (2).wav");
     std::fs::write(&loose,b"updated")?;
     db.execute("UPDATE cards SET word_audio=?",[loose.to_string_lossy()])?;
     card_media::finish(db.transaction()?,None)?;
@@ -1342,6 +1342,12 @@ fn jlpt_grammar_keeps_reference_for_complete_dictionary_article() -> Result<()> 
     Ok(())
 }
 
+fn decoded_voice(path:&str)->Result<Vec<u8>> {
+    let result=media::cmd("ffmpeg").args(["-v","error","-i",path,"-ac","1","-ar","24000","-f","s16le","pipe:1"]).output()?;
+    assert!(result.status.success());
+    Ok(result.stdout)
+}
+
 #[test]
 fn narrated_novel_keeps_line_index_and_extracts_continuous_audio() -> Result<()> {
     if media::cmd("ffmpeg").arg("-version").output().is_err() {
@@ -1360,12 +1366,13 @@ fn narrated_novel_keeps_line_index_and_extracts_continuous_audio() -> Result<()>
     let (pos,path):(f64,String) = c.query_row("SELECT pos,voice FROM examples WHERE id=?",
         [required(&row, "example")?],|r| Ok((r.get(0)?,r.get(1)?)))?;
     assert_eq!(pos,42.);
-    let sound = std::fs::read(path)?;
-    assert_eq!(&sound[..4],b"RIFF");
+    assert!(path.ends_with(".m4a"));
+    let sound = decoded_voice(&path)?;
+    assert!(std::fs::metadata(&path)?.len() < sound.len() as u64 / 2);
     // 800 ms of speech, 280 ms of context, 150 ms for device start/stop.
-    assert!(((sound.len()-44) as f64/48000. - 1.23).abs() < 0.005);
+    assert!((sound.len() as f64/48000. - 1.23).abs() < 0.024);
     let manual = speech::extract(&root,&file,0.3,1.1,0,true)?;
-    assert!(((std::fs::metadata(manual)?.len()-44) as f64/48000. - 0.95).abs() < 0.005);
+    assert!((decoded_voice(&manual)?.len() as f64/48000. - 0.95).abs() < 0.024);
     assert_eq!(original,std::fs::read(file)?);
     Ok(())
 }
@@ -1396,9 +1403,9 @@ fn joined_clip_survives_rollback_replay_and_checks_track() -> Result<()> {
     c.execute_batch("DROP TRIGGER interrupt_capture;")?;
     let row=data::capture(&root,&mut c,&p)?;
     let path:String=c.query_row("SELECT voice FROM examples",[],|r|r.get(0))?;
-    let sound=std::fs::read(path)?;
-    assert!(((sound.len()-44) as f64 / 48000. - 6.75).abs() < 0.005);
-    let samples:Vec<_>=sound[48044..96044].chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
+    let sound=decoded_voice(&path)?;
+    assert!((sound.len() as f64 / 48000. - 6.75).abs() < 0.024);
+    let samples:Vec<_>=sound[48000..96000].chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
     let hz=samples.windows(2).filter(|p|p[0]<0 && p[1]>=0).count();
     assert!((875..=885).contains(&hz),"{hz} Hz");
     drop(c);

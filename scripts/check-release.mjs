@@ -13,7 +13,7 @@ const dirty = new Set(
 )
 const errors = []
 const forbidden =
-  /(^|\/)(node_modules|target|\.tools|\.test-output|dist|release|Nagi-Sync|Motores|\.gradle|__pycache__)(\/|$)|(^|\/)(\.env(?:\..*)?|cloud-local\.json|local\.properties|signing\.txt|credentials\.json|id_rsa|Thumbs\.db|\.DS_Store)$|\.(?:nagi|apkg|zip|sqlite(?:3)?(?:-.*)?|db(?:-wal|-shm)?|part|tmp|bak|log|dmp|exe|pdb|pem|pfx|jks|keystore|apk|aab|idsig|tsbuildinfo)$/i
+  /(^|\/)(node_modules|target|\.tools|\.test-output|dist|release|Nagi-Sync|drive-cache|Motores|\.gradle|__pycache__)(\/|$)|(^|\/)(\.env(?:\..*)?|cloud-local\.json|oauth-client\.json|drive-account\.dat|local\.properties|signing\.txt|credentials\.json|id_rsa|Thumbs\.db|\.DS_Store)$|\.(?:nagi|apkg|zip|sqlite(?:3)?(?:-.*)?|db(?:-wal|-shm)?|part|tmp|bak|log|dmp|exe|pdb|pem|pfx|jks|keystore|apk|aab|idsig|tsbuildinfo)$/i
 const secret =
   /-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[a-zA-Z0-9_]{70,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16}/
 const audit = (name, bytes) => {

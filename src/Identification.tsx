@@ -221,8 +221,8 @@ export function IdentityButton({ api, w }: { api: Services; w: Work }) {
         : { state: result ? 'manual' : 'ignored', result, suggestions: choices }
       const evidence=retry?('evidence' in info?info.evidence:undefined):result?'Escolha manual':'Ficha local'
       const apply=result&&spread?others.map(item=>({work:item.id,previous:item.partPlan,
-        local:{...reviewedIdentity(item,localInfo(item)),evidence}})):[]
-      const saved=await identify(w, 'save', { ...info, local:{...local,evidence}, retry,apply,
+        local:{...(reviewedIdentity(item,localInfo(item))||identifyName(item)),evidence}})):[]
+      const saved=await identify(w, 'save', { ...info, local:{...local,evidence}, retry,apply:apply?.map(row=>({...row,copyTitle:libraryTitle(row.local,info.result)})),
         expectedState:w.identification??null,expectedKey:meta(w).key??'', copyTitle: libraryTitle(local!, info.result) })
       if(saved===false)throw Error('A identificação mudou durante a consulta. Reabra a ficha.')
       await api.refresh()

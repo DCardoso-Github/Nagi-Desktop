@@ -40,7 +40,26 @@ pub(super) fn send(root: &Path, base: &Path) -> Result<Option<String>> {
     atomic(&path, |file| {
         let mut z = zstd::Encoder::new(file, 2)?;
         z.include_checksum(true)?;
-        write_line(&mut z, &meta)?;
+        export_rows(&tx,&mut z,&meta,None)?;
+        z.finish()?;
+        Ok(())
+    })?;
+    Ok(Some(key))
+}
+pub(super) fn portable(root:&Path,title:&str,path:&Path)->Result<()> {
+    let db=dict::db(root)?;
+    let tx=db.unchecked_transaction()?;
+    let meta=rows(&tx,"SELECT title,revision,entries,1 enabled FROM packages WHERE title=?",[title])?;
+    ensure!(meta[0]["title"]==title,"Dicionário ausente.");
+    atomic(path,|out|{
+        let mut z=flate2::write::GzEncoder::new(out,flate2::Compression::fast());
+        export_rows(&tx,&mut z,&meta,Some(title))?;
+        z.finish()?;
+        Ok(())
+    })
+}
+fn export_rows(tx:&Connection,mut z:impl Write,meta:&Value,title:Option<&str>)->Result<()>{
+        write_line(&mut z, meta)?;
         let mut count = 0u64;
         for (tag, sql) in [
             (
@@ -55,9 +74,9 @@ pub(super) fn send(root: &Path, base: &Path) -> Result<Option<String>> {
                 "SELECT a.dict,a.path,f.refid,f.caption,f.small FROM lex_figures f JOIN lex_art a ON a.id=f.art",
             ),
         ] {
-            let mut q = tx.prepare(&format!("{sql} WHERE dict IN (SELECT title FROM packages)"))?;
+            let mut q = tx.prepare(&format!("{sql} WHERE dict IN (SELECT title FROM packages WHERE ?1 IS NULL OR title=?1)"))?;
             let len = q.column_count();
-            let mut cursor = q.query([])?;
+            let mut cursor = q.query([title])?;
             while let Some(row) = cursor.next()? {
                 let mut line = vec![json!(tag)];
                 for i in 0..len {
@@ -74,10 +93,7 @@ pub(super) fn send(root: &Path, base: &Path) -> Result<Option<String>> {
             }
         }
         write_line(&mut z, &json!(["end", count]))?;
-        z.finish()?;
         Ok(())
-    })?;
-    Ok(Some(key))
 }
 fn next(reader: &mut impl BufRead, remaining: &mut u64) -> Result<Value> {
     let mut line = Vec::new();
@@ -103,11 +119,20 @@ pub(super) fn receive(root: &Path, base: &Path, key: &str, stats: &mut Stats) ->
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Dicionários ocupados."))?;
     let mut db = dict::db(root)?;
-    let mut input = BufReader::new(zstd::Decoder::new(fs::File::open(path)?)?);
+    let input = BufReader::new(zstd::Decoder::new(fs::File::open(path)?)?);
+    import_rows(&mut db,input,Some(key),None,stats)
+}
+pub(super) fn install(root:&Path,path:&Path,title:&str)->Result<()>{
+    let _guard=components::DICTIONARIES.try_lock().map_err(|_|anyhow::anyhow!("Dicionários ocupados."))?;
+    let mut db=dict::db(root)?;
+    let input=BufReader::new(flate2::read::GzDecoder::new(fs::File::open(path)?));
+    import_rows(&mut db,input,None,Some(title),&mut Stats::default())
+}
+fn import_rows(db:&mut Connection,mut input:impl BufRead,key:Option<&str>,title:Option<&str>,stats:&mut Stats)->Result<()> {
     let mut remaining = SIZE;
     let meta = next(&mut input, &mut remaining)?;
     ensure!(
-        hash(&serde_json::to_vec(&meta)?) == key,
+        if let Some(key)=key {hash(&serde_json::to_vec(&meta)?) == key} else {meta.as_array().is_some_and(|a|a.len()==1)&&meta[0]["title"].as_str()==title},
         "Identidade do pacote divergente."
     );
     let tx = db.transaction()?;

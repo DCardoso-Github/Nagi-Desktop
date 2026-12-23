@@ -64,7 +64,7 @@ pub(super) fn snapshot(db: &mut Connection, cfg: &Config) -> Result<Manifest> {
     )?;
     let reviews = rows(
         &tx,
-        "SELECT r.id,r.card,r.stamp,r.grade,r.duration,x.example FROM reviews r LEFT JOIN review_examples x ON x.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id",
+        "SELECT r.*,x.example FROM reviews r LEFT JOIN review_examples x ON x.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id",
         [],
     )?;
     tx.commit()?;

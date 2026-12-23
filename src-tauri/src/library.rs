@@ -48,7 +48,7 @@ pub(super) fn signature(p: &Path) -> Result<String> {
         m.modified()?.duration_since(UNIX_EPOCH)?.as_nanos()
     ))
 }
-fn fingerprint(p: &Path) -> Result<String> {
+pub(crate) fn fingerprint(p: &Path) -> Result<String> {
     let mut o = fs::OpenOptions::new();
     o.read(true);
     #[cfg(windows)]
@@ -314,7 +314,7 @@ fn attachment_signature(kind: &str, side: &str) -> String {
     }
     key
 }
-fn attach(c: &Connection, key: &str, k: &str, side: &str, pin: bool) -> Result<()> {
+pub(crate) fn attach(c: &Connection, key: &str, k: &str, side: &str, pin: bool) -> Result<()> {
     let owned = managed::side(c, key, k, side, pin)?;
     let side = owned.as_str();
     if k == "Novel" {

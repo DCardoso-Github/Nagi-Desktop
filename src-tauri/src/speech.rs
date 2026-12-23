@@ -187,6 +187,18 @@ pub fn extract(
         let _ = fs::remove_file(&target);
         return Err(e.into());
     }
+    drop(file);
+    // Use the same container as Android. Keep PCM if this FFmpeg lacks the AAC encoder.
+    let compact=target.with_extension("m4a");
+    let encoded=cmd("ffmpeg").args(["-nostdin","-v","error","-i"]).arg(&target)
+        .args(["-vn","-map_metadata","-1","-c:a","aac","-profile:a","aac_low",
+               "-ac","1","-ar","48000","-b:a","96k","-movflags","+faststart","-n"])
+        .arg(&compact).output();
+    if encoded.is_ok_and(|r|r.status.success()) && compact.metadata().is_ok_and(|m|m.len()>64){
+        fs::remove_file(target)?;
+        return Ok(compact.to_string_lossy().into_owned())
+    }
+    let _=fs::remove_file(compact);
     Ok(target.to_string_lossy().into_owned())
 }
 

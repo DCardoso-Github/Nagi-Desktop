@@ -39,3 +39,6 @@ local.properties
 *.bak
 .DS_Store
 Thumbs.db
+oauth-client.json
+drive-account.dat
+drive-cache/

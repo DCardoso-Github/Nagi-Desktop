@@ -16,6 +16,7 @@ const TABLES: &[&str] = &[
     "cards",
     "tags",
     "card_extras",
+    "card_format",
     "anki_notes",
     "anki_media",
     "examples",
@@ -77,7 +78,7 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
         let filter = match *table {
             "works" => "id IN take_work",
             "cards" => "id IN take_card",
-            "tags" | "card_extras" | "anki_notes" | "examples" | "reviews" => "card IN take_card",
+            "tags" | "card_format" | "card_extras" | "anki_notes" | "examples" | "reviews" => "card IN take_card",
             "anki_context" => "example IN (SELECT id FROM examples WHERE card IN take_card)",
             "review_examples" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
             "anki_media" if p["media"] == true => {
@@ -90,7 +91,7 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
                 "session IN (SELECT id FROM sessions WHERE work IN take_work)"
             }
             "settings" => {
-                "key LIKE 'suspended:%' AND substr(key,11) IN take_card OR key LIKE 'learn:deck:%'"
+                "key LIKE 'suspended:%' AND substr(key,11) IN take_card OR key LIKE 'learn:deck:%' OR key='review.schedule'"
             }
             _ => "0",
         };
@@ -133,6 +134,9 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
     let mut data = export_data(c, p)?;
     if text(p,"deck").is_empty() && p["progress"]!=true && p["works"].as_array().is_none_or(|v| v.is_empty()) && (p["dictionary"]==true || p["voiceBank"]==true) {
         data["resourcesOnly"] = json!(true);
+    }
+    if text(p,"deck").is_empty() && p["progress"]!=true && p["works"].as_array().is_some_and(|v| !v.is_empty()) && p["dictionary"]!=true && p["voiceBank"]!=true {
+        data["worksOnly"] = json!(true);
     }
     let mut assets = BTreeMap::<String, String>::new();
     let mut missing = 0;
@@ -194,7 +198,8 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
             let d = dict::db(root)?;
             // Export only searchable definitions. The original database also holds import paths.
             d.execute("ATTACH DATABASE ? AS mobile", [dictfile.to_string_lossy()])?;
-            d.execute_batch("CREATE TABLE mobile.packages AS SELECT title,revision,entries FROM main.packages;
+            d.execute_batch("CREATE TABLE mobile.preferences AS SELECT title,priority,enabled FROM main.preferences;
+       CREATE TABLE mobile.packages AS SELECT title,revision,entries FROM main.packages;
        CREATE TABLE mobile.terms AS SELECT term,reading,definition,dict,score FROM main.terms;
        CREATE TABLE mobile.meta AS SELECT term,reading,kind,dict,info FROM main.meta;
        CREATE INDEX mobile.meta_idx ON meta(term);
@@ -210,7 +215,7 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
         zip.finish()?.sync_all()?;
         fs::rename(&temp, dest)?;
         Ok(
-            json!({"cards":data["cards"].as_array().unwrap().len(),"reviews":data["reviews"].as_array().unwrap().len(),"sessions":data["sessions"].as_array().unwrap().len(),"assets":assets.len(),"missing":missing,"bytes":fs::metadata(dest)?.len()}),
+            json!({"works":data["works"].as_array().unwrap().iter().filter(|r|!text(r,"path").is_empty()).count(),"cards":data["cards"].as_array().unwrap().len(),"reviews":data["reviews"].as_array().unwrap().len(),"sessions":data["sessions"].as_array().unwrap().len(),"assets":assets.len(),"missing":missing,"bytes":fs::metadata(dest)?.len()}),
         )
     })();
     let _ = fs::remove_file(temp);
@@ -264,10 +269,9 @@ fn extract(
     let ext = key.rsplit_once('.').context("Extensão ausente")?.1;
     ensure!(
         valid_extension(ext)
-            && key.len() <= 100
-            && key
-                .bytes()
-                .all(|x| x.is_ascii_alphanumeric() || b"._-".contains(&x)),
+            && key.len() <= 250
+            && !key.starts_with('.') && !key.contains("..")
+            && key.chars().all(|x| x.is_alphanumeric() || "._-".contains(x) || ('\u{3099}'..='\u{309a}').contains(&x)),
         "Nome de mídia inválido"
     );
     let mut f = z.by_name(entry)?;
@@ -340,9 +344,10 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
     }
     let delta = data["delta"] == true;
     let progress = data["progress"] == true;
-    let mut budget = if delta { 512u64 << 20 } else { 64u64 << 30 };
+    let selected:HashSet<String>=data["lanWorks"].as_array().into_iter().flatten().filter_map(|v|v.as_str().map(str::to_owned)).collect();
+    let mut budget = if delta && selected.is_empty() { 512u64 << 20 } else { 64u64 << 30 };
     let mut mapped = HashMap::new();
-    let mut stats = json!({"options":data["options"],"bytes":fs::metadata(path)?.len()});
+    let mut stats = json!({"study":data["study"],"options":data["options"],"bytes":fs::metadata(path)?.len()});
     let mut update = HashSet::new();
     let mut fresh = HashSet::new();
     // Independent installations may have generated different IDs for the same sense.
@@ -367,7 +372,9 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                         | "review_examples"
                         | "sessions"
                         | "session_metrics"
+                        | "narration"
                         | "tags"
+                        | "card_format"
                 ),
                 "Tabela móvel inválida"
             );
@@ -386,6 +393,9 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
         ))?;
         let mut added = 0;
         for row in list {
+            if delta && t == "narration" {
+                ensure!(selected.contains(text(row,"work")) && !text(row,"path").is_empty(), "Narração fora da seleção.");
+            }
             if t == "settings"
                 && !["learn:deck:", "suspended:"]
                     .iter()
@@ -418,7 +428,9 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                 }
                 if delta {
                     ensure!(
-                        t == "examples" && matches!(key, "image" | "voice"),
+                        (t == "examples" && matches!(key, "image" | "voice")) ||
+                        (t=="narration" && key=="path") ||
+                        (t=="works" && selected.contains(text(row,"id")) && matches!(key,"path"|"cover"|"subtitle")),
                         "Mídia móvel inválida"
                     );
                 }
