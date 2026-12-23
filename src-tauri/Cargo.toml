@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.24.10"
+version = "0.24.11"
 edition = "2024"
 default-run = "nagi"
 

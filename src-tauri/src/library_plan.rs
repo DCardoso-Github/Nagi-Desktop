@@ -28,7 +28,8 @@ pub(super) fn inspect_file(c: &Connection, raw: &str) -> Result<Value> {
         work = Some(key);
     }
     ensure!(before == signature(&file)?, "O arquivo mudou durante a conferência.");
-    Ok(json!({"kind":detected, "digest":digest, "bytes":file.metadata()?.len(),
+    let subtitle = if matches!(detected, "Vídeo" | "Escuta") { companion(path, detected) } else { None };
+    Ok(json!({"subtitle":subtitle, "kind":detected, "digest":digest, "bytes":file.metadata()?.len(),
         "duplicate":duplicate, "work":work, "evidence":evidence}))
 }
 

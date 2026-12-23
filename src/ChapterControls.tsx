@@ -21,6 +21,7 @@ function job(w: Work, online: boolean): Job {
     file: JSON.stringify([w.path, w.fileRevision]),
     online,
     mal: info.mal,
+    anilist: Number((info.alias || info.key || '').match(/^anilist:(\d+)$/)?.[1]) || undefined,
     episode: partOf(w).number,
   }
 }
@@ -30,9 +31,12 @@ export function observeVideos(db: Data) {
   index.observe(db.works.filter(available).map((w) => job(w, online)))
 }
 
-function useReport(w: Work, db: Data) {
+export function useReport(w: Work, db: Data, playing = false) {
   const online = enabled(db)
   const task = useMemo(() => job(w, online), [w, online])
+  useEffect(() => {
+    if (playing && available(w) && !index.read(task)) void index.analyze(task)
+  }, [task, playing, w])
   const [version, refresh] = useReducer((n) => n + 1, 0)
   useEffect(() => {
     const unsubscribe = index.subscribe(refresh)
@@ -110,7 +114,7 @@ export function ChapterActions({ work, items, db }: { work: Work; items: Work[];
   return (
     <details className="episode-chapters">
       <summary>
-        <Clapperboard /> Abertura e encerramento
+        <Clapperboard /> Capítulos do episódio
         {marks.map((m) => (
           <span key={m.type}>
             {chapterName(m.type)} · {time(m.start)} – {time(m.end)}
@@ -122,7 +126,7 @@ export function ChapterActions({ work, items, db }: { work: Work; items: Work[];
         <div>
           <p>
             {online
-              ? 'Usa os capítulos do vídeo e consulta o AniSkip pelo número do episódio, duração e ID da série no MyAnimeList.'
+              ? 'Usa os capítulos do vídeo e consulta o AniSkip pela duração, pelo número do episódio e pelo ID da série. Se necessário, resolve o ID pelo AniList.'
               : 'Usa os capítulos do vídeo. As consultas online estão desativadas.'}
           </p>
           {report?.issue === 'file' ? (
@@ -134,13 +138,13 @@ export function ChapterActions({ work, items, db }: { work: Work; items: Work[];
           ) : null}
           {marks.map((m) => (
             <small key={m.type}>
-              {chapterName(m.type)} · {m.source === 'file' ? 'No arquivo' : 'AniSkip'}
+              {chapterName(m.type)} · {m.source === 'file' ? 'No arquivo' : m.source === 'estimate' ? 'Estimativa local' : 'AniSkip'}
             </small>
           ))}
           {available(work) &&
             online &&
             marks.length < 2 &&
-            (!job(work, online).mal || !partOf(work).number) && (
+            (!(job(work, online).mal || job(work, online).anilist) || !partOf(work).number) && (
               <small>
                 Para consultar o AniSkip, identifique a série e confira a numeração do episódio.
               </small>

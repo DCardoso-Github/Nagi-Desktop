@@ -2,6 +2,7 @@ import { base, mediaKind } from './core'
 import { suggestPart, plannedTitle, conflicts, partKey, normalizeTitle, type PartPlan } from './partPlan'
 
 export type Inspection = {
+  subtitle?: string | null
   kind: string
   evidence?: { uncertain: boolean; comic: boolean; pages: number; images: number; reason: string } | null
   digest: string
@@ -250,4 +251,16 @@ export function compareRows(a: ImportRow, b: ImportRow) {
     (a.plan.number ?? Infinity) - (b.plan.number ?? Infinity) ||
     a.path.localeCompare(b.path, 'ja', { numeric: true })
   )
+}
+
+export function catalogGroups(rows: ImportRow[]) {
+  const groups = new Map<string,ImportRow[]>()
+  for (const row of rows) {
+    const {title,edition,season,axis} = row.plan
+    const key = JSON.stringify([row.kind,normalizeTitle(title),axis,season ?? 1,normalizeTitle(edition || '')])
+    const group = groups.get(key) ?? []
+    group.push(row)
+    groups.set(key,group)
+  }
+  return [...groups.values()].map(group=>group.sort(compareRows))
 }

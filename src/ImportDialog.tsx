@@ -24,11 +24,12 @@ import {
 } from 'lucide-react'
 import { Modal, iconOf } from './ui'
 import { base, num } from './core'
-import { compareRows, pending, needsReader, type ImportRow } from './batchImport'
+import { catalogGroups, compareRows, pending, needsReader, type ImportRow } from './batchImport'
 import { useBatchImport, type ImportProps } from './useBatchImport'
 import { ImportDetails, sizeText } from './ImportDetails'
-import { partName } from './partPlan'
-import { IdentityDialog, online } from './Identification'
+import type { Candidate } from './identity'
+import { identityFor, partName } from './partPlan'
+import { CatalogPicker, IdentityDialog, online } from './Identification'
 import { pendingCatalogGroups } from './importIdentity'
 import './design/intake.css'
 
@@ -45,6 +46,8 @@ export function BatchImport(props: ImportProps) {
   const [tab, filter] = useState<Tab>('all')
   const [page, turn] = useState(0)
   const [sorted, order] = useState(true)
+  const [wizard, showWizard] = useState<{groups:ImportRow[][]; step:number; picks:Map<string,Candidate>}>()
+  const [chosen, choose] = useState<Candidate>()
   const live = receipts.filter((i) => !i.trashed)
   const trashed = receipts.length - live.length
   const eligible = rows.filter((r) => pending(r) && !!r.inspection)
@@ -84,6 +87,44 @@ export function BatchImport(props: ImportProps) {
   }
   const pendingGroups = useMemo(() => pendingCatalogGroups(props.api.db.works, m.newIds),
     [props.api.db.works, m.newIds])
+  if (wizard && !busy) {
+    const {groups,step,picks} = wizard
+    const group = groups[step], row = group[0]
+    const local = identityFor(row.plan,row.kind)
+    const finish = (item?:Candidate) => {
+      const next = new Map(picks)
+      if (item) for (const part of group) next.set(part.path,item)
+      choose(undefined)
+      if (step+1 < groups.length) showWizard({groups, step:step+1, picks:next})
+      else {
+        showWizard(undefined)
+        void m.run(next)
+      }
+    }
+    const back = () => { choose(undefined); showWizard(undefined) }
+    return <Modal wide title="Identificar obra" close={back}>
+      <section className="id-review">
+        <div className="id-context">
+          <div><b lang="ja">{local.title}</b>
+            <small>{[row.kind,local.season && 'Temporada '+local.season,row.plan.edition,unit(group.length,'arquivo')].filter(Boolean).join(' · ')}</small>
+          </div>
+          <span className="tag">Obra {step+1} de {groups.length}</span>
+        </div>
+        <details className="int-targets">
+          <summary>{base(row.path)}{group.length>1?' e mais '+(group.length-1):''}</summary>
+          {group.map(part=><div key={part.path}>{base(part.path)}{part.inspection?.subtitle && <small> · {base(part.inspection.subtitle)}</small>}</div>)}
+        </details>
+        <CatalogPicker key={row.path} local={local} enabled selected={chosen} change={choose}/>
+      </section>
+      <footer>
+        <button className="textbtn" onClick={back}>Voltar ao lote</button>
+        <button className="secondary" onClick={()=>finish()}>Identificar depois</button>
+        <button className="primary" disabled={!chosen} onClick={()=>finish(chosen)}><Check/>
+          {step+1===groups.length?'Confirmar e importar':'Confirmar e continuar'}
+        </button>
+      </footer>
+    </Modal>
+  }
   if (!busy && !undo && online(props.api) && pendingGroups.length) {
     const [work, ...parts] = pendingGroups[0]
     const skip = () => {
@@ -145,6 +186,7 @@ export function BatchImport(props: ImportProps) {
           season ? 'Temp. ' + season : '',
           number != null ? partName[axis] + ' ' + number : '',
           row.plan.edition,
+          row.inspection?.subtitle ? 'Com legenda' : '',
           row.inspection && sizeText(row.inspection.bytes),
         ]
           .filter(Boolean)
@@ -472,10 +514,11 @@ export function BatchImport(props: ImportProps) {
                         disabled={!executable.length}
                         onClick={() => {
                           reset()
-                          void m.run()
+                          if (online(props.api)) showWizard({groups:catalogGroups(executable),step:0,picks:new Map()})
+                          else void m.run()
                         }}
                       >
-                        Importar {num(executable.length)}
+                        {online(props.api)?'Identificar e importar':'Importar'} {num(executable.length)}
                         <ChevronRight />
                       </button>
                     </>

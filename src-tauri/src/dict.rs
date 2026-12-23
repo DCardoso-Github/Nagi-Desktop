@@ -455,97 +455,7 @@ fn pitch_valid(row: &Value) -> bool {
                 })
         })
 }
-fn variants(word: &str) -> Vec<String> {
-    let mut a = vec![word.to_owned()];
-    for (end, replace) in [
-        ("てしまった", "てしまう"),
-        ("ませんでした", "る"),
-        ("ました", "る"),
-        ("ます", "る"),
-        ("ません", "る"),
-        ("られた", "る"),
-        ("られる", "る"),
-        ("れる", "る"),
-        ("なかった", "る"),
-        ("ない", "る"),
-        ("ていた", "る"),
-        ("ている", "る"),
-        ("た", "る"),
-        ("て", "る"),
-        ("った", "う"),
-        ("った", "つ"),
-        ("った", "る"),
-        ("って", "う"),
-        ("って", "つ"),
-        ("って", "る"),
-        ("んだ", "む"),
-        ("んだ", "ぶ"),
-        ("んだ", "ぬ"),
-        ("んで", "む"),
-        ("いた", "く"),
-        ("いて", "く"),
-        ("いだ", "ぐ"),
-        ("した", "す"),
-        ("して", "す"),
-        ("した", "する"),
-        ("かった", "い"),
-        ("きます", "く"),
-        ("きました", "く"),
-        ("みます", "む"),
-        ("みました", "む"),
-        ("しました", "する"),
-        ("います", "う"),
-        ("りました", "る"),
-        ("ります", "る"),
-        ("わない", "う"),
-        ("かない", "く"),
-        ("まない", "む"),
-        ("きたい", "く"),
-        ("たい", "る"),
-        ("べたい", "ぶ"),
-        ("でした", "だ"),
-    ] {
-        if let Some(s) = word.strip_suffix(end) {
-            if !s.is_empty() {
-                a.push(format!("{s}{replace}"));
-            }
-        }
-    }
-    // Passive verbs followed by てくる/ている can span a whole clicked phrase.
-    // Candidate headwords still need to match an active local dictionary.
-    for end in [
-        "れてきた",
-        "れてくる",
-        "れている",
-        "れていた",
-        "れた",
-        "れる",
-    ] {
-        if let Some(stem) = word.strip_suffix(end) {
-            for (from, to) in [
-                ('わ', 'う'),
-                ('か', 'く'),
-                ('が', 'ぐ'),
-                ('さ', 'す'),
-                ('た', 'つ'),
-                ('な', 'ぬ'),
-                ('ば', 'ぶ'),
-                ('ま', 'む'),
-                ('ら', 'る'),
-            ] {
-                if let Some(base) = stem.strip_suffix(from) {
-                    if !base.is_empty() {
-                        a.push(format!("{base}{to}"));
-                    }
-                }
-            }
-        }
-    }
-    if word == "行った" || word == "行って" {
-        a.push("行く".into())
-    }
-    a
-}
+use super::inflection::variants;
 pub fn search(c: &Connection, q: &str, prefix: bool) -> Result<Value> {
     ensure!(q.chars().count() <= 120, "Use um trecho mais curto");
     if q.is_empty() {
@@ -568,21 +478,26 @@ pub fn search(c: &Connection, q: &str, prefix: bool) -> Result<Value> {
         lengths = (1..=lengths[0].min(24)).rev().collect();
     }
     let mut peripheral = Vec::new();
-    let first_han = matches!(
-        q.chars().next(),
-        Some('\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{323af}')
-    );
+    // Scan every boundary. An entry for a phrase must not shadow a word
+    // inside it. Longest-first also preserves the full span of a conjugation
+    // when a shorter prefix yields the same dictionary key.
+    let mut queried = std::collections::HashSet::new();
     for len in lengths {
-        // After the longest match, also offer the first kanji as a word
-        // (食べたい → 食べる, 食ぶ, 食). Keep the actual span for capture.
-        if !all.is_empty() && len != 1 {
-            continue;
-        }
         let surface = q.chars().take(len).collect::<String>();
+        let short_kana = len == 1 && !all.is_empty()
+            && matches!(surface.chars().next(), Some('ぁ'..='ヿ'));
         for v in variants(&surface) {
+            if !queried.insert(v.clone()) {
+                continue;
+            }
             let found=sql.query_map([&v],|r|Ok(json!({"term":r.get::<_,String>(0)?,"reading":r.get::<_,String>(1)?,"definition":r.get::<_,String>(2)?,"source":r.get::<_,String>(3)?,"ref":r.get::<_,String>(4)?,"kind":r.get::<_,String>(5)?,"level":r.get::<_,Option<String>>(6)?,"surface":surface})))?;
             for f in found {
                 let x = f?;
+                // A final one-kana alternative should not expand into every
+                // homophone of that reading when a longer result exists.
+                if short_kana && x["term"] != v {
+                    continue;
+                }
                 if !seen.insert(x["ref"].to_string()) {
                     continue;
                 }
@@ -597,9 +512,6 @@ pub fn search(c: &Connection, q: &str, prefix: bool) -> Result<Value> {
                     all.push(x)
                 }
             }
-        }
-        if !all.is_empty() && !first_han {
-            break;
         }
     }
     all.extend(peripheral);
@@ -618,11 +530,8 @@ pub fn search(c: &Connection, q: &str, prefix: bool) -> Result<Value> {
         .collect();
     all.sort_by_key(|x| {
         (
-            x["surface"]
-                .as_str()
-                .map(|s| s.chars().count())
-                .unwrap_or(0)
-                != best,
+            x["surface"].as_str().unwrap_or("").chars().count() != best,
+            std::cmp::Reverse(x["surface"].as_str().unwrap_or("").chars().count()),
             order
                 .get(x["source"].as_str().unwrap_or(""))
                 .copied()
@@ -720,6 +629,48 @@ mod tests {
         assert_eq!(longer[1]["term"], "海");
         assert_eq!(longer[1]["surface"], "海");
         assert_eq!(search(&db, "海の", false)?[0]["term"], "海の");
+        Ok(())
+    }
+    #[test]
+    fn scan_preserves_intermediate_words_and_deduplicates_lemmas() -> Result<()> {
+        let c = Connection::open_in_memory()?;
+        create_schema(&c)?;
+        c.execute_batch("INSERT INTO terms VALUES
+            ('将来の夢','しょうらいのゆめ','dream','Pixiv','a',0,'term'),
+            ('将来の夢','しょうらいのゆめ','dream','JMdict','b',0,'term'),
+            ('将来','しょうらい','future','国語','c',0,'term'),
+            ('将来','しょうらい','future','JMdict','d',0,'term'),
+            ('将','しょう','general','国語','e',0,'term'),
+            ('将来の夢は','x','off','Off','f',0,'term'),
+            ('読む','よむ','read','国語','g',0,'term'),
+            ('よむ','よむ','read','国語','h',0,'term'),
+            ('よ','よ','yo','国語','i',0,'term');
+            INSERT INTO preferences VALUES('Off',0,0);")?;
+        let rows = search(&c, "将来の夢は週刊少年ジャンプまたはマーベルコミックスの編集者", true)?;
+        let spans: Vec<_> = rows.as_array().unwrap().iter().map(|r| r["surface"].as_str().unwrap()).collect();
+        assert_eq!(spans, ["将来の夢", "将来の夢", "将来", "将来", "将"]);
+        assert_eq!(search(&c, "将来の夢", false)?.as_array().unwrap().len(), 2);
+        let folded = search(&c, "ショウライ", true)?;
+        assert_eq!(folded[0]["term"], "将来");
+        assert_eq!(folded[0]["surface"], "ショウライ");
+        let read = search(&c, "読んでいましたが", true)?;
+        assert_eq!(read.as_array().unwrap().len(), 1);
+        assert_eq!(read[0]["surface"], "読んでいました");
+        let kana = search(&c, "よむよ", true)?;
+        assert_eq!(kana[2]["surface"], "よ");
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires a local Yomitan collection with JMdict"]
+    fn installed_prefixes() -> Result<()> {
+        let path = std::env::var("NAGI_TEST_LEXICON")?;
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let result = search(&db, "将来の夢は週刊少年ジャンプまたはマーベルコミックスの編集者", true)?;
+        let rows = result.as_array().unwrap();
+        for term in ["将来の夢", "将来", "将"] {
+            assert!(rows.iter().any(|r| r["term"] == term && r["surface"] == term));
+        }
+        assert!(rows.iter().any(|r| r["term"] == "将来" && r["reading"] == "しょうらい"));
         Ok(())
     }
     #[test]

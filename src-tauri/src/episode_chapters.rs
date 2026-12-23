@@ -41,14 +41,21 @@ pub fn lookup(c: &Connection, p: &Value) -> Result<Value> {
         [],
         |r| r.get(0),
     )?;
-    let mal = p["mal"].as_u64().unwrap_or(0);
+    let mut mal = p["mal"].as_u64().unwrap_or(0);
     let episode = p["episode"].as_u64().unwrap_or(0);
     let duration = p["duration"].as_f64().unwrap_or(0.);
+    if allowed && mal == 0 {
+        if let Some(id) = p["anilist"].as_u64().filter(|id| *id > 0) {
+            let body = json!({"query":"query($id:Int!){Media(id:$id,type:ANIME){idMal}}","variables":{"id":id}});
+            let data: Value = serde_json::from_slice(&catalog::fetch("https://graphql.anilist.co", Some(body))?)?;
+            mal = data["data"]["Media"]["idMal"].as_u64().unwrap_or(0);
+        }
+    }
     ensure!(
         allowed && mal > 0 && episode > 0 && duration > 0. && duration <= 86400.,
         "Consulta de capítulos indisponível."
     );
-    let url = format!("https://api.aniskip.com/v2/skip-times/{mal}/{episode}?types=op&types=ed&episodeLength={duration:.3}");
+    let url = format!("https://api.aniskip.com/v2/skip-times/{mal}/{episode}?types=op&types=ed&types=recap&episodeLength={duration:.3}");
     let bytes = catalog::fetch(&url, None)?;
     let reply: Value = serde_json::from_slice(&bytes)?;
     ensure!(

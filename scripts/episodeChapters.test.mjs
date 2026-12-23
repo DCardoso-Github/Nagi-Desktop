@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { detectChapters, createChapterIndex, activeChapter } from '../src/episodeChapters.js'
+import { chapterList, detectChapters, createChapterIndex, activeChapter } from '../src/episodeChapters.js'
 
 const chapter = (title, start_time, end_time) => ({ tags: { title }, start_time, end_time })
 const probe = {
@@ -53,7 +53,7 @@ it('fills only missing compatible intervals, preferring the closest cut', () => 
   ])
   expect(detectChapters(local, [remote('ed', 140, 230)])).toHaveLength(1)
 })
-it('does not guess from blank labels, composite sections, bad durations or recaps', () => {
+it('does not guess from blank labels, composite sections, bad durations or malformed recaps', () => {
   const chapters = [
     'Episode 1',
     'Prologue',
@@ -68,7 +68,7 @@ it('does not guess from blank labels, composite sections, bad durations or recap
     detectChapters({ duration: 1440, chapters }, [
       remote('op', -1, 90),
       remote('ed', 1390, 1480),
-      remote('recap', 0, 20),
+      remote('recap', 0, 2),
     ]),
   ).toEqual([])
 })
@@ -138,4 +138,35 @@ it('resumes an interrupted import without reprocessing other videos', async () =
   await resumed.analyze(job)
   expect(seen).toEqual(['episode'])
   expect(resumed.read(job).marks).toHaveLength(2)
+})
+
+it('keeps the recap, the actual opening, both parts, credits and preview separate', () => {
+  const data = {duration:1432.064,episode:2,chapters:[
+    chapter('Intro',0), chapter('OP',182.974444),chapter('Part A',273.022733),
+    chapter('Part B',616.032067),chapter('ED',1311.059733),chapter('PV',1401.024622)
+  ]}
+  const marks = detectChapters(data, [remote('recap',0.625,152.667,1430.125)])
+  expect(activeChapter(marks,139).type).toBe('recap')
+  expect(activeChapter(marks,160)).toBeUndefined()
+  expect(activeChapter(marks,206).type).toBe('op')
+  expect(activeChapter(marks,274)).toBeUndefined()
+  const local = detectChapters(data)
+  expect(activeChapter(local,139).type).toBe('recap')
+  expect(activeChapter(local,206).type).toBe('op')
+  expect(chapterList(data,local).map(s=>s.label)).toEqual(['Recapitulação','Abertura','Parte A','Parte B','Encerramento','Prévia'])
+  expect(detectChapters({...data,episode:1})[0].type).toBe('op')
+  for (const title of ['Previously on', 'Recap', 'Recapitulação', '前回までのあらすじ']) {
+    expect(detectChapters({duration:1440,chapters:[chapter(title,0,86),chapter('OP',86,176)]}).map(m=>m.type)).toEqual(['recap','op'])
+  }
+})
+
+it('checks for an exact recap even with both songs and an estimated lead-in', async () => {
+  const index = createChapterIndex(async (action,payload)=>{
+    if (action==='episodeChapters') return {duration:1440,chapters:[chapter('Intro',0),chapter('OP',183,273),chapter('ED',1310,1400)]}
+    expect(payload.anilist).toBe(100)
+    return {results:[remote('recap',0,153)]}
+  },store())
+  const report=await index.analyze({...job,mal:undefined,anilist:100})
+  expect(report.marks[0]).toMatchObject({type:'recap',source:'aniskip',end:153})
+  expect(report.sections.map(s=>s.label)).toEqual(['Recapitulação','Introdução','Abertura','Encerramento'])
 })

@@ -245,6 +245,45 @@ fn sidecars(dir: &Path) -> Vec<PathBuf> {
 fn companion(path: &Path, k: &str) -> Option<PathBuf> {
     best_side(path, k, &sidecars(path.parent()?))
 }
+// Compare only siblings. Preserve episode and season digits, including [01].
+fn subtitle_rank(base: &str, name: &str) -> Option<u8> {
+    use std::sync::LazyLock;
+    static LANGUAGE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(
+        r"(?:^|[ ._\-\[(【]+)(?:ja|jp|jpn|japanese|日本語)(?:[ ._\-\])】]*(?:cc|sdh|forced|full|default|字幕))*[ ._\-\])】]*$").unwrap());
+    static TAG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(
+        r"\[(?:\d{3,4}p|[a-f0-9]{8}|(?:web|bd|bluray|x26[45]|hevc|av1)[^\]]*)\]").unwrap());
+    static NUMBER: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[0-9]+").unwrap());
+    fn key(value: &str) -> String {
+        let clean: String = value.chars().map(|c| match c {
+            '！'..='～' => char::from_u32(c as u32 - 0xfee0).unwrap().to_ascii_lowercase(),
+            _ => c,
+        }).collect();
+        let clean = TAG.replace_all(&clean, "");
+        NUMBER.replace_all(&clean, |c: &regex::Captures| {
+            let digits = c[0].trim_start_matches('0');
+            if digits.is_empty() { "0".to_string() } else { digits.to_string() }
+        }).chars().filter(|c| !c.is_whitespace() && !"._-[]".contains(*c)).collect()
+    }
+    if name == base { return Some(1); }
+    let stripped = LANGUAGE.replace(name, "");
+    if stripped == base { return Some(0); }
+    let token = key(base);
+    if token.is_empty() || token != key(&stripped) { return None; }
+    Some(if stripped == name { 3 } else { 2 })
+}
+
+#[test]
+fn pairs_subtitles_by_episode_and_language_without_guessing_ties() {
+    let video = Path::new("僕のヒーローアカデミア 第6期 第4話.mkv");
+    let sub = |s: &str| PathBuf::from(format!("僕のヒーローアカデミア 第6期 第{s}"));
+    assert_eq!(best_side(video, "Vídeo", &[sub("40話.srt"),sub("4話.en.srt"),sub("04話 [日本語].srt")]),Some(sub("04話 [日本語].srt")));
+    assert_eq!(best_side(video, "Vídeo", &[sub("4話.srt"),sub("4話.jpn.ass")]),Some(sub("4話.jpn.ass")));
+    assert_eq!(best_side(video, "Vídeo", &[sub("4話.ja.vtt"),sub("4話.jpn.ass")]),None);
+    assert_eq!(subtitle_rank("serie s02e004 [1080p]", "serie.s2e4.ja.cc"),Some(2));
+    assert_eq!(subtitle_rank("serie [04]", "serie [05]"),None);
+    assert_eq!(subtitle_rank("serie s06e04", "serie s05e04"),None);
+}
+
 fn best_side(path: &Path, k: &str, sides: &[PathBuf]) -> Option<PathBuf> {
     let base = stem(path).to_lowercase();
     let mut found = Vec::new();
@@ -255,22 +294,17 @@ fn best_side(path: &Path, k: &str, sides: &[PathBuf]) -> Option<PathBuf> {
             "Novel" if study::AUDIO.contains(&ending.as_str()) && name == base => 0,
             "Mangá" if ending == "mokuro" && name == base => 0,
             "Vídeo" | "Escuta" if ["srt", "ass", "vtt"].contains(&ending.as_str()) => {
-                if name == base {
-                    1
-                } else if name
-                    .strip_prefix(&format!("{base}."))
-                    .is_some_and(|s| jp(s.split('.').next().unwrap_or("")))
-                {
-                    0
-                } else {
-                    continue;
-                }
+                let Some(score) = subtitle_rank(&base, &name) else { continue };
+                score
             }
             _ => continue,
         };
         found.push((rank, file.clone()))
     }
     found.sort();
+    if matches!(k, "Vídeo" | "Escuta") && found.len() > 1 && found[0].0 == found[1].0 {
+        return None;
+    }
     found.into_iter().next().map(|x| x.1)
 }
 fn side_signature(path: &str) -> String {
@@ -829,6 +863,12 @@ pub fn action(
         "batchItems" => return plan::committed(c,required(p,"batch")?),
         "importPreview" => return comic_format::preview(required(p,"path")?,required(p,"digest")?),
         "reconnect" => return plan::reconnect(c,p),
+        "subtitleForImport" => {
+            let path = Path::new(required(p,"path")?);
+            let k = kind(path).context("Formato não reconhecido")?;
+            ensure!(matches!(k,"Vídeo" | "Escuta") && path.is_file(), "Mídia indisponível.");
+            return Ok(json!(companion(path,k)));
+        }
         "inspectImport" => return plan::inspect_file(c, required(p,"path")?),
         "organizeParts" => return plan::organize(c, p),
         "linkTitles" => return editorial::save(c, p),

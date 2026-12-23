@@ -2,7 +2,8 @@ import { useEffect, useState, useMemo, useRef } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { base, call, mediaFiles, notifyError } from './core'
 import { library, wake } from './processing'
-import { decision, partKey } from './partPlan'
+import { libraryTitle, type Candidate } from './identity'
+import { decision, identityFor, partKey } from './partPlan'
 import {
   type ImportRow,
   type Receipt,
@@ -208,12 +209,20 @@ export function useBatchImport({ api, paths, close }: ImportProps) {
       await api.refresh()
       afterSave()
     })
-  function run() {
+  function run(choices?: Map<string, Candidate>) {
     if (!review.executable.length) return
     return perform(async () => {
-      const items = review.executable
+      const failedMatches: string[] = []
+      const selected = (row:ImportRow) => {
+        const result = choices?.get(row.path)
+        if (!result || row.plan.customTitle) return row
+        const title = libraryTitle({title:row.plan.title,kind:row.kind,origin:'Conferência'},result)
+        const plan = {...row.plan,title}
+        return {...row,plan,title:libraryTitle(identityFor(plan,row.kind))}
+      }
+      const items = review.executable.map(selected)
       plan(items.length)
-      const saved = rows.filter((r) => pending(r) && !review.duplicates.has(r.path))
+      const saved = rows.map(selected).filter((r) => pending(r) && !review.duplicates.has(r.path))
       await persist(saved)
       const next = new Map(rows.map((r) => [r.path, r]))
       let n = 0
@@ -233,7 +242,16 @@ export function useBatchImport({ api, paths, close }: ImportProps) {
             readerChosen: !!row.plan.readerChosen,
             checkpoint: checkpoint.current,
           })
-          if (work) next.set(row.path, { ...row, state: 'done', work, checked: false, error: undefined })
+          if (work) {
+            next.set(row.path, { ...row, state: 'done', work, checked: false, error: undefined })
+            const result = choices?.get(row.path)
+            if (result) {
+              const local = identityFor(row.plan,row.kind)
+              const matched = await call<boolean>('identify', { op:'save', work, local, state:'manual',
+                result, suggestions:[result], copyTitle:row.title }).catch(()=>false)
+              if (!matched) failedMatches.push(work)
+            }
+          }
           else next.set(row.path, checkedRow(row.path, await inspect(row.path)))
         } catch (e) {
           next.set(row.path, { ...row, state: 'error', error: notifyError(e) })
@@ -259,7 +277,8 @@ export function useBatchImport({ api, paths, close }: ImportProps) {
       else await dismiss(batch, checkpoint.current)
       wake()
       await api.refresh()
-      if (!stop.current) reviewNew(journal.filter(i => !i.trashed && newDigests.has(i.digest)).map(i => i.work))
+      if (failedMatches.length) api.msg('Confira a identificação de '+failedMatches.length+' arquivo(s) do lote.')
+      if (!stop.current) reviewNew(choices ? failedMatches : journal.filter(i => !i.trashed && newDigests.has(i.digest)).map(i => i.work))
       say(
         pendingRows.length
           ? (stop.current ? 'Importação interrompida. ' : '') + 'Pendências salvas neste dispositivo.'

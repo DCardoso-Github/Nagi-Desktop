@@ -2,6 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { lexicalForms } from './senseNavigation'
 import type { Entry } from './core'
 import { dictionaryText, rubyParts, glossary, positionPane, formLabel } from './glossary'
+it('prefere a lateral da coluna vertical e deixa todo o trecho descoberto', () => {
+  const column = { left: 970, right: 1030, top: 105, bottom: 275 }
+  const popup = positionPane(1920, 1080, false, column, true)
+  expect(popup.left + popup.width <= column.left || popup.left >= column.right).toBe(true)
+  expect(positionPane(1920, 1080, false, column).top).toBeGreaterThan(column.bottom)
+})
 const word: Entry = {
   term: '歩く',
   reading: 'あるく',

@@ -4,6 +4,49 @@
   background: var(--active);
   box-shadow: 0 2px var(--accent);
 }
+.reader .readingtext .jtext span.found-word {
+  background: color-mix(in srgb, var(--accent) 21%, transparent);
+  color: var(--accent);
+  box-shadow: none;
+  text-decoration: none;
+  border-radius: 0;
+  transition: none;
+}
+.reader .readingtext .jtext span.found-start {
+  border-start-start-radius: .21em;
+  border-end-start-radius: .21em;
+}
+.reader .readingtext .jtext span.found-end {
+  border-start-end-radius: .21em;
+  border-end-end-radius: .21em;
+}
+.reader .readingtext.spotline > div:has(.found-word) {
+  opacity: 1;
+}
+.minipop .lookup-spans {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-block: 5px;
+}
+.minipop .lookup-spans button {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  min-height: 30px;
+  padding: 3px 12px;
+  color: var(--entry-ink);
+  background: var(--lift);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+.minipop .lookup-spans button:is(:hover,[aria-pressed=true]) {
+  color: var(--tint);
+  background: var(--violet);
+  border-color: color-mix(in srgb, var(--tint) 40%, transparent);
+}
 .minipop {
   --surface: #191921;
   --surface-raised: #21212d;

@@ -234,7 +234,7 @@ type PickerProps = {
   local:Identity; enabled:boolean; disabled?:boolean; selected?:Candidate; existing?:string
   change:(item:Candidate|undefined, choices:Candidate[], title:string)=>void
 }
-function CatalogPicker({local, enabled, disabled, selected, existing, change}:PickerProps){
+export function CatalogPicker({local, enabled, disabled, selected, existing, change}:PickerProps){
   const [query,search]=useState(local.title.slice(0,100))
   const [source,pick]=useState('')
   const [revision,retry]=useState(0)

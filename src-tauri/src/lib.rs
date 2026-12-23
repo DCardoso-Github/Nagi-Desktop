@@ -18,6 +18,7 @@ mod desktop;
 mod tray;
 mod dict;
 mod dict_art;
+mod inflection;
 pub use dict_art::supplement as index_illustrations;
 mod examples;
 mod capture;

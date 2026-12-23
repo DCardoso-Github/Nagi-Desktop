@@ -1,0 +1,91 @@
+# Reverse suffix transitions. State, next state, endings, replacements.
+# Scan starts at any public state. _i and _a are intermediate stems only.
+# "-" is empty. "=" permits a complete irregular form without a stem.
+plain _i ませんでした|ません|ました|ましょう|ます|なさい|ながら -
+plain adj かった|かったら|くない|くて|ければ|くなかった い
+plain adj よかった|よければ よい =
+plain done でした|だった|だったら|ではない|じゃない だ
+plain verb た|たら|れば|よう る
+plain verb った|ったら う|つ|る
+plain verb んだ|んだら む|ぶ|ぬ
+plain verb いた|いたら く
+plain verb いだ|いだら ぐ
+plain verb した|したら す
+plain verb した|したら|すれば|しよう する =
+plain verb 来た|来たら|来れば|来よう 来る =
+plain verb きた|きたら|くれば|こよう くる =
+plain verb 行った|行ったら 行く =
+plain verb いった|いったら いく =
+plain verb えば う
+plain verb けば く
+plain verb げば ぐ
+plain verb せば す
+plain verb てば つ
+plain verb ねば ぬ
+plain verb べば ぶ
+plain verb めば む
+plain verb ろう る
+plain verb おう う
+plain verb こう く
+plain verb ごう ぐ
+plain verb そう す
+plain verb とう つ
+plain verb のう ぬ
+plain verb ぼう ぶ
+plain verb もう む
+plain _a ずに|ず|ぬ|なきゃ|なくて|なければ|ないで -
+adj _a ない -
+adj _i たい|やすい|にくい|づらい -
+verb _a れる|せる|せられる -
+verb verb られる|させる|させられる る
+verb verb できる|される|させる する =
+verb verb 来られる|来させる 来る =
+verb verb こられる|こさせる くる =
+verb verb える う
+verb verb ける く
+verb verb げる ぐ
+verb verb せる す
+verb verb てる つ
+verb verb ねる ぬ
+verb verb べる ぶ
+verb verb める む
+verb verb れる る
+verb te ている|てる|ておく|とく|てしまう|ちゃう|てくる|て来る|ていく|てみる|てくれる|てもらう|てあげる て
+verb te でいる|でる|でおく|どく|でしまう|じゃう|でくる|で来る|でいく|でみる|でくれる|でもらう|であげる で
+plain te てください|ても|てから て
+plain te でください|でも|でから で
+te verb て る
+te verb って う|つ|る
+te verb んで む|ぶ|ぬ
+te verb いて く
+te verb いで ぐ
+te verb して す
+te verb して する =
+te verb 来て 来る =
+te verb きて くる =
+te verb 行って 行く =
+te verb いって いく =
+_i verb - る
+_i verb し する =
+_i verb き くる =
+_i verb い う
+_i verb き く
+_i verb ぎ ぐ
+_i verb し す
+_i verb ち つ
+_i verb に ぬ
+_i verb び ぶ
+_i verb み む
+_i verb り る
+_a verb - る
+_a verb し する =
+_a verb こ くる =
+_a verb わ う
+_a verb か く
+_a verb が ぐ
+_a verb さ す
+_a verb た つ
+_a verb な ぬ
+_a verb ば ぶ
+_a verb ま む
+_a verb ら る

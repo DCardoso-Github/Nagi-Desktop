@@ -523,3 +523,7 @@
   width: 17px;
   height: 17px;
 }
+
+.id-review .int-targets { padding:10px 14px; background:var(--active); color:var(--dim); border-radius:12px; font-size:13px; max-height:130px; overflow:auto; overflow-wrap:anywhere }
+.id-review .int-targets summary {cursor:pointer; color:var(--accent); font-weight:600}
+.id-review .int-targets div { padding:5px 0; }

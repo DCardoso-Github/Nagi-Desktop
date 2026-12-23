@@ -1,21 +1,38 @@
 // Shared by Nagi Desktop and Android. All times are seconds on the video clock.
-const types = ['op', 'ed']
-export const chapterName = type => type === 'op' ? 'Abertura' : 'Encerramento'
+const names = {op:'Abertura', ed:'Encerramento', recap:'Recapitulação', preview:'Prévia', intro:'Introdução', scene:'Cena pós-créditos'}
+export const chapterName = type => names[type] || 'Capítulo'
 export const activeChapter = (marks, time) => marks.find(m => time >= m.start && time < m.end)
 
 function classify(title) {
   const s = String(title || '').normalize('NFKC').trim().toLowerCase()
-    .replace(/^(?:chapter\s*)?\d+\s*[.:\-–_]\s*/, '')
-  if (/(?:preview|recap|next episode|予告|prologue|avant|pre[- ]?op|post[- ]?ed)/.test(s)) return
-  const op = /^(?:[\[(【「]\s*)?(?:(?:nc)?op|opening|intro|introdução|abertura)(?=$|[^a-z])|^(?:オープニング|主題歌[（(]op)/.test(s)
-  const ed = /^(?:[\[(【「]\s*)?(?:(?:nc)?ed|ending|outro|encerramento|créditos finais|end credits)(?=$|[^a-z])|^エンディング/.test(s)
-  if ((op && ed) || /(?:op|opening)\s*[+/&]\s*(?:ed|ending)/.test(s)) return
-  return op ? 'op' : ed ? 'ed' : undefined
+    .replace(/^(?:chapter\s*)?\d+\s*[.:\-–_]\s*/, '').replace(/^[\[(【「]\s*/, '')
+  if (/(?:op|opening)\s*[+/&]\s*(?:ed|ending)/.test(s)) return
+  if (/recap|previously|last time|resumo|anteriormente|episódio anterior|前回|あらすじ|これまでの/.test(s)) return 'recap'
+  if (/preview|next episode|^pv\b|próximo episódio|prévia|予告/.test(s)) return 'preview'
+  if (/post[- ]?(?:ed|credit)|pós[- ]?créditos|cパート/.test(s)) return 'scene'
+  if (/^(?:intro|introdução|prologue|prólogo|avant|pre[- ]?op|cold open)(?=$|[^a-z])|^アバン/.test(s)) return 'intro'
+  if (/^(?:(?:nc)?op|opening|abertura)(?=$|[^a-z])|^(?:オープニング|主題歌\(op)/.test(s)) return 'op'
+  if (/^(?:(?:nc)?ed|ending|outro|encerramento|créditos finais|end credits)(?=$|[^a-z])|^エンディング/.test(s)) return 'ed'
+}
+
+function fileSections(probe) {
+  const rows = (probe.chapters || []).filter(c => c?.start_time != null && Number.isFinite(+c.start_time) && +c.start_time >= 0)
+    .sort((a,b) => a.start_time - b.start_time)
+  return rows.flatMap((c,i) => {
+    const start = +c.start_time
+    const next = Number(rows[i+1]?.start_time ?? probe.duration)
+    const end = Math.min(+c.end_time || next, next || Infinity, +probe.duration || Infinity)
+    if (!Number.isFinite(end) || end <= start) return []
+    const title = String(c.tags?.title || '').trim().slice(0,120)
+    const type = classify(title) || 'part'
+    const label = type === 'part' ? title.replace(/^part\s+/i,'Parte ') || ('Capítulo '+(i+1)) : chapterName(type)
+    return [{type, label, start, end, source:'file'}]
+  })
 }
 
 function insert(marks, type, start, end, duration, source) {
-  if (!types.includes(type) || !Number.isFinite(start) || !Number.isFinite(end) ||
-      start < 0 || end - start < 5 || end - start > 240 ||
+  if (!['op','ed','recap'].includes(type) || !Number.isFinite(start) || !Number.isFinite(end) ||
+      start < 0 || end - start < 5 || end - start > (type === 'recap' ? 480 : 240) ||
       (duration > 0 && (end > duration + 1 || end - start >= duration * .8))) return
   if (marks.some(m => m.type === type || (start < m.end && end > m.start))) return
   marks.push({type, start, end: duration > 0 ? Math.min(duration, end) : end, source})
@@ -23,27 +40,52 @@ function insert(marks, type, start, end, duration, source) {
 
 export function detectChapters(probe, remote = []) {
   const duration = Number(probe.duration) || 0
-  const rows = (probe.chapters || []).filter(c => c.start_time != null && Number(c.start_time) >= 0)
-    .sort((a, b) => Number(a.start_time) - Number(b.start_time))
+  const rows = fileSections(probe)
   const marks = []
-  for (let i = 0; i < rows.length; i++) {
-    const c = rows[i], start = Number(c.start_time)
-    const next = Number(rows[i + 1]?.start_time) || duration
-    const end = Number(c.end_time) || next
-    // Never run into the next chapter, which can contain a post-credits scene.
-    insert(marks, classify(c.tags?.title), start, next > 0 ? Math.min(end, next) : end, duration, 'file')
-  }
+  // Explicit song markers always win over an ambiguous "Intro" or "Outro".
+  for (const row of rows) insert(marks,row.type,row.start,row.end,duration,'file')
   if (duration > 0 && Array.isArray(remote)) {
     const delta = row => Math.abs(Number(row.episodeLength) - duration)
     for (const row of remote.filter(r => r?.interval && delta(r) <= 15).sort((a,b) => delta(a) - delta(b))) {
-      insert(marks, row.skipType, row.interval.startTime, row.interval.endTime, duration, 'aniskip')
+      let {startTime:start, endTime:end} = row.interval
+      if (row.skipType === 'recap') {
+        const op = marks.find(m => m.type === 'op')
+        if (op && end > op.start && end <= op.start+2) end = op.start
+      }
+      insert(marks, row.skipType, start, end, duration, 'aniskip')
+    }
+  }
+  const intro = rows[0]
+  if (intro?.type === 'intro' && /^intro(?:dução)?$/i.test(String(probe.chapters?.find(c => +c.start_time===intro.start)?.tags?.title).trim())) {
+    const op = marks.find(m => m.type === 'op')
+    // Never turn a cold open into the theme song. A long lead-in in a
+    // subsequent episode is only an estimate, superseded by an exact recap.
+    if (op && probe.episode > 1 && intro.start < 2 && intro.end >= 120 && Math.abs(op.start-intro.end)<1) {
+      insert(marks,'recap',intro.start,intro.end,duration,'estimate')
+    } else if (!op && Math.abs(intro.end-intro.start-90)<=5) {
+      insert(marks,'op',intro.start,intro.end,duration,'estimate')
     }
   }
   return marks.sort((a,b) => a.start - b.start)
 }
 
-const prefix = 'nagi:op-ed:1:'
-const signature = job => JSON.stringify([job.file, job.mal || 0, job.episode || 0])
+// Split the navigation list around skips. Other sections remain navigable,
+// but never offer to skip ordinary scenes, previews or post-credits.
+export function chapterList(probe, marks) {
+  let parts = fileSections(probe)
+  for (const m of marks) {
+    parts = parts.flatMap(p => {
+      if (p.end <= m.start || p.start >= m.end) return [p]
+      const left = p.start < m.start-1 ? [{...p,end:m.start}] : []
+      const right = p.end > m.end+1 ? [{...p,start:m.end}] : []
+      return [...left,...right]
+    })
+  }
+  return [...parts,...marks.map(m=>({...m,label:chapterName(m.type)}))].sort((a,b)=>a.start-b.start)
+}
+
+const prefix = 'nagi:op-ed:2:'
+const signature = job => JSON.stringify([job.file, job.mal || 0, job.episode || 0, job.anilist || 0])
 export function createChapterIndex(invoke, storage) {
   const memory = new Map(), pending = new Map(), listeners = new Set()
   const waiting = id => prefix + 'waiting:' + id
@@ -66,22 +108,23 @@ export function createChapterIndex(invoke, storage) {
     } catch {
       return {marks:previous?.marks || [], issue:'file'}
     }
+    probe = {...probe, episode:job.episode}
     const duration = Number(probe.duration)
     let marks = detectChapters(probe), issue
-    if (marks.length < 2 && job.online && job.mal > 0 && job.episode > 0 &&
-        Number.isSafeInteger(job.mal) && Number.isSafeInteger(job.episode) && duration > 0) {
+    if ((!marks.some(m=>m.type==="op") || !marks.some(m=>m.type==="ed") || (fileSections(probe).some(p=>p.type==="intro") && !marks.some(m=>m.type==="recap" && m.source==="file"))) && job.online && (job.mal > 0 || job.anilist > 0) && job.episode > 0 &&
+        Number.isSafeInteger(job.mal || job.anilist) && Number.isSafeInteger(job.episode) && duration > 0) {
       try {
-        const data = await invoke('skipTimes', {mal:job.mal, episode:job.episode, duration})
+        const data = await invoke('skipTimes', {...(job.mal ? {mal:job.mal} : {anilist:job.anilist}), episode:job.episode, duration})
         if (!Array.isArray(data?.results) && data?.found !== false) throw Error()
         marks = detectChapters(probe, data.results)
       } catch {
         issue = 'network'
-        for (const m of previous?.marks || []) {
-          if (m.source === 'aniskip') insert(marks,m.type,m.start,m.end,duration,m.source)
-        }
+        marks = detectChapters(probe,(previous?.marks || []).filter(m=>m.source==='aniskip').map(m=>({
+          skipType:m.type,episodeLength:duration,interval:{startTime:m.start,endTime:m.end}
+        })))
       }
     }
-    const item = {sig:signature(job), marks, issue}
+    const item = {sig:signature(job), marks, sections:chapterList(probe,marks), issue}
     const key = prefix + job.id
     try {
       storage.setItem(key, JSON.stringify(item))

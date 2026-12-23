@@ -225,6 +225,17 @@ function Add({
     [status, setStatus] = useState(statuses[0]),
     [err, error] = useState(''),
     [busy, loading] = useState(false)
+  const [autoSub, suggestSubtitle] = useState('')
+  useEffect(() => {
+    let active = true
+    suggestSubtitle('')
+    if (file && !manual && !chapters && (kind === 'Vídeo' || kind === 'Escuta')) {
+      void manageLibrary<string|null>('subtitleForImport', { path: file })
+        .then(path => { if (active && path) suggestSubtitle(path) })
+        .catch(() => {})
+    }
+    return () => { active = false }
+  }, [file, kind, manual, chapters])
   const [batch, setBatch] = useState<string[]>()
   async function pick(files = mediaFiles) {
     const audio = files.length === voices.length && files.every((ext, i) => ext === voices[i])
@@ -387,7 +398,7 @@ function Add({
               onClick={async () => setSub((await choose(subs, 'Legendas')) || '')}
             >
               <FilePlus2 />
-              {sub ? base(sub) : 'Legenda opcional · SRT, ASS ou VTT'}
+              {sub ? base(sub) : autoSub ? 'Legenda detectada · ' + base(autoSub) : 'Legenda opcional · SRT, ASS ou VTT'}
             </button>
           )}
           <label>

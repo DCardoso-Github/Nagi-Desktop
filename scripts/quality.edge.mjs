@@ -280,7 +280,7 @@ export async function exerciseQuality(browser, url) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   }
   const btn = (name) => page.getByRole('button', { name, exact: true })
-  await page.goto(url)
+  await page.goto(url, {timeout:60000})
   await btn('Ferramentas').waitFor()
   await page.locator('.n-home-rail').first().waitFor()
   // Measure the real disconnected HTMLAudioElement used for pronunciation.

@@ -1,4 +1,4 @@
-import { SkipChapter } from './ChapterControls'
+import { SkipChapter, useReport } from './ChapterControls'
 import {registerReading} from './WindowBehavior'
 import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
 import { adjacentCue } from './subtitleSync'
@@ -81,6 +81,7 @@ type Opened = {
 import { ReadingMeter } from './immersionStats'
 type Page = { src: string; text: string[]; bubbles?: import('./book').Bubble[] }
 export function Reader({ work: w, api, exit, initialPosition }: { work: Work; api: Services; exit: () => void; initialPosition?: number|null }) {
+  const chapterReport = useReport(w, api.db, true)
   const startAt = initialPosition != null && initialPosition >= 0 ? initialPosition : Math.max(0,w.position)
   const [preview, setPreview] = useState<Preview>()
   const previewRef = useRef<Preview|undefined>(undefined)
@@ -1542,6 +1543,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         <div className={'watch ' + (panel ? '' : 'solo')}>
           <div className="videozone">
             <Player
+              sections={chapterReport?.sections}
+              goToChapter={moveTo}
               listening={listening}
               track={audio}
               nativeError={error}

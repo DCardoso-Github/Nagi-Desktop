@@ -1,6 +1,7 @@
-export type Job = { id: string; file: string; online: boolean; mal?: number; episode?: number }
-export type Mark = { type: 'op' | 'ed'; start: number; end: number; source: 'file' | 'aniskip' }
-export type Report = { marks: Mark[]; issue?: 'file' | 'network' }
+export type Job = { id: string; file: string; online: boolean; mal?: number; anilist?: number; episode?: number }
+export type Mark = { type: 'op' | 'ed' | 'recap'; start: number; end: number; source: 'file' | 'aniskip' | 'estimate' }
+export type Section = { label: string; type: string; start: number; end: number; source: string }
+export type Report = { marks: Mark[]; sections?: Section[]; issue?: 'file' | 'network' }
 export function activeChapter(marks: Mark[], time: number): Mark | undefined
 export function chapterName(type: Mark['type']): string
 export function createChapterIndex(

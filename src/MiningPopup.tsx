@@ -89,16 +89,30 @@ export function MiningPopup(props: Props) {
     const nodes = Array.from(
       (anchor?.closest('.jtext') ?? anchor?.parentElement)?.querySelectorAll<HTMLElement>('[data-character]') || [],
     ).filter((s) => Number(s.dataset.character) >= at && Number(s.dataset.character) < at + length)
+    const novel = anchor?.closest('.readingtext')
+    const vertical = !!novel?.classList.contains('vertical')
     nodes.forEach((s) => s.classList.add('found-word'))
     function place() {
+      const rects = nodes.map((s) => s.getBoundingClientRect())
+      if (novel) {
+        // Logical edges keep a single rounded wash across adjacent glyphs,
+        // including ruby. Start a new fragment only on a new line or column.
+        const breaks = rects.map((b, i) => {
+          const prev = rects[i - 1]
+          return !prev || (vertical ? b.top < prev.top : b.left < prev.left)
+        })
+        nodes.forEach((s, i) => {
+          s.classList.toggle('found-start', breaks[i])
+          s.classList.toggle('found-end', i === nodes.length - 1 || breaks[i + 1])
+        })
+      }
       const from =
         reviewRange?.getBoundingClientRect() ??
         (anchor?.isConnected ? anchor.getBoundingClientRect() : undefined)
       const bounds = from
-        ? nodes.reduce(
-            (r, s) => {
-              const b = s.getBoundingClientRect()
-              if (Math.abs(from!.top - b.top) > 90 || Math.abs(from!.left - b.left) > 360) return r
+        ? rects.reduce(
+            (r, b) => {
+              if (!novel && (Math.abs(from!.top - b.top) > 90 || Math.abs(from!.left - b.left) > 360)) return r
               return {
                 left: Math.min(b.left, r.left),
                 right: Math.max(b.right, r.right),
@@ -109,7 +123,7 @@ export function MiningPopup(props: Props) {
             { left: from.left, right: from.right, top: from.top, bottom: from.bottom },
           )
         : undefined
-      const pos = positionPane(innerWidth, innerHeight, wide, bounds)
+      const pos = positionPane(innerWidth, innerHeight, wide, bounds, vertical)
       Object.assign(el.style, {
         left: pos.left + 'px',
         top: pos.top + 'px',
@@ -124,7 +138,7 @@ export function MiningPopup(props: Props) {
     window.addEventListener('resize', place)
     document.addEventListener('scroll', onScroll, true)
     return () => {
-      nodes.forEach((s) => s.classList.remove('found-word'))
+      nodes.forEach((s) => s.classList.remove('found-word', 'found-start', 'found-end'))
       window.removeEventListener('resize', place)
       document.removeEventListener('scroll', onScroll, true)
     }
@@ -249,6 +263,13 @@ function Pane({
   )
   const view = useEntry(entries)
   const { forms, form, groups, groupIndex, items, current, pick } = view
+  const spans = useMemo(() => {
+    const matches = new Map<string, Entry>()
+    for (const f of forms) {
+      if (f.surface && !matches.has(f.surface)) matches.set(f.surface, f.sources[0].items[0])
+    }
+    return Array.from(matches)
+  }, [forms])
   const [single, setSingle] = useState('')
   const specific = !!current && current.ref === single
   const chosen = useMemo(
@@ -551,6 +572,16 @@ function Pane({
             </button>
           </div>
         </header>
+        {spans.length > 1 && (
+          <div role="group" aria-label="Trecho da consulta" className="lookup-spans">
+            {spans.map(([surface, entry]) => (
+              <button key={surface} type="button" lang="ja" disabled={locked}
+                aria-pressed={surface === form?.surface} onClick={() => choose(entry, 'form')}>
+                {surface}
+              </button>
+            ))}
+          </div>
+        )}
         {current && (
           <WordStats accent={audio.accent} key={word + ':' + read} term={word} reading={read} />
         )}

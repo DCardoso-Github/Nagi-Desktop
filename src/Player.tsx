@@ -16,6 +16,8 @@ import {
   Captions,
   AudioLines,
 } from 'lucide-react'
+import type { Section } from './episodeChapters.js'
+import { Clapperboard } from 'lucide-react'
 import { time } from './core'
 type Props = {
   screen: RefObject<Transport | null>
@@ -30,6 +32,8 @@ type Props = {
   error: (s: string) => void
   previous?: () => void
   next?: () => void
+  sections?: Section[]
+  goToChapter?: (t: number) => void
   children: ReactNode
   tracks: () => void
   showing: boolean
@@ -53,6 +57,7 @@ export function Player({
   error,
   previous,
   next,
+  sections, goToChapter,
   children,
   tracks,
   showing,
@@ -209,8 +214,31 @@ export function Player({
     onError: failed,
     onTimeUpdate: (e: SyntheticEvent<HTMLMediaElement>) => update(e.currentTarget),
   }
+  const current = sections?.findIndex(s => s.start <= t && t < s.end) ?? -1
   const transport = (
     <div className="transport">
+      {!listening && !!sections?.length && (
+        <div className="chapter-strip">
+          <label title="Ir para um capítulo">
+            <Clapperboard size={16} />
+            <span>{sections[current]?.label || 'Capítulos'}</span>
+            <select aria-label="Ir para capítulo" value={current} onChange={e=>{
+              const section = sections[Number(e.target.value)]
+              if (section) (goToChapter ?? seek)(section.start)
+            }}>
+              <option disabled value={-1}>Capítulos</option>
+              {sections.map((s,i)=><option key={s.start} value={i}>{time(s.start)} – {time(s.end)} · {s.label}{s.source==='estimate'?' (estimativa)':''}</option>)}
+            </select>
+          </label>
+          <div role="group" aria-label="Capítulos do episódio">
+            {sections.map((s,i)=><button key={s.start} type="button" data-kind={s.type}
+              aria-current={current===i} aria-label={s.label+' · '+time(s.start)}
+              title={s.label+' · '+time(s.start)+' – '+time(s.end)+(s.source==='estimate'?' (estimativa)':'')}
+              style={{left:100*s.start/(duration||sections.at(-1)!.end)+'%',width:100*(s.end-s.start)/(duration||sections.at(-1)!.end)+'%'}}
+              onClick={()=>(goToChapter ?? seek)(s.start)}><span>{s.label}</span></button>)}
+          </div>
+        </div>
+      )}
       <div className="line timeline">
         <span>{time(t)}</span>
         <input

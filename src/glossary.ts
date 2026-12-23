@@ -119,6 +119,7 @@ export function positionPane(
   viewHeight: number,
   wide: boolean,
   anchor?: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
+  vertical = false,
 ) {
   const pad = 14,
     gap = 14,
@@ -133,9 +134,11 @@ export function positionPane(
     below = viewHeight - anchor.bottom - pad - gap
   const rightSpace = viewWidth - anchor.right - gap - pad,
     leftSpace = anchor.left - gap - pad
-  if (below >= height) return { width, height, left, top: anchor.bottom + gap }
-  if (above >= height) return { width, height, left, top: anchor.top - gap - height }
   const side = Math.max(leftSpace, rightSpace)
+  if (!vertical || side < width) {
+    if (below >= height) return { width, height, left, top: anchor.bottom + gap }
+    if (above >= height) return { width, height, left, top: anchor.top - gap - height }
+  }
   if (side >= width || (wide ? side >= 666 : side >= 420 && Math.max(above, below) < 495)) {
     const w = Math.min(width, side)
     const top = Math.max(bar, Math.min(anchor.top - 136, viewHeight - height - pad))

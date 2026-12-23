@@ -1,6 +1,7 @@
 import { testWork } from '../scripts/work.fixture'
 import { describe, expect, it } from 'vitest'
 import {
+  catalogGroups,
   checkedRow,
   importRow,
   recoverBatch,
@@ -141,4 +142,11 @@ describe('Identificação por edição', () => {
     expect(groups.map(g=>g.map(w=>w.id))).toEqual([['1','2'],['3'],['6']])
     expect(pendingCatalogGroups(all,['1']).flat().map(w=>w.id)).toEqual(['1'])
   })
+})
+
+it('offers one catalog choice per series, season and format before copying', () => {
+  const ep = (n:number,season:number) => checkedRow('D:/Videos/僕のヒーローアカデミア 第'+season+'期 第'+n+'話.mkv',check(season+'-'+n,'Vídeo'))
+  const groups = catalogGroups([ep(4,6),ep(2,6),ep(2,5),volume(1),volume(2)])
+  expect(groups.map(group=>group.length)).toEqual([2,1,2])
+  expect(groups[0].map(r=>r.plan.number)).toEqual([2,4])
 })

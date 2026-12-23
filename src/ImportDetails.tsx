@@ -117,6 +117,7 @@ export function ImportDetails({ row, m, props }: { row: ImportRow; m: Model; pro
           </small>
         </div>
       </div>
+      {i?.subtitle && <small title={i.subtitle}>Legenda detectada · {base(i.subtitle)}</small>}
       {row.error && (
         <div className="int-warning">
           <span role="alert">{row.error}</span>
