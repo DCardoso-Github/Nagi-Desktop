@@ -18,11 +18,34 @@ export async function exerciseReader(browser,base){
       invoke:async(cmd,{action,payload:p}={})=>{
         if(cmd==='plugin:event|listen')return 1
         if(action==='cloud'){
-          const settings=window.cloudOptions??={provider:'onedrive',folder:'D:\\OneDrive\\Estudos',automatic:false,pronunciation:false,media:false,dictionaries:false,last:0,report:null}
-          if(p.op==='save')Object.assign(settings,p)
-          if(p.op==='sync')Object.assign(settings,{last:Date.now(),report:{published:24,cards:2,examples:2,reviews:12,updated:1,uploaded:5,downloaded:3,dictionaries:0,missing:0,peers:1,conflicts:settings.last&&!p.choice?[{key:'sample',kind:'card',local:'桜\nDefinição · cerejeira',remote:'桜\nDefinição · flor de cerejeira'}]:[]}})
-          if(p.op==='disconnect')settings.folder=''
-          return {...settings}
+          if(p.op!=='drive')throw Error('O teste requer o transporte direto da Nagi.')
+          const settings=window.cloudOptions??={provider:'microsoft',google:true,microsoft:true,
+            device:'10000000-0000-4000-a000-000000000002',last:0,report:null}
+          switch(p.cmd){
+            case 'sources':return [
+              {slot:'dictionary',id:'test',kind:'Dicionário',title:'Vocabulário japonês'},
+              {slot:'voice',id:'example',kind:'Frase',title:'桜'},
+              {slot:'image',id:'example',kind:'Imagem',title:'桜'}]
+            case 'review':return ''
+            case 'login':settings.provider=p.provider;return {...settings}
+            case 'logout':settings.provider=null;settings.report=null;return true
+            case 'status':return structuredClone(settings)
+            case 'http':
+              if(p.method==='GET'&&p.path.endsWith('/special/approot'))return {id:'root'}
+              if(p.method==='GET')return p.provider==='google'?{files:[]}:{value:[]}
+              if(p.json?.works?.some(w=>w.path))throw Error('Caminho de obra no manifesto.')
+              return {id:'manifest'}
+            case 'exchange':
+              window.lastChoice=p.choices
+              settings.report={conflicts:settings.last&&!p.choices?.key&&settings.provider==='microsoft'?
+                [{key:'sample',local:'桜 · cerejeira',remote:'桜 · flor de cerejeira'}]:[]}
+              return {version:1,vault:p.vault,device:p.device,cards:{},examples:{},reviews:[],works:[]}
+            case 'commit':
+              settings.catalog=p.catalog
+              settings.last=p.last
+              return true
+            default:throw Error('Comando da nuvem inesperado: '+p.cmd)
+          }
         }
         if(action==='correctSession'){window.correction=p;return p.id}
         if(action==='session'){(window.savedSessions??=[]).push(p);return p.id}
@@ -349,23 +372,32 @@ export async function exerciseReader(browser,base){
     await page.setViewportSize({width:1490,height:920})
     await go('cloud')
     await button('Sincronizar agora').waitFor()
-    const toggle=name=>page.getByRole('switch',{name,exact:true})
-    expect(await toggle('Dicionários').getAttribute('aria-checked')).toBe('false')
-    await toggle('Pronúncias').click()
-    await toggle('Mídias dos cartões').click()
-    await toggle('Sincronização automática').click()
-    await button('Salvar alterações').click()
+    await button('Enviar').click()
+    const categories=page.locator('.sync-cats button')
+    expect(await categories.count()).toBe(3)
+    for(const [i,title] of ['Dicionário','Frase','Imagem'].entries()){
+      await categories.nth(i).click()
+      expect(await page.locator('.drive-files').innerText()).toContain(title)
+    }
+    await button('Transferir obras').click()
+    await button('Receber do Android').click()
+    await button('Gerar código de conexão').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state:'hidden'})
     await button('Sincronizar agora').click()
-    await page.locator('.cloud-stats').waitFor()
+    await page.getByText(/Última sincronização/).waitFor()
     await cropShot('.cloud-panel','nuvem')
     await button('Sincronizar agora').click()
-    await page.locator('.cloud-conflicts').waitFor()
-    await cropShot('.cloud-conflicts','conflitos')
-    await page.getByRole('button',{name:/Manter deste PC/}).click()
-    await page.locator('.cloud-conflicts').waitFor({state:'detached'})
-    await button('Desconectar').click()
+    await page.locator('.drive-conflict').waitFor()
+    await cropShot('.drive-conflict','conflitos')
+    await page.getByRole('button',{name:/Manter local/}).click()
+    await page.locator('.drive-conflict').waitFor({state:'detached'})
+    expect(await page.evaluate(()=>window.lastChoice)).toEqual({key:'sample',use:'local'})
+    await button('Desconectar conta').click()
     await button('Google Drive').click()
-    expect(await button('Conectar pasta').isDisabled()).toBe(true)
+    await page.locator('.cloud-heading').getByText('Google Drive',{exact:true}).waitFor()
+    await button('Sincronizar agora').waitFor()
+    await fits()
     expect(errors).toEqual([])
   } catch(e){
     throw new Error([e.message,...errors,await page.evaluate(()=>window.notice),
