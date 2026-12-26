@@ -24,6 +24,7 @@ const TABLES: &[&str] = &[
     "reviews",
     "review_examples",
     "review_policies",
+    "review_skills",
     "catalog",
     "identifications",
     "tracking",
@@ -81,7 +82,7 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
             "cards" => "id IN take_card",
             "tags" | "card_format" | "card_extras" | "anki_notes" | "examples" | "reviews" => "card IN take_card",
             "anki_context" => "example IN (SELECT id FROM examples WHERE card IN take_card)",
-            "review_examples" | "review_policies" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
+            "review_examples" | "review_policies" | "review_skills" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
             "anki_media" if p["media"] == true => {
                 "guid IN (SELECT guid FROM anki_notes WHERE card IN take_card)"
             }
@@ -376,6 +377,7 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                         | "reviews"
                         | "review_examples"
                         | "review_policies"
+                        | "review_skills"
                         | "sessions"
                         | "session_metrics"
                         | "narration"
@@ -476,6 +478,7 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                 }
             }
             if t == "reviews" && n > 0 {
+                review::record_skill(&tx,row)?;
                 if row["policy"].is_string() { review::import_schedule(&tx,row)?; }
                 let id = required(row, "card")?;
                 ensure!(

@@ -2,7 +2,8 @@ import {SavedLines,NextPart} from './SavedLines'
 import {bubbleIssue,draftAt,sequence as seriesSequence} from './preparation'
 import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
 import { captionAt } from './practiceLab'
-import { wordKnowledge } from './jlpt'
+import { observer } from './studyPlan'
+import { course, wordKnowledge } from './jlpt'
 import { ChapterTools, SkipChapter, useReport } from './ChapterControls'
 import {registerReading} from './WindowBehavior'
 import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
@@ -478,6 +479,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     markLines((range) => selectLine(range, row))
   }
   const meter = useRef(new ReadingMeter())
+  const seenWords=useMemo(()=>observer(()=>wordKnowledge(api.db),()=>course(api.db)),[w.id,api.db.cards])
+  useEffect(()=>()=>seenWords.flush(),[seenWords])
   const trackPage = useRef(() => {})
   trackPage.current = () => {
     if (comic) {
@@ -485,6 +488,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         info.ocr?.[i] ??
         (pages[i]?.text.join('') || boxes?.bubbles.map((b) => b.text).join('') || currentAuto || '')
       meter.current.visit(i, text, true)
+      seenWords.visit(i,text)
     } else if (novel) {
       const pane = document.querySelector('.novel-view .readingtext')
       if (!pane) return
@@ -498,8 +502,10 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
           r.right > bounds.left + 5 &&
           r.left < bounds.right - 5 &&
           lines[n]
-        )
+        ){
           meter.current.visit(n, lines[n], false)
+          seenWords.visit(n,lines[n])
+        }
       }
     }
   }
@@ -1115,6 +1121,13 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     window.addEventListener('keydown',reveal)
     return ()=>window.removeEventListener('keydown',reveal)
   },[timed,hidden,drill,drawer,tool,dialog,index,caption])
+  useEffect(()=>{
+    if(!ready||!timed||!cues[shown]||hidden||dialog||tool||drill||previewRef.current)return
+    const timer=setTimeout(()=>{
+      if(!document.hidden)seenWords.visit(shown,cues[shown].body)
+    },320)
+    return ()=>clearTimeout(timer)
+  },[seenWords,ready,timed,cues,shown,hidden,!!dialog,!!tool,!!drill])
   function startRound(step: number, from: number) {
     const el = screen.current
     if (!el || !cues[from]) return

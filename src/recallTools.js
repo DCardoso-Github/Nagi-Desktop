@@ -6,12 +6,12 @@ function read(storage){
 function save(storage,data){
   try{storage.setItem(key,JSON.stringify(data))}catch{/* A full store must not block reading. */}
 }
-export function logVisit(storage,work,term,now=Date.now(),action='visit'){
+export function logVisit(storage,work,term,now=Date.now(),action='visit',reading,kind){
   const data=read(storage),id=JSON.stringify([work,term.normalize('NFKC')])
   let events=data.events||[],ignored=data.ignored||[]
   if(action==='toggle'){
     data.off=!data.off
-    if(data.off)events=[]
+    if(data.off){events=[];storage.removeItem?.('nagi.encounters')}
   }
   if(action==='ignore'&&work){
     ignored=ignored.includes(id)?ignored.filter(x=>x!==id):[id,...ignored].slice(0,500)
@@ -20,7 +20,7 @@ export function logVisit(storage,work,term,now=Date.now(),action='visit'){
   const skip=ignored.includes(id)
   let record=events.find(x=>x.id===id)
   if(action==='visit'&&!data.off&&!skip&&term&&(!record||now-record.last>=30000)){
-    record={id,last:now,count:(record?.count||0)+1}
+    record={id,last:now,reading,kind,count:(record?.count||0)+1}
     events=[record,...events.filter(x=>x.id!==id)].slice(0,1500)
   }
   if(action!=='read')save(storage,{...data,events,ignored})

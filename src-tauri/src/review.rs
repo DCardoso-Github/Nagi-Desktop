@@ -117,6 +117,7 @@ pub fn grade(conn: &mut Connection, v: &Value) -> Result<Value> {
         ],
     )?;
     tx.execute("INSERT INTO review_policies(review,policy) VALUES(?, 'windows-fsrs7-v1')",[op])?;
+    let skill = record_skill(&tx, v)?;
     tx.execute("UPDATE cards SET reps=reps+1, last_review=?,due=?,stability=?,difficulty=?,fast=? WHERE id=?",params![now,due,s,d,f,card])?;
     if let Some(example) = v["example"].as_str() {
         ensure!(
@@ -135,7 +136,7 @@ pub fn grade(conn: &mut Connection, v: &Value) -> Result<Value> {
     )?;
     tx.commit()?;
     Ok(
-        json!({"id":op,"card":card,"stamp":now,"grade":grade,"duration":ms,"due":due,"stability":s,"difficulty":d,"fast":f,"interval":n["interval"],"example":v["example"]}),
+        json!({"id":op,"card":card,"stamp":now,"grade":grade,"skill":skill,"duration":ms,"due":due,"stability":s,"difficulty":d,"fast":f,"interval":n["interval"],"example":v["example"]}),
     )
 }
 // A review is an immutable decision made on its originating device. The
@@ -151,6 +152,17 @@ fn saved_state(r: &Value) -> Option<(i64,f64,f64,f64,f64)> {
         || s==0. || !(1.0..=10.01).contains(&d) || !(0.0..=1e7).contains(&f)
         || !(0.0..=1e8).contains(&interval) { return None; }
     Some((due,s,d,f,interval))
+}
+
+// Optional context for a failed answer. Never manufacture another review to attach it.
+pub fn record_skill<'a>(tx: &Connection, r: &'a Value) -> Result<Option<&'a str>> {
+    if r["grade"] != 1 { return Ok(None); }
+    let Some(skill @ ("reading" | "meaning" | "grammar" | "listening")) = r["skill"].as_str()
+        else { return Ok(None); };
+    tx.prepare_cached("INSERT OR IGNORE INTO review_skills(review,skill)
+        SELECT id,? FROM reviews WHERE id=? AND card=? AND grade=1")?
+        .execute(params![skill, required(r,"id")?,required(r,"card")?])?;
+    Ok(Some(skill))
 }
 
 pub fn import_schedule(tx: &Connection, r: &Value) -> Result<()> {

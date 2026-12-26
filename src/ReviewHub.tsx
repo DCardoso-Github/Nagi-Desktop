@@ -20,7 +20,9 @@ import {
   Save,
   RotateCcw,
 } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { reviewPanel } from './plannerPanels'
+import { url as clipUrl } from './core'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArrowDownToLine,
@@ -323,6 +325,13 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
   const [importing, showImport] = useState(false)
   const [practice, listen] = useState(false)
   const [reinforce, openReinforcement] = useState(false)
+  const planner=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(planner.current)reviewPanel(planner.current,{
+      cards:db.cards,examples:db.examples,reviews:db.reviews,now,
+      eligible:c=>eligible(c,db.instant,now),audio:ex=>clipUrl(ex.voice)
+    })
+  },[db])
   const [outgoing, exportDeck] = useState<string>()
   const { openTrash, removeDeck, modal } = useCardTrash(api)
   const [rename, setRename] = useState<string>()
@@ -459,6 +468,7 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
           <QueueSummary total={total} />
         </section>
       </div>
+      <div ref={planner}/>
       <div className="line wrap deck-caption">
         <h2>
           Baralhos <small>{names.length}</small>

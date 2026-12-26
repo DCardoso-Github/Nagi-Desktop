@@ -44,7 +44,7 @@ fn android_and_windows_preserve_answer_time_and_policy() -> Result<()> {
     let mut peer=records::snapshot(&mut db,&cfg)?;
     let at=answer["stamp"].as_i64().unwrap()+1;
     let due=at+900000;
-    peer.reviews.push(json!({"card":"c","id":"test-phone","stamp":at,"grade":1,
+    peer.reviews.push(json!({"card":"c","id":"test-phone","stamp":at,"grade":1,"skill":"listening",
         "duration":3000,"interval":0,"due":due,"difficulty":5.3,"stability":0.5,"fast":0,
         "policy":"android-fsrs6-v1","example":"e"}));
     peer.reviews.reverse();
@@ -57,6 +57,7 @@ fn android_and_windows_preserve_answer_time_and_policy() -> Result<()> {
         records::merge(&mut other,&second,&peer,&mut stats,&Value::Null)?;
     }
     assert_eq!(stats.reviews,3);
+    assert_eq!(read(&other,"SELECT skill FROM review_skills WHERE review='test-phone'")?,"listening");
     assert_eq!(read(&other,"SELECT labels FROM tags WHERE card='c'")?,"idiomas");
     assert_eq!(read(&other,"SELECT policy FROM review_policies WHERE review='test-phone'")?,"android-fsrs6-v1");
     assert_eq!(read(&other,"SELECT policy FROM review_policies WHERE review='test-windows'")?,"windows-fsrs7-v1");
@@ -66,6 +67,7 @@ fn android_and_windows_preserve_answer_time_and_policy() -> Result<()> {
     assert_eq!(opts.as_array().unwrap().len(),2);
     assert!(opts[1]["stability"].as_f64().is_some_and(|n| n>0.));
     let event=records::snapshot(&mut other,&second)?;
+    assert!(event.reviews.iter().any(|r|r["id"]=="test-phone" && r["skill"]=="listening"));
     let original=event.reviews.iter().find(|r|r["id"]=="test-windows").unwrap();
     assert_eq!(original["due"],answer["due"]);
     assert_eq!(original["example"],"e");

@@ -22,6 +22,8 @@ import { SlidersHorizontal, Search as SearchIcon } from 'lucide-react'
 import { Anki } from './Anki'
 import { PackShelf, WebCards } from './Packs'
 import { PassageSearch } from './LibraryQueue'
+import { askSkill } from './plannerPanels'
+import './planner.css'
 import { eligible, recordAnswer, type SavedGrade } from './reviewQueue'
 import { library as manageLibrary, useProcessing, wake } from './processing'
 import {
@@ -978,13 +980,15 @@ function Browse({
         flip(false)
         return
       }
+      const duration = Date.now() - start.current
+      const skill = grade === 1 ? await askSkill(item.term) : ''
       const saved = await call<SavedGrade | { repeat: true }>('grade', {
-        grade,
+        grade, skill,
         card: item.id,
         id: op.current,
         example: ex?.id,
         reps: item.reps,
-        duration: Date.now() - start.current,
+        duration,
       })
       if ('repeat' in saved) await refresh()
       else applyGrade(saved)

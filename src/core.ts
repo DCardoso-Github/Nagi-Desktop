@@ -150,7 +150,7 @@ export type Data = {
   removedPackages?: { title:string }[]
   imports?: { file: string; result: string; total: number | null }[]
   packages: { title: string; entries: number; revision: string; enabled: number }[]
-  reviews: { id?: string; example?: string; card: string; stamp: number; grade: number }[]
+  reviews: { id?: string; example?: string; card: string; stamp: number; grade: number; skill?: string|null; duration?: number }[]
   levels: { level: string; total: number }[]
   settings: { key: string; value: string }[]
 }

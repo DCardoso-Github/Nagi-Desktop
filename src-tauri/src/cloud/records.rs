@@ -68,8 +68,8 @@ pub(super) fn snapshot(db: &mut Connection, cfg: &Config) -> Result<Manifest> {
     )?;
     let reviews = rows(
         &tx,
-        "SELECT r.*,x.example,coalesce(p.policy,'legacy-v1') policy FROM reviews r
-         LEFT JOIN review_examples x ON x.review=r.id LEFT JOIN review_policies p ON p.review=r.id
+        "SELECT r.*,x.example,s.skill,coalesce(p.policy,'legacy-v1') policy FROM reviews r
+         LEFT JOIN review_examples x ON x.review=r.id LEFT JOIN review_policies p ON p.review=r.id LEFT JOIN review_skills s ON s.review=r.id
          WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id",
         [],
     )?;
@@ -312,6 +312,7 @@ pub(super) fn merge(
             replay.insert(card);
             stats.reviews += 1;
         }
+        review::record_skill(&tx,r)?;
         // A linked example may arrive in a later synchronization.
         if let Some(e) = r["example"].as_str() {
             tx.prepare_cached("INSERT OR IGNORE INTO review_examples

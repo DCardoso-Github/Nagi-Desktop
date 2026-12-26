@@ -1,6 +1,7 @@
 import { TopicArticle, ExampleText } from './TopicArticle'
 import { Pace, StudyTrend } from './StudyDashboard'
-import { useEffect, useMemo, useState } from 'react'
+import { progressPanel } from './plannerPanels'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,7 +22,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { call, num, notifyError, type Data } from './core'
-import { areas, course, gradeNames, gradeLabel, searchForm, levels, setting, states, type Area, type Syllabus, type Topic } from './jlpt'
+import { areas, wordKnowledge, course, gradeNames, gradeLabel, searchForm, levels, setting, states, type Area, type Syllabus, type Topic } from './jlpt'
 import { Listen, Modal, type Services } from './ui'
 import { eligible } from './reviewQueue'
 import { grammarSightings } from './language'
@@ -173,6 +174,17 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
       }),
     [topics, area, bands, joyo],
   )
+  const report=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(report.current)progressPanel(report.current,{
+      mobile:false,selected:level,groups:groups.map(g=>({name:g.n,items:g.items})),
+      visit:t=>{open(t.key);link('')},
+      data:()=>({
+        cards:db.cards,examples:db.examples,reviews:db.reviews,reference:catalog,
+        lex:wordKnowledge(db),rank:status,grammar:grammarSightings(catalog.filter(t=>t.area==='Gramática'),db.examples)
+      })
+    })
+  },[groups,level,db,catalog])
   const { items, counts } = groups.find((g) => g.n === level)!
   const priority = useMemo(() => topics.filter((t) => pinned.has(t.key)), [topics, pinned])
   const sample = useMemo(
@@ -373,6 +385,7 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
           ))}
         </div>
       </section>
+      <div ref={report}/>
       <section className="study-explorer panel" aria-label={joyo?'Explorar Jōyō Kanji':'Explorar o JLPT'}>
         <div className="catalog-controls">
           {joyo ? <h3><Grid3X3/> 常用漢字</h3> : <div className="catalog-areas" role="group" aria-label="Área de estudo">

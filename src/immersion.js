@@ -121,7 +121,15 @@ export function* passages(lines,total) {
 const tokenCache=new Map()
 let cachedLexicon='', cachedSize=0
 function* measure(lines, stats, index) {
-  const counts = new Map(), distinct=new Set()
+  const counts = new Map(), distinct=new Set(), possible=new Map(), snippets=new Map()
+  let difficult=0,blocks=0,newTerms=0
+  function closeBlock(n){
+    if(n){
+      blocks++
+      if(newTerms/n>=.3)difficult++
+    }
+    newTerms=0
+  }
   let familiar=0, occurrences=0, characters=0
   const signature=index.signature
   if(signature!==cachedLexicon) {
@@ -151,12 +159,23 @@ function* measure(lines, stats, index) {
       occurrences++
       distinct.add(term)
       if (!ambiguous && index.state(term)==='known') familiar++
-      else counts.set(term,(counts.get(term)||0)+1)
+      else {
+        newTerms++
+        counts.set(term,(counts.get(term)||0)+1)
+        // The scanner consumes a whole match once, even for overlapping spellings.
+        if(!ambiguous&&index.state(term)!=='uncertain'){
+          possible.set(term,(possible.get(term)||0)+1)
+          if(!snippets.has(term))snippets.set(term,part.slice(0,260))
+        }
+      }
+      if(occurrences%20===0)closeBlock(20)
     }
     batch+=n
     if(batch>=1200){batch=0;yield}
   }
   if (!occurrences) return null
+  closeBlock(occurrences%20)
+  const candidates=[...possible].sort((a,b)=>b[1]-a[1])
   const rate=familiar/occurrences
   const density=stats.timed && stats.span>=15 && stats.readable>=3 ?
     Math.round(stats.characters*60/stats.span) : 0
@@ -166,7 +185,7 @@ function* measure(lines, stats, index) {
   const confidence=sparse?'Evidência limitada':fraction<1?'Amostra distribuída':'Texto integral'
   const effort=sparse?Infinity:1-rate+Math.min(.2,density/2400)
   const missing=[...counts].sort((a,b)=>b[1]-a[1])
-  return {...stats,analyzed:characters,missing,rate,familiar,occurrences,density,effort,fraction,confidence,sparse}
+  return {...stats,analyzed:characters,missing,candidates,snippets,difficult,blocks,rate,familiar,occurrences,density,effort,fraction,confidence,sparse}
 }
 
 export function profile(lines,stats,index){
@@ -202,4 +221,4 @@ export const scopeLabel = p => [
   p.readable+' de '+p.total+(p.comic?' páginas com texto':' trechos com texto'),
   p.analyzed.toLocaleString('pt-BR')+' de '+p.characters.toLocaleString('pt-BR')+' caracteres analisados'
 ].join(' · ')
-export const paceLabel = p => p.density ? p.density+' caracteres/min · estimativa pelas legendas' : ''
+export const paceLabel = p => p.density ? p.density+' caracteres/min · densidade de legenda' : ''

@@ -88,7 +88,7 @@ export function mountRecall(el,options){
   const count=node(inside,'small')
   function visit(action){
     if(!el.isConnected)return
-    const result=logVisit(storage,work,term,Date.now(),action)
+    const result=logVisit(storage,work,term,Date.now(),action,options.reading,options.kind)
     count.textContent=result.skip?'Ignorado nesta obra. O domínio não muda.':result.off?'Histórico desligado':result.count+' consulta(s) '+(work?'nesta obra':'no dicionário')
     history.textContent=result.off?'Ativar histórico':'Apagar e desligar histórico'
     if(ignore)ignore.textContent=result.skip?'Voltar a contar':'Ignorar nesta obra'

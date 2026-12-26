@@ -260,6 +260,9 @@ export function WorkPage({
                 {w.fileOnline===0?'Reconectar':w.position ? 'Continuar' : 'Abrir obra'}
               </button>
             )}
+            {available && w.fileOnline!==0 && <button className="secondary" onClick={()=>set('Vocabulário')}>
+              Antes de começar
+            </button>}
             {db.examples.some((e) => e.work === w.id) && (
               <button
                 className={available ? 'secondary' : 'primary'}

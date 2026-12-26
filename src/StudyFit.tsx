@@ -1,8 +1,8 @@
-import {useEffect,useMemo,useState} from 'react'
-import {ChevronRight,Compass,TrendingUp} from 'lucide-react'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {guidePanel,prepPanel} from './plannerPanels'
 import {call, num, type Data, type Work} from './core'
 import {wordKnowledge} from './jlpt'
-import {paceLabel,percent,profileAsync,recommend,scopeLabel,type Profile,type Stats} from './immersion'
+import {paceLabel,percent,profileAsync,scopeLabel,type Profile,type Stats} from './immersion'
 import './studyFit.css'
 
 async function sample(w:Work,index:ReturnType<typeof wordKnowledge>,active:()=>boolean) {
@@ -45,6 +45,8 @@ export function WorkCoverage({db,w}:{db:Data;w:Work}) {
   const works=useMemo(()=>[w],[w])
   const {result,failed}=useProfiles(db,works,true)
   const p=result.get(w.id)
+  const prep=useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(p&&prep.current)prepPanel(prep.current,w,p)},[p,w.id])
   const [limit,more]=useState(24)
   const [show,showWords]=useState(false)
   if(!p)return <p className="panel profile-empty" role="status">{failed?'Não foi possível ler o índice. Tente processar a obra novamente.':
@@ -60,6 +62,7 @@ export function WorkCoverage({db,w}:{db:Data;w:Work}) {
     <small>{scopeLabel(p)}</small>
     {p.density>0 && <small>{paceLabel(p)}</small>}
     <small>Estimativa baseada nas palavras dominadas e nas flexões reconhecidas. Leituras incertas e nomes podem aparecer entre os termos a estudar. A dificuldade geral da obra é independente do seu progresso.</small>
+    <div ref={prep}/>
     {!!p.missing.length && <button className="secondary" aria-expanded={show} onClick={()=>showWords(!show)}>
       {show?'Ocultar termos':'Ver termos por frequência'}</button>}
     {show && <><div className="profile-words">{p.missing.slice(0,limit).map(([term,n])=>
@@ -70,19 +73,12 @@ export function WorkCoverage({db,w}:{db:Data;w:Work}) {
 
 export function Routes({works,table,open,failed}:{works:Work[];table:Map<string,Profile|null>;open:(w:Work)=>void;failed:boolean}) {
   const ready=works.every(w=>table.has(w.id))
+  const root=useRef<HTMLDivElement>(null)
+  const visit=useRef(open)
+  visit.current=open
+  useEffect(()=>{
+    if(ready&&root.current)guidePanel(root.current,works.map(work=>({work,profile:table.get(work.id)})),w=>visit.current(w))
+  },[works,table,ready])
   if(!ready)return <p className="profile-empty" role="status">Analisando o vocabulário local · {table.size} de {works.length}</p>
-  const {now,next}=recommend(works.map(w=>({w,profile:table.get(w.id)||null})))
-  const unavailable=works.filter(w=>!table.get(w.id)).length
-  return <section className="study-routes">
-    <div>{[now,next].map((row,i)=>row?.profile &&
-      <button key={row.w.id} onClick={()=>open(row.w)}>
-        <b>{i?<TrendingUp/>:<Compass/>}{i?'Para avançar':'Para acompanhar agora'}</b>
-        <strong lang="ja">{row.w.title}</strong>
-        <small>{percent(row.profile.rate)} de cobertura · {row.profile.missing.length} termos a estudar</small>
-        {row.profile.density>0 && <small>{paceLabel(row.profile)}</small>}
-        <ChevronRight/>
-      </button>)}</div>
-    <small>{now?'Ordem pela cobertura pessoal e pelo ritmo estimado da parte atual de cada obra.':'Sem texto suficiente para recomendar. Processe as obras com texto ou legendas.'}
-    {!!unavailable && ' Sem análise em '+unavailable+' obra(s).'} {failed && 'Alguns índices não puderam ser lidos.'}</small>
-  </section>
+  return <><div ref={root}/>{failed && <small>Alguns índices não puderam ser lidos.</small>}</>
 }

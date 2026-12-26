@@ -325,7 +325,7 @@ function Pane({
   useEffect(()=>{
     if(!active||!current||!recall.current||!panel.current)return
     const host=panel.current
-    const dispose=mountRecall(recall.current,{term:word,surface:text,work:nested?'':cap.work.id,
+    const dispose=mountRecall(recall.current,{term:word,surface:text,reading:current.reading,kind:current.kind,work:nested?'':cap.work.id,
       cards:db.cards,examples:db.examples,change:changeProfile,mask:v=>host.classList.toggle('recall-blind',v)})
     return ()=>{dispose();host.classList.remove('recall-blind')}
   },[word,text,cap.work.id,profile,active,!!current,db.cards,db.examples,nested])

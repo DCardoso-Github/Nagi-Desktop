@@ -53,6 +53,9 @@ pub fn open(root: &Path) -> Result<Connection> {
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS review_policies(
       review TEXT PRIMARY KEY REFERENCES reviews(id) ON DELETE CASCADE, policy TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS review_skills(
+      review TEXT PRIMARY KEY REFERENCES reviews(id) ON DELETE CASCADE,
+      skill TEXT NOT NULL CHECK(skill IN ('reading','meaning','grammar','listening')));
       CREATE TABLE IF NOT EXISTS session_metrics(
       session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
       chars INTEGER NOT NULL, pages INTEGER NOT NULL, listening INTEGER NOT NULL);",
@@ -174,7 +177,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
         (SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY coalesce((SELECT j.key FROM example_sort s,json_each(nullif(s.active,'')) j WHERE s.card=e.card AND j.value=e.id LIMIT 1),2147483647),e.created,e.rowid",[])?,
     "captures":rows(c,"SELECT object example, json_extract(payload,'$.session') session FROM changes WHERE kind='example' AND json_extract(payload,'$.session') IS NOT NULL ORDER BY stamp DESC LIMIT 300",[])?,
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
-    "reviews":rows(c,"SELECT r.*,e.example FROM reviews r LEFT JOIN review_examples e ON r.id=e.review WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
+    "reviews":rows(c,"SELECT r.*,e.example,s.skill FROM reviews r LEFT JOIN review_examples e ON r.id=e.review LEFT JOIN review_skills s ON s.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
     "packages":dict::list(d)?,
     "removedPackages":rows(d,"SELECT title FROM removed_packages ORDER BY title",[])?,
     "imports":rows(d,"SELECT * FROM import_log ORDER BY stamp DESC",[])?,

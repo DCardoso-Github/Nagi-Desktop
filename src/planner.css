@@ -1,0 +1,62 @@
+.n-plan {
+  --plan-hue:var(--accent,var(--purple,#8052d3));
+  --plan-rule:var(--line,#9184b23d);
+  --plan-faint:var(--dim,var(--label,inherit));
+  min-width:0;max-width:100%;padding:15px 18px;margin:10px 0;
+  border:1px solid var(--plan-rule);border-radius:17px;
+  color:inherit;background:linear-gradient(112deg,#8664ed0d,transparent 72%),var(--panel,transparent);
+  font-size:14px;line-height:1.52;overflow-wrap:anywhere;text-align:left
+}
+.n-plan summary {cursor:pointer;font-weight:650}
+.n-plan summary::marker {color:var(--plan-hue)}
+.n-plan summary small {margin-left:12px}
+.n-plan small {color:var(--plan-faint);font-weight:500;font-size:13px}
+.n-plan .plan-body,.n-plan.plan-body,.n-plan .plan-task,.n-plan .plan-list,.n-plan .plan-list>div {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0
+}
+.n-plan[open]>summary {margin-bottom:14px}
+.n-plan .plan-list>div {padding:10px 0;border-bottom:1px solid var(--plan-rule);gap:4px}
+.n-plan .plan-task {padding:14px;border-radius:14px;border:1px solid var(--plan-rule);background:#a496dd0a}
+.n-plan audio {max-width:100%;height:42px}
+.n-plan .plan-ja,.n-plan .plan-word {font-family:var(--jp,var(--ja,sans-serif));line-break:strict;line-height:1.55}
+.n-plan .plan-ja {font-size:18px}
+.n-plan .plan-row,.n-plan.plan-day,.n-plan .plan-check {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.n-plan.plan-day {justify-content:space-between}
+.n-plan.plan-day b,.n-plan.plan-day small {display:block}
+.n-plan .plan-field {display:grid;gap:5px;flex:1 1 140px;font-size:13px;font-weight:550;min-width:0}
+.n-plan label.plan-check {font-weight:500;cursor:pointer;flex-wrap:nowrap}
+.n-plan input[type=checkbox] {flex:none;width:17px;height:17px;accent-color:var(--plan-hue)}
+.n-plan button,.n-plan select,.n-plan input:not([type=checkbox]) {
+  width:auto;min-width:0;max-width:100%;min-height:38px;height:auto;margin:0;padding:8px 12px;
+  border:1px solid var(--plan-rule);border-radius:10px;color:inherit;background:#9584e00a;
+  font:inherit;white-space:normal;overflow-wrap:anywhere;line-height:1.4;box-shadow:none
+}
+.n-plan select option {color:CanvasText;background:Canvas}
+.n-plan button {font-weight:600;font-size:14px}
+.n-plan button:hover,.n-plan button:focus-visible,.n-plan button[aria-pressed=true] {background:#9172ef20;border-color:var(--plan-hue)}
+.n-plan button.plan-primary {background:var(--plan-hue);color:#fff}
+.n-plan button.plan-subtle {background:transparent;border-color:transparent;color:var(--plan-hue)}
+.n-plan button.route-choice {display:grid;gap:5px;text-align:left;justify-content:stretch;background:transparent;border:0;padding:0}
+.n-plan button.route-choice>small:first-child {color:var(--plan-hue);font-weight:700}
+.n-plan .plan-routes,.n-plan .plan-metrics,.n-plan .plan-calendar {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,248px),1fr))}
+.n-plan .plan-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+.n-plan .plan-calendar {grid-template-columns:repeat(7,minmax(0,1fr))}
+.n-plan .plan-calendar>div,.n-plan .plan-metrics>div {display:grid;gap:5px;min-width:0;background:#9977eb10;padding:10px;border-radius:12px}
+.n-plan .plan-calendar strong,.n-plan .plan-metrics strong {font-size:19px;font-weight:700}
+.n-plan .plan-calendar progress {width:100%;height:6px;min-width:0;accent-color:var(--plan-hue)}
+.n-plan .plan-scroll {overflow:auto}
+.n-plan table {width:100%;font-variant-numeric:tabular-nums;font-size:14px;border-collapse:collapse}
+.n-plan th,.n-plan td {padding:8px 12px;text-align:right;border-bottom:1px solid var(--plan-rule);white-space:nowrap}
+.n-plan th:first-child {text-align:left}
+.n-plan .plan-highlight {background:#9675ed18;color:var(--plan-hue);font-weight:650}
+.n-plan [hidden] {display:none!important}
+dialog.plan-question {position:fixed;inset:0;margin:auto;width:min(390px,92vw);height:fit-content;max-height:86dvh;overflow:auto;
+  padding:22px;color:var(--ink,CanvasText);background:var(--panel,Canvas);box-shadow:0 14px 80px #10092e44}
+dialog.plan-question strong {font-size:18px}
+dialog.plan-question::backdrop {background:#120e275e;backdrop-filter:blur(4px)}
+@media(max-width:860px) {
+  .n-plan {padding:13px}
+  .n-plan .plan-calendar {grid-template-columns:repeat(auto-fit,minmax(84px,1fr))}
+  .n-plan summary small {display:block;margin-left:0}
+  .n-plan button,.n-plan select {min-height:43px}
+}
