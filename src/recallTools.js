@@ -26,28 +26,6 @@ export function logVisit(storage,work,term,now=Date.now(),action='visit',reading
   if(action!=='read')save(storage,{...data,events,ignored})
   return {off:!!data.off,skip,count:record?.count||0}
 }
-export function preferences(storage,change){
-  const data=read(storage)
-  if(change)save(storage,Object.assign(data,change))
-  return {profile:data.profile||'all',recall:!!data.recall}
-}
-export function profileRows(rows,name){
-  if(name==='quick'){
-    const seen=new Set()
-    return rows.filter(r=>{
-      const id=JSON.stringify([r.surface||r.target,r.term,r.reading])
-      if(seen.has(id))return false
-      seen.add(id);return true
-    })
-  }
-  if(name==='mono')return rows.filter(r=>{
-    const plain=(r.definition||'').replace(/<[^>]*>/g,'')
-    return /[ぁ-ゖァ-ヶ]/u.test(plain)&&
-      (plain.match(/[ぁ-ゖァ-ヶ一-龯]/gu)||[]).length>(plain.match(/[A-Za-z]/g)||[]).length
-  })
-  if(name==='grammar')return rows.filter(r=>r.kind==='grammar')
-  return rows
-}
 export function commonSense(cards,examples,work,term){
   const rows=new Map(cards.filter(c=>c.term===term).map(c=>[c.id,c]))
   const counts=new Map()

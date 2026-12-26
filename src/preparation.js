@@ -33,21 +33,6 @@ export function preferred(tracks,hint) {
   const n=tracks.findIndex(t=>byLanguage(t)&&clean(t.title)===clean(hint.title))
   return n>=0?n:tracks.findIndex(byLanguage)
 }
-export function draftAt(work,time,cues,delay=0,track=0,subtitle='auto',duration=Infinity) {
-  if(!Number.isFinite(time)||time<0)return null
-  const now=time-delay
-  let row
-  for(const c of cues){
-    const start=c.s??c.position, end=c.e??c.end
-    if(start>now)break
-    if(!c.skip && c.body?.trim() && start>=0 && end>start && end-start<=88 && now<end+1.25)
-      row={start:start+delay,end:end+delay,text:c.body}
-  }
-  const start=Math.max(0,row?.start??time-7),end=Math.min(duration||Infinity,row?.end??time)
-  if(!(end-start>=.1))return null
-  return {work:work.id,revision:work.fileRevision||work.path,start,end,frame:Math.min(end-.05,Math.max(start,time)),
-    text:row?.text||'',track,subtitle,delay,created:Date.now()}
-}
 export function samples(cues) {
   const lines=cues.filter(c=>c.body?.trim()&&Number.isFinite(c.s??c.position))
   return [...new Set([0,Math.floor(lines.length/2),lines.length-1])].map(n=>lines[n]).filter(Boolean)

@@ -1,3 +1,4 @@
+import './sessionTools.css'
 import './syncEditor.css'
 import {spread} from './studyQueue'
 import { matchBook } from './textTiming'

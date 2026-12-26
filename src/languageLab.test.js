@@ -1,6 +1,6 @@
 import {test,assert} from 'vitest'
 import {knowledge} from './sentenceIndex.js'
-import {logVisit,profileRows,commonSense,paths,contrast} from './recallTools.js'
+import {logVisit,commonSense,paths,contrast} from './recallTools.js'
 import {captionAt,difficulty,filterClips,marked,toggleMark} from './practiceLab.js'
 import {reconcile,recurring} from './chapterEdit.js'
 
@@ -19,8 +19,6 @@ test('consulta é local à obra, intencional e desligável',()=>{
   logVisit(store,'b','山田',80001,'toggle')
   assert.equal(logVisit(store,'b','山田',180000).count,0)
   const rows=[{id:'x',term:'読む',definition:'よむ'},{id:'b',term:'読む',definition:'read'}]
-  assert.deepEqual(profileRows(rows,'quick'),[rows[0]])
-  assert.deepEqual(profileRows(rows,'mono'),[rows[0]])
   assert.equal(commonSense(rows,[{card:'x',work:'1'},{card:'b',work:'2'}],'2','読む').definition,'read')
 })
 

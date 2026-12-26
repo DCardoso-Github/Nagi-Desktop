@@ -5,12 +5,12 @@ import {playerQueue,type Controller} from './queueView.js'
 import {checkpoint,restoreRange} from './playQueue.js'
 import {coverOf} from './Artwork'
 import { Evidence } from './collectionV2.js'
-import {SavedLines,NextPart,keepDraft} from './SavedLines'
+import {NextPart} from './NextPart'
 import {Companion} from './Companion'
 import {PanelRightOpen} from 'lucide-react'
 import {pinPanel,adaptiveNotes,type Pinned} from './sidePanel'
 import './readerLab.css'
-import {bubbleIssue,draftAt,sequence as seriesSequence} from './preparation'
+import {bubbleIssue,sequence as seriesSequence} from './preparation'
 import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
 import { captionAt } from './practiceLab'
 import { observer } from './studyPlan'
@@ -1457,14 +1457,6 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       api.msg(notifyError(e))
     }
   }
-  function studyDraft(){
-    if(excerpt && clip){
-      if(!validClip(clip))return null
-      return {work:w.id,revision:w.fileRevision||w.path,start:clip.s,end:clip.e,
-        text:excerpt.cue.body,frame:frame.instant??(clip.s+clip.e)/2,track:audio,subtitle:selected,delay,created:Date.now()}
-    }
-    return draftAt(w,screen.current?.currentTime??t,cues,delay,audio,selected,screen.current?.duration)
-  }
   const textButton = (
     <button className="primary" disabled={!body.trim()} onClick={() => capture(body)}>
       Consultar frase
@@ -1527,33 +1519,12 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           <Companion key={w.id} msg={api.msg} current={()=>{
             const at=screen.current?.currentTime??t
             const before=cues.findLast(c=>!c.skip&&c.s+delay<(cue?cue.s+delay:at)-.02)
-            const duration=screen.current?.duration
             return {line:cue?.body||'',ms:Math.max(0,Math.round(at*1000)),
-              previous:()=>{if(before)seek(before.s)},
-              save:()=>keepDraft(w.id,draftAt(w,at,cues,delay,audio,selected,duration),api.msg)}
+              previous:()=>{if(before)seek(before.s)}}
           }}/>
         </>}
         {ready&&timed&&!drill&&<button className="icon" aria-label="Fila de reprodução" title="Playlist · Page Up / Page Down" onClick={()=>{closeDrawer();transcribe(false);queue.current?.open()}}><ListMusic/></button>}
         {ready&&!timed&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
-        {ready&&timed&&!drill&&<SavedLines key={w.id} w={w} msg={api.msg} show={!dialog&&!tool}
-          pause={()=>pauseMedia(screen.current)}
-          make={studyDraft}
-          study={!listening ? {
-            position:time(t),marks:info.marks?.length||0,lines:cues.length,
-            text:excerpt?.cue.body || cue?.body,selection:!!excerpt,
-            navigate:(name:string)=>{closeDrawer();selectTool(name)},
-          } : undefined}
-          go={async d=>{if(d.track!==audio)await switchAudio(d.track);previewAt(d.start)}}
-          create={async d=>{
-            const sentence=d.text.trim()
-            const image=listening?'':await call<string>('mpv',{op:'frame',id:w.id,time:d.frame,preview:true}).catch(()=>'')
-            edit({serial:++popSerial.current,cap:{work:w,session:key.current,captureId:crypto.randomUUID(),
-              fileRevision:w.fileRevision,processingRevision:w.processingRevision,exactClip:true,
-              sentence,target:Array.from(sentence)[0],offset16:0,pos:d.start,end:d.end,audio:d.track,image,
-              clip:{first:0,lines:[{s:d.start,e:d.end,body:sentence}],track:d.track,subtitle:d.subtitle==='external'?'external':typeof d.subtitle==='number'?d.subtitle:'auto',
-                start:d.start,end:d.end,delay:0,lead:0,tail:0,frame:d.frame}}})
-          }}
-        />}
         {!!info.chapters?.length && activeAudio && (
           <select
             aria-label="Capítulo do áudio"
@@ -1587,14 +1558,14 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             ))}
           </select>
         )}
-        {(!timed||listening)&&<>
+        {(!timed || listening || (ready && !drill)) && <>
         {ready&&!drill&&<button className="icon" title="Buscar na obra · Ctrl+F" aria-label="Buscar na obra"
           onClick={()=>{closeDrawer();selectTool('search')}}><Search/></button>}
         <button
           className="icon"
           title="Marcadores"
           aria-label="Marcadores"
-          onClick={() => selectTool('marks')}
+          onClick={()=>{closeDrawer();selectTool('marks')}}
         >
           <Bookmark />
         </button>
@@ -1602,7 +1573,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           className="icon"
           title="Japonês da obra"
           aria-label="Japonês da obra"
-          onClick={() => selectTool('inspect')}
+          onClick={()=>{closeDrawer();selectTool('inspect')}}
         >
           <ChartNoAxesCombined />
         </button></>}

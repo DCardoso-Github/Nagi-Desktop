@@ -593,6 +593,7 @@ export function CaptureDialog({
     [patterns, setPatterns] = useState<{ term: string }[]>([]),
     [grammar, limit] = useState(!!cap.grammar)
   useEffect(() => {
+    if (quick) return
     let mounted = true
     call<{ term: string }[]>('patterns')
       .then((rows) => {
@@ -602,7 +603,7 @@ export function CaptureDialog({
     return () => {
       mounted = false
     }
-  }, [])
+  }, [quick])
   const browser = useEntry(
     useMemo(() => (grammar ? results.filter((e) => e.kind === 'grammar') : results), [results, grammar]),
   )
@@ -770,7 +771,6 @@ export function CaptureDialog({
         rows={results}
         target={target}
         at={Math.max(0, at)}
-        patterns={foundPatterns}
         grammar={grammar}
         deck={deck}
         setDeck={setDeck}
@@ -781,18 +781,6 @@ export function CaptureDialog({
           if (!savingRef.current) close()
         }}
         save={save}
-        switchTerm={(pattern) => {
-          const next = pattern?.term || cap.lookup || cap.target
-          const restricted = !!pattern || !!cap.grammar
-          if (next !== q || restricted !== grammar) {
-            setReady(false)
-            found([])
-          }
-          query(next)
-          limit(restricted)
-          highlight(pattern?.surface || cap.target)
-          setOffset(pattern?.at ?? cap.offset16)
-        }}
         edit={(entry) => {
           if (entry) {
             chooseEntry(entry)

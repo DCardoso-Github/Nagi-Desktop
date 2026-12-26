@@ -89,7 +89,7 @@ impl Session {
             return Ok(json!({"state":"pending"}));
         }
         ensure!(
-            matches!(action, "poll" | "previous" | "save"),
+            matches!(action, "poll" | "previous"),
             "Comando inválido"
         );
         if action != "poll" && seq > self.last && self.pending.is_none() {
@@ -245,26 +245,27 @@ fn companion_needs_consent_private_peer_and_a_live_frame() {
     let peer = "192.168.1.9".parse().unwrap();
     let header = format!("{}|{}|1|", s.secret, "a".repeat(32));
     let poll = format!("{header}poll|0");
-    let save = format!("{header}save|3");
+    let previous = format!("{header}previous|3");
     assert!(s.request("203.0.113.1".parse().unwrap(), &poll).is_err());
     assert!(s.request(peer, "no").is_err());
     s.request(peer, &poll).unwrap();
-    assert_eq!(s.request(peer, &save).unwrap(), json!({"state":"pending"}));
+    assert_eq!(s.request(peer, &previous).unwrap(), json!({"state":"pending"}));
     assert!(s.pending.is_none());
     s.update(&json!({"op":"approve","peer":"192.168.1.9","frame":3,"line":"日本"}));
-    assert_eq!(s.request(peer, &save).unwrap()["line"], "日本");
-    assert_eq!(s.update(&json!({"frame":4}))["command"], json!([1, "save"]));
+    assert!(s.request(peer, &format!("{header}save|3")).is_err());
+    assert_eq!(s.request(peer, &previous).unwrap()["line"], "日本");
+    assert_eq!(s.update(&json!({"frame":4}))["command"], json!([1, "previous"]));
     s.update(&json!({"ack":1,"frame":8}));
-    s.request(peer, &save).unwrap();
+    s.request(peer, &previous).unwrap();
     assert!(s.pending.is_none());
     s.request(peer, &format!("{header}previous|3").replace("|1|", "|2|"))
         .unwrap();
     assert!(s.pending.is_none());
-    s.request(peer, &format!("{header}save|6").replace("|1|", "|3|"))
+    s.request(peer, &format!("{header}previous|6").replace("|1|", "|3|"))
         .unwrap();
     let frozen = s.update(&json!({"frame":9}));
     assert_eq!(frozen["frame"], 6);
-    assert_eq!(frozen["command"], json!([3, "save"]));
+    assert_eq!(frozen["command"], json!([3, "previous"]));
     s.phone -= Duration::from_secs(26);
     assert!(s.request(peer, &poll).is_err());
 }

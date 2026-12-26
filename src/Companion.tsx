@@ -2,9 +2,9 @@ import {useEffect,useRef,useState} from 'react'
 import {Smartphone} from 'lucide-react'
 import {call,notifyError} from './core'
 
-type Snapshot={line:string;ms:number;previous:()=>void;save:()=>void}
+type Snapshot={line:string;ms:number;previous:()=>void}
 type Session={id:string;code:string}
-type Status={peer:string;active:boolean;frame:number;command:[number,'save'|'previous']|null}
+type Status={peer:string;active:boolean;frame:number;command:[number,'previous']|null}
 const stop=(id:string)=>void call('companion',{op:'stop',id}).catch(()=>{})
 
 export function Companion({current,msg}:{current:()=>Snapshot;msg:(s:string)=>void}){
@@ -45,7 +45,7 @@ export function Companion({current,msg}:{current:()=>Snapshot;msg:(s:string)=>vo
         if(state.command&&state.command[0]>ack&&state.active){
           ack=state.command[0]
           const view=history.get(state.frame)
-          if(view&&!document.querySelector('[role=dialog],.minipop'))view[state.command[1]]()
+          if(view&&state.command[1]==='previous'&&!document.querySelector('[role=dialog],.minipop'))view.previous()
         }
         update(old=>old?.active===state.active&&old.peer===state.peer?old:state)
         timer=window.setTimeout(tick,300)
@@ -63,7 +63,7 @@ export function Companion({current,msg}:{current:()=>Snapshot;msg:(s:string)=>vo
     {session&&(visible||pending)&&<section className="n-result">
       <strong>Segunda tela · {status?.active?'Conectada':'Rede local'}</strong>
       {status?.peer?<><small>Android · {status.peer}</small>
-        {pending&&<><small>Permitir ver a legenda atual, voltar uma frase e guardar trechos neste computador?</small>
+        {pending&&<><small>Permitir que o celular veja a legenda atual e volte à frase anterior?</small>
           <button className="n-primary" onClick={()=>{approval.current=status.peer}}>Permitir controle</button></>}
         {status.active&&<small>O vídeo fica no PC. A sessão dura até 90 minutos.</small>}
       </>:<><small>No Android, abra Sincronização → Rede local → Segunda tela. Digite o código em até 2 min.</small>

@@ -1,5 +1,4 @@
 import {mountRecall} from './recallPanel'
-import {preferences,profileRows} from './recallTools'
 import './languageLab.css'
 import { deckGroups } from './deckGroups'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -16,13 +15,11 @@ import {
   ChevronDown,
   ArrowLeft,
   BookOpen,
-  Languages,
   TextQuote,
   Minimize2,
   CornerDownLeft,
 } from 'lucide-react'
 import { call, notifyError, type Capture, type Data, type Entry } from './core'
-import type { Phrase } from './language'
 import { destination, entryContext, senses, wholeArticle } from './mining'
 import { formLabel, positionPane } from './glossary'
 import { Headword, DictionaryFlow, WordStats } from './GlossaryView'
@@ -47,8 +44,6 @@ type Props = {
   error: string
   report: (s: string) => void
   grammar: boolean
-  patterns: Phrase[]
-  switchTerm: (item?: Phrase) => void
   target: string
   at: number
   deck: string
@@ -229,8 +224,6 @@ function Pane({
   error,
   report,
   grammar,
-  patterns,
-  switchTerm,
   target,
   at,
   deck,
@@ -262,11 +255,8 @@ function Pane({
   const panel = useRef<HTMLDivElement>(null),
     list = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
-  const [profile,changeProfile]=useState(()=>preferences(localStorage).profile)
   const recall=useRef<HTMLDivElement>(null)
-  const baseRows=useMemo(()=>nested?nested.entries:rows.filter(e=>!grammar||e.kind==='grammar'),[nested,rows,grammar])
-  const filtered=useMemo(()=>profileRows(baseRows,profile),[baseRows,profile])
-  const entries=filtered.length?filtered:baseRows
+  const entries=useMemo(()=>nested?nested.entries:rows.filter(e=>!grammar||e.kind==='grammar'),[nested,rows,grammar])
   const view = useEntry(entries, nested ? '' : initialRef)
   const { forms, form, groups, groupIndex, items, current, pick } = view
   const spans = useMemo(() => {
@@ -323,12 +313,10 @@ function Pane({
   const word = current?.term || text,
     read = current?.kind === 'kanji' ? word : form?.reading || word
   useEffect(()=>{
-    if(!active||!current||!recall.current||!panel.current)return
-    const host=panel.current
-    const dispose=mountRecall(recall.current,{term:word,surface:text,reading:current.reading,kind:current.kind,work:nested?'':cap.work.id,
-      cards:db.cards,examples:db.examples,change:changeProfile,mask:v=>host.classList.toggle('recall-blind',v)})
-    return ()=>{dispose();host.classList.remove('recall-blind')}
-  },[word,text,cap.work.id,profile,active,!!current,db.cards,db.examples,nested])
+    if(!active||!current||!recall.current)return
+    return mountRecall(recall.current,{term:word,surface:text,reading:current.reading,kind:current.kind,work:nested?'':cap.work.id,
+      cards:db.cards,examples:db.examples})
+  },[word,text,cap.work.id,active,current?.reading,current?.kind,!!current,db.cards,db.examples,nested])
   const savedVoice = match?.card && !match.card.word_synth && match.card.word_audio
   const audio = usePronunciation(
     word,
@@ -397,11 +385,6 @@ function Pane({
       )
         return
       if (e.target instanceof Element&&e.target.closest('.recall'))return
-      if (e.code==='KeyR'&&current){
-        e.preventDefault()
-        recall.current?.querySelector<HTMLButtonElement>('.recall-row button')?.click()
-        return
-      }
       if (items.length && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault()
         e.stopPropagation()
@@ -618,7 +601,6 @@ function Pane({
       </div>
       <div className="poplist" ref={list}>
         {current&&<div ref={recall}/>}
-        {!!baseRows.length&&!filtered.length&&<small>Sem resultado neste perfil. Exibindo as fontes ativas.</small>}
         {article}
         {!forms.length && (
           <div className="lexempty" role="status">
@@ -634,38 +616,6 @@ function Pane({
           </div>
         )}
       </div>
-      {!nested && (patterns.length > 0 || grammar) && (
-        <div className="poppatterns">
-          <Languages />
-          {grammar ? (
-            <button
-              className="pattern"
-              disabled={busy}
-              onClick={() => {
-                reset()
-                switchTerm()
-              }}
-            >
-              Voltar à palavra
-            </button>
-          ) : (
-            <small>Gramática</small>
-          )}
-          {patterns.map((p) => (
-            <button
-              disabled={busy}
-              className="pattern"
-              key={p.term + p.at}
-              onClick={() => {
-                reset()
-                switchTerm(p)
-              }}
-            >
-              {p.surface}
-            </button>
-          ))}
-        </div>
-      )}
       {message && (
         <small className="error" role="alert">
           {message}

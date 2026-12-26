@@ -917,15 +917,6 @@ pub fn action(
         "importPreview" => return comic_format::preview(required(p,"path")?,required(p,"digest")?),
         "reconnect" => return plan::reconnect(c,p),
         "sequence" => return rows(c, "SELECT w.id,w.title,w.kind,w.path,l.plan partPlan,pt.number part,f.online fileOnline,s.name series,e.name edition FROM works w LEFT JOIN library_decisions l ON l.work=w.id LEFT JOIN parts pt ON pt.work=w.id LEFT JOIN editions e ON pt.edition=e.id LEFT JOIN series s ON e.series=s.id LEFT JOIN files f ON f.work=w.id WHERE w.kind=(SELECT kind FROM works WHERE id=?) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)",[work]),
-        "draftSpeech" => {
-            let (path,digest):(String,String)=c.query_row("SELECT w.path,f.digest FROM works w JOIN files f ON f.work=w.id WHERE w.id=? AND w.kind IN ('Vídeo','Escuta')",[work],|r|Ok((r.get(0)?,r.get(1)?)))?;
-            let start=p["start"].as_f64().unwrap_or(-1.);
-            let end=p["end"].as_f64().unwrap_or(-1.);
-            let track=p["track"].as_u64().unwrap_or(999);
-            ensure!(start>=0. && end>start && end-start<=90. && track<128 && (text(p,"revision")==digest || text(p,"revision")==path),"Confira a mídia e o intervalo.");
-            let out=transcribe(root,c,work,Path::new(&path),&Value::Null,Some((start,end,track)))?;
-            return Ok(json!(out.context("Instale o Whisper em Componentes para transcrever a fala.")?));
-        }
         "importTiming" => {
             let path=Path::new(required(p,"path")?);
             ensure!(matches!(kind(path),Some("Vídeo"|"Escuta")) && path.is_file(),"Mídia indisponível.");
