@@ -131,14 +131,39 @@ fn access<T>(id: &str, f: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
         .filter(|s| s.id == id && s.alive())
         .context("Pareamento encerrado.")?)
 }
+fn setup_client(sock: &TcpStream) -> Result<()> {
+    // Accepted sockets inherit the nonblocking listener mode on Windows.
+    // The TLS handshake and framed reads must wait for the peer's next record.
+    sock.set_nonblocking(false)?;
+    sock.set_read_timeout(Some(Duration::from_secs(3)))?;
+    sock.set_write_timeout(Some(Duration::from_secs(3)))?;
+    Ok(())
+}
+
+#[test]
+fn companion_waits_for_a_delayed_client_record() -> Result<()> {
+    let server = TcpListener::bind(("127.0.0.1", 0))?;
+    let mut client = TcpStream::connect(server.local_addr()?)?;
+    let (mut incoming, _) = server.accept()?;
+    incoming.set_nonblocking(true)?;
+    setup_client(&incoming)?;
+    let sender = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(60));
+        client.write_all(&[42])
+    });
+    let result = read_byte(&mut incoming);
+    sender.join().unwrap()?;
+    assert_eq!(result?, 42);
+    Ok(())
+}
+
 fn serve(sock: TcpStream, config: Arc<ServerConfig>, id: &str) -> Result<()> {
     let ip = sock.peer_addr()?.ip();
     ensure!(
         matches!(ip,IpAddr::V4(a) if a.is_private()),
         "Use a rede local"
     );
-    sock.set_read_timeout(Some(Duration::from_secs(3)))?;
-    sock.set_write_timeout(Some(Duration::from_secs(3)))?;
+    setup_client(&sock)?;
     let mut s = StreamOwned::new(ServerConnection::new(config)?, sock);
     loop {
         let mut buf = [0u8; 128];
