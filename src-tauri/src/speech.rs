@@ -9,7 +9,7 @@ const LIMIT: f64 = 90.;
 
 // Keep in sync with the defaults shown in ClipMargins. A manual selection
 // (including explicit zero margins) must never get a second set of handles.
-fn bounds(start: f64, end: f64, exact: bool) -> Result<(f64, f64)> {
+pub(crate) fn bounds(start: f64, end: f64, exact: bool) -> Result<(f64, f64)> {
     ensure!(
         start >= 0. && end.is_finite() && end > start && end - start <= LIMIT,
         "Trecho de áudio inválido"
@@ -20,7 +20,7 @@ fn bounds(start: f64, end: f64, exact: bool) -> Result<(f64, f64)> {
     Ok((start - lead, end - start + lead + tail))
 }
 
-fn center_available(path: &Path, track: u64) -> bool {
+pub(crate) fn center_available(path: &Path, track: u64) -> bool {
     let Ok(probe) = cmd("ffprobe")
         .args([
             "-v",
@@ -218,8 +218,12 @@ pub fn preview(c:&rusqlite::Connection,p:&serde_json::Value)->Result<serde_json:
         _=>anyhow::bail!("Escolha uma obra com áudio."),
     };
     let file=super::media::verify_file(&source,&["mp4","mkv","webm","mp3","flac","aac","wav","m4a","m4b","ogg","opus"])?;
-    let (pcm,log)=render(&file,p["start"].as_f64().context("Início ausente.")?,
-        p["end"].as_f64().context("Fim ausente.")?,p["track"].as_u64().unwrap_or(0),true,p["enhance"]==true)?;
+    let from=p["start"].as_f64().context("Início ausente.")?;
+    let to=p["end"].as_f64().context("Fim ausente.")?;
+    let track=p["track"].as_u64().unwrap_or(0);
+    let (pcm,log)=if p["isolate"]==true{
+        super::isolation::render(&file,from,to,track,true)?
+    }else{render(&file,from,to,track,true,p["enhance"]==true)?};
     let wav=wave(&pcm,gain(&pcm,&log),false);
     Ok(serde_json::json!(format!("data:audio/wav;base64,{}",STANDARD.encode(wav))))
 }
@@ -266,7 +270,7 @@ pub fn variant(root: &Path, db: &rusqlite::Connection, id: &str) -> Result<serde
     Ok(json!({"mode":"enhanced","file":file}))
 }
 
-fn encode(root:&Path, pcm:&[f32], log:&str, pad:bool) -> Result<String> {
+pub(crate) fn encode(root:&Path, pcm:&[f32], log:&str, pad:bool) -> Result<String> {
     let target = root.join("media").join(format!("{}.wav", Uuid::new_v4()));
     let mut file = fs::File::create_new(&target)?;
     if let Err(e) = file.write_all(&wave(pcm, gain(pcm, log),pad)) {

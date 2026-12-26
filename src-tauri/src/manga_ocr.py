@@ -186,10 +186,11 @@ def decode(data):
         return ImageOps.exif_transpose(im).convert("RGB")
 
 
-def process(batch):
+def process(batch, region=False):
     images = [decode(data) for data in batch]
     result = []
-    for im, boxes in zip(images, regions(images)):
+    boxes_by_page = [[(0, 0, im.width, im.height)] for im in images] if region else regions(images)
+    for im, boxes in zip(images, boxes_by_page):
         items = [recognize(im, r) for r in boxes]
         result.append(dict(width=im.width, height=im.height, bubbles=[r for r in items if r],
                            device="CUDA" if cuda else "CPU"))
@@ -205,6 +206,8 @@ if __name__ == "__main__":
         sys.exit()
     while header := sys.stdin.buffer.read(4):
         count, = struct.unpack("<I", header)
+        region = bool(count & 0x80000000)
+        count &= 0x7fffffff
         if not 1 <= count <= 4:
             break
         batch = []
@@ -214,6 +217,6 @@ if __name__ == "__main__":
                 raise ValueError("invalid image length")
             batch.append(sys.stdin.buffer.read(size))
         try:
-            print(json.dumps(process(batch), allow_nan=False), flush=True)
+            print(json.dumps(process(batch, region), allow_nan=False), flush=True)
         except Exception as e:
             print(json.dumps({"error": str(e)[:300]}), flush=True)

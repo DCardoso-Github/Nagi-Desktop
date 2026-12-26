@@ -712,7 +712,7 @@ export function CaptureDialog({
       const result = await call<{ created: boolean; missing: boolean; duplicate: boolean; replayed?: boolean }>('capture', {
         ...cap,
         ...adjusted(cap,adjustments),
-        enhanceVoice,
+        enhanceVoice, isolateDialogue:enhanceVoice&&adjustments?.isolate,
         image: imageFile?'':adjustments?.image??crop?.image??cap.image,
         work: cap.work.id,
         target,

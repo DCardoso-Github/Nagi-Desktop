@@ -1,4 +1,9 @@
-import {SavedLines,NextPart} from './SavedLines'
+import {SavedLines,NextPart,keepDraft} from './SavedLines'
+import {Companion} from './Companion'
+import {PanelRightOpen,ScanLine} from 'lucide-react'
+import {pinPanel,adaptiveNotes,type Pinned} from './sidePanel'
+import {visualText} from './visualText'
+import './readerLab.css'
 import {bubbleIssue,draftAt,sequence as seriesSequence} from './preparation'
 import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
 import { captionAt } from './practiceLab'
@@ -155,6 +160,13 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       window.removeEventListener('keydown', active)
     }
   }, [novel])
+  const [pinned,pin]=useState(false)
+  const [adaptive,adapt]=useState(true)
+  const dock=useRef<HTMLElement>(null)
+  const pane=useRef<Pinned|null>(null)
+  const closeText=useRef<(()=>void)|null>(null)
+  const lex=useMemo(()=>pinned?wordKnowledge(api.db):undefined,[pinned,api.db.cards,api.db.settings])
+  useEffect(()=>()=>closeText.current?.(),[w.id])
   const [pages, setPages] = useState<Page[]>([]),
     [i, page] = useState(Math.floor(startAt)),
     [t, seconds] = useState(startAt),
@@ -748,6 +760,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     mangaImage?: HTMLCanvasElement | HTMLImageElement,
     target?: PanelTarget,
     exact?: string,
+    fromPanel=false,
   ) {
     clearTimeout(hovering.current)
     if (document.querySelector('[role=dialog],.minipop')) return
@@ -758,7 +771,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       api.msg('Selecione uma frase primeiro.')
       return
     }
-    if (!timed && !comic) page(line)
+    if(novel&&pane.current&&!fromPanel){pane.current.select(line,offset16);return}
+    if (!timed && !comic&&!fromPanel) page(line)
     const selection = window.getSelection()
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null
     const node = range?.startContainer.parentElement?.closest<HTMLElement>('[data-character]')
@@ -856,6 +870,19 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       },
     })
   }
+  const fullLookup=useRef((n:number,pos:number)=>{})
+  fullLookup.current=(n,pos)=>capture(lines[n],pos,n,undefined,undefined,undefined,undefined,undefined,undefined,true)
+  useEffect(()=>{
+    if(!pinned||!dock.current||!lex||!lines.length)return
+    const panel=pinPanel(dock.current,{
+      line:Math.min(i,lines.length-1),at:0,lines,lex,
+      find:query=>call('lookup',{query,prefix:true}),
+      full:(n,pos)=>fullLookup.current(n,pos),
+      close:()=>pin(false),toggle:adapt
+    })
+    pane.current=panel
+    return ()=>{panel.dispose();pane.current=null}
+  },[pinned,lex,lines])
   function withReadings(nodes: React.ReactElement[], line: number, sentence: string) {
     if (timed) {
       let from = 0
@@ -866,7 +893,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         return <span key={i} className={length<=9 && part.trim() ? 'jp-phrase' : undefined}>{chunk}</span>
       })
     }
-    const ruby = furigana ? layout?.ruby[line] : undefined
+    const ruby = novel&&pinned&&adaptive&&lex ? adaptiveNotes(sentence,lex,layout?.ruby[line]) :
+      furigana ? layout?.ruby[line] : undefined
     if (!ruby) return nodes
     const result: React.ReactElement[] = []
     let n = 0
@@ -970,7 +998,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                 }}
                 onPointerLeave={() => clearTimeout(hovering.current)}
                 onClick={(e) => {
-                  if (!comic && !e.shiftKey) {
+                  if (!comic && !e.shiftKey&&!pinned) {
                     if (novel && window.getSelection()?.toString()) e.stopPropagation()
                     return
                   }
@@ -1373,6 +1401,25 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       api.msg(notifyError(e))
     }
   }
+  function textInFrame(){
+    pauseMedia(screen.current)
+    const video=screen.current
+    const duration=video?.duration||Infinity
+    closeText.current=visualText({
+      work:w,time:video?.currentTime??t,
+      frame:time=>call<string>('mpv',{op:'frame',id:w.id,time,preview:true}),
+      read:async src=>{
+        const data=await call<{bubbles:{text:string}[]}>('mangaOcr',{region:true,data:src.split(',')[1]})
+        return data.bubbles.map(x=>x.text).join(' ')
+      },
+      create:(sentence,image,pos)=>{
+        const cap:Capture={session:key.current,captureId:crypto.randomUUID(),work:w,fileRevision:w.fileRevision,
+          processingRevision:w.processingRevision,sentence,image,pos,target:Array.from(sentence)[0],offset16:0,audio,
+          exactClip:true,end:Math.min(duration,pos+2)}
+        edit({cap,serial:++popSerial.current})
+      }
+    })
+  }
   const textButton = (
     <button className="primary" disabled={!body.trim()} onClick={() => capture(body)}>
       Consultar frase
@@ -1388,7 +1435,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             ? 'video-room'
             : comic
               ? 'manga-room'
-              : 'reading-room' + (quiet && !drawer ? ' quiet' : '') + (vertical ? ' upright' : ''))
+              : 'reading-room' + (pinned?' n-split':'') + (quiet && !drawer ? ' quiet' : '') + (vertical ? ' upright' : ''))
       }
       data-palette={!timed ? bookLook.theme : undefined}
       style={!timed ? styleLook(bookLook) : undefined}
@@ -1396,6 +1443,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       onWheel={() => (last.current = Date.now())}
       onKeyDownCapture={e=>{if(!e.nativeEvent.isComposing)last.current=Date.now()}}
     >
+      {novel&&pinned&&<aside ref={dock}/>}
       {preview && <ReaderPreview preview={preview} location={timed?time(t):(comic?'Página ':'Trecho ')+(i+1)}
         restore={()=>endPreview(false)} keep={()=>endPreview(true)} lookup={consultHit}/>}
       <div className="readtop" data-tauri-drag-region>
@@ -1427,6 +1475,19 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             ))}
           </select>
         )}
+        {ready&&novel&&!!lines.length&&<button className={'icon'+(pinned?' on':'')} aria-label="Fixar consulta" aria-pressed={pinned}
+          title="Fixar consulta" onClick={()=>{adapt(true);pin(!pinned)}}><PanelRightOpen/></button>}
+        {ready&&timed&&!listening&&!drill&&<>
+          <button className="icon" aria-label="Ler texto do vídeo" title="Ler texto do vídeo" onClick={textInFrame}><ScanLine/></button>
+          <Companion key={w.id} msg={api.msg} current={()=>{
+            const at=screen.current?.currentTime??t
+            const before=cues.findLast(c=>!c.skip&&c.s+delay<(cue?cue.s+delay:at)-.02)
+            const duration=screen.current?.duration
+            return {line:cue?.body||'',ms:Math.max(0,Math.round(at*1000)),
+              previous:()=>{if(before)seek(before.s)},
+              save:()=>keepDraft(w.id,draftAt(w,at,cues,delay,audio,selected,duration),api.msg)}
+          }}/>
+        </>}
         {ready&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
         {ready&&timed&&!drill&&<SavedLines key={w.id} w={w} msg={api.msg} show={!dialog&&!tool}
           pause={()=>pauseMedia(screen.current)}
@@ -1990,7 +2051,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
           msg={api.msg}
           page={jumpBook}
           track={page}
-          typography={JSON.stringify(bookLook)}
+          typography={JSON.stringify([bookLook,pinned,adaptive])}
         />
       )}
       {!timed && !comic && activeAudio && (

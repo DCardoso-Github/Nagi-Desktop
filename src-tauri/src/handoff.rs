@@ -80,7 +80,7 @@ fn resume_only_appends_a_verified_prefix() -> Result<()> {
     Ok(())
 }
 
-fn local_ip() -> Result<Ipv4Addr> {
+pub(crate) fn local_ip() -> Result<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     // Select the outgoing interface. No datagram is sent.
     socket.connect("192.0.2.1:80")?;

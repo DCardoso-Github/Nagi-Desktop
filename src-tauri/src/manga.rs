@@ -60,9 +60,9 @@ impl Worker {
             gpu: gpu_dir.is_some(),
         })
     }
-    fn read(&mut self, pages: &[Vec<u8>]) -> Result<Value> {
+    fn read(&mut self, pages: &[Vec<u8>], region:bool) -> Result<Value> {
         let input = self.child.stdin.as_mut().context("OCR encerrado")?;
-        input.write_all(&(pages.len() as u32).to_le_bytes())?;
+        input.write_all(&((pages.len() as u32) | if region {0x80000000}else{0}).to_le_bytes())?;
         for data in pages {
             input.write_all(&(data.len() as u32).to_le_bytes())?;
             input.write_all(data)?;
@@ -136,12 +136,12 @@ pub fn detect(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
             })?,
         );
     }
-    let mut result = worker.as_mut().unwrap().read(&bytes);
+    let mut result = worker.as_mut().unwrap().read(&bytes,p["region"]==true);
     if result.is_err() && worker.as_ref().is_some_and(|w| w.gpu) {
         // Replay this page once. Keep the CPU worker for the rest of this volume.
         *worker = None;
         let mut cpu = Worker::start(dir, auto, None)?;
-        result = cpu.read(&bytes);
+        result = cpu.read(&bytes,p["region"]==true);
         *worker = Some(cpu);
     }
     if result.is_err() {

@@ -155,6 +155,10 @@ pub fn prepare(
         if image.is_empty() && kind == "Vídeo" {
             image = clip(root, &movie, start, end, true, 0).unwrap_or_default();
         }
+        if v["isolateDialogue"]==true {
+            let (pcm,log)=super::isolation::render(&movie,start,end,v["audio"].as_u64().unwrap_or(0),true)?;
+            phrase=super::speech::encode(root,&pcm,&log,true)?;
+        }else{
         phrase = super::speech::extract_with_voice(
             root,
             &movie,
@@ -165,6 +169,7 @@ pub fn prepare(
             v["enhanceVoice"] == true,
         )
         .unwrap_or_default();
+        }
     }
     if !text(v, "phraseFile").is_empty() {
         phrase = sound_file(root, text(v, "phraseFile"))?;

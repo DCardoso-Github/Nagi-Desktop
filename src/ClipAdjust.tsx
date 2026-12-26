@@ -36,8 +36,9 @@ export function ClipAdjust({cap,image,kind,enhance,commit}:{
     return mountStudio(host.current,{
       start,end,at:cap.clip?.frame,duration:cap.clip?.duration,enhance:initial.current,
       frame:kind==='Vídeo'&&timed?time=>call<string>('mpv',{op:'frame',id:work,time,preview:true}):undefined,
-      audio:timed?(a,b,voice)=>call<string>('sampleVoice',{work,fileRevision:cap.fileRevision,
-        processingRevision:cap.processingRevision,track:cap.audio??cap.clip?.track??0,start:a,end:b,enhance:voice}):undefined,
+      isolate:true,
+      audio:timed?(a,b,voice,isolate)=>call<string>('sampleVoice',{work,fileRevision:cap.fileRevision,
+        processingRevision:cap.processingRevision,track:cap.audio??cap.clip?.track??0,start:a,end:b,enhance:voice,isolate}):undefined,
       image:image?()=>image:undefined,
       commit:v=>latest.current(v)
     })

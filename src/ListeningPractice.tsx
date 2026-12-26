@@ -11,6 +11,8 @@ import { listen } from '@tauri-apps/api/event'
 import { wordKnowledge } from './jlpt'
 import { filterClips, marked, toggleMark } from './practiceLab'
 import './listeningPractice.css'
+import { mountShadow } from './shadow'
+import './readerLab.css'
 
 function Dictation({ex,card}:{ex:Example;card:Card}) {
   const [answer,write]=useState('')
@@ -95,6 +97,17 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   const current = Math.min(index,queue.length-1)
   const item = queue[current]
   const id = item?.ex.id
+  const shadow=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(mode==='shadow'&&item&&shadow.current){
+      return mountShadow(shadow.current,url(item.ex.voice),()=>{
+        serial.current++
+        pauseMedia(media.current)
+        rest(0)
+        advance(false)
+      })
+    }
+  },[mode,id])
 
   async function play(audio:HTMLAudioElement) {
     rest(0)
@@ -189,6 +202,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
             {visible ? <><EyeOff/> Ocultar frase</> : <><Eye/> Revelar frase</>}
           </button>
         </div>
+        {mode==='shadow'&&<div ref={shadow}/>}
         <audio key={id} ref={media} src={url(item.ex.voice)} loop={repeat && mode!=='shadow'} crossOrigin="anonymous"
           preload="metadata" onPlay={()=>update(true)} onPause={()=>update(false)}
           onError={()=>fail(true)} onEnded={e=>{

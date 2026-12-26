@@ -11,6 +11,14 @@ const allowed = ['KeyG','KeyR','KeyJ','KeyB','KeyL']
 function list(key:string): Draft[] {
   try {return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}
 }
+export function keepDraft(id:string,d:Draft|null,msg:(m:string)=>void){
+  if(!d)return msg('Reproduza um trecho antes de guardar.')
+  const key='nagi.savedLines.'+id
+  const stored=list(key)
+  if(stored.some(x=>x.start===d.start&&x.end===d.end&&x.track===d.track&&x.revision===d.revision))return msg('Fala já guardada.')
+  try{localStorage.setItem(key,JSON.stringify([d,...stored]));msg('Fala guardada · '+clipClock(d.start))}
+  catch{msg('Sem espaço para guardar a fala.')}
+}
 export function SavedLines({w,make,msg,show,pause,go,create}:{
   w:Work;make:()=>ReturnType<typeof draftAt>;msg:(m:string)=>void;show:boolean
   pause:()=>void;go:(x:Draft)=>void;create:(x:Draft)=>Promise<void>
@@ -24,13 +32,7 @@ export function SavedLines({w,make,msg,show,pause,go,create}:{
     try{localStorage.setItem(key,JSON.stringify(next));set(next);return true}
     catch{msg('Sem espaço para guardar a fala.');return false}
   }
-  function keep(){
-    const d=make()
-    if(!d)return msg('Reproduza um trecho antes de guardar.')
-    const stored=list(key)
-    if(stored.some(x=>x.start===d.start&&x.end===d.end&&x.track===d.track&&x.revision===d.revision))return msg('Fala já guardada.')
-    if(save([d,...stored]))msg('Fala guardada · '+clipClock(d.start))
-  }
+  function keep(){keepDraft(w.id,make(),msg);set(list(key))}
   useEffect(()=>{
     function handle(e:KeyboardEvent){
       if(!show||e.repeat||e.isComposing||e.code!==shortcut||!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||

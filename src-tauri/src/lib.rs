@@ -57,6 +57,8 @@ mod transfer;
 mod bundle;
 mod cloud;
 mod handoff;
+mod companion;
+mod isolation;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, params, types::ValueRef};
 use serde_json::{Value, json};
@@ -162,6 +164,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         #[cfg(windows)]
         "edge" => return edge::configure(root,p),
         "cloud" => return cloud::run(root,p),
+        "companion" => return companion::run(p),
         "exchange" => return handoff::run(root,&mut data::open(root)?,p),
         "components" => return components::reporting(root,p,app),
         "speak" => return components::speak(root,p),

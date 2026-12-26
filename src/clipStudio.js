@@ -46,7 +46,11 @@ export function mountStudio(root,opt){
     (audio?'<section><b>Voz e duração</b><canvas class="signal" width="800" height="80"></canvas>'+
      '<div class="studio-pair">'+bar('start','Início')+bar('end','Fim')+'</div>'+
      '<div>'+button('auto','Sugerir margens')+button('raw','Ouvir original')+button('voice','Ouvir realce')+'</div>'+
-     check('enhance','Usar voz realçada')+'</section>':'')+
+     check('enhance','Usar voz realçada')+
+    (opt.isolate?'<details class="isolation"><summary>Comparar isolamento de diálogo · experimental</summary>'+
+      '<small>Até 30 s. Compare A e B com o original. Confira sussurros e sílabas. Uma das versões atenua sons laterais e pode afetar falas fora do centro.</small>'+
+      '<div>'+button('blind-a','Ouvir A')+button('blind-b','Ouvir B')+button('reveal','Revelar versões')+'</div>'+
+      '<small data-blind></small>'+check('isolate','Usar isolamento experimental')+'</details>':'')+'</section>':'')+
     (picture?'<section><b>Imagem do cartão</b>'+
       (opt.frame?'<div>'+button('rank','Comparar 5 quadros')+'</div><div class="choices"></div>'+bar('frame','Instante'):'')+
       '<div>'+button('show',opt.frame?'Ver quadro':'Ver recorte')+button('full','Sem corte')+button('before','Ver original')+'</div>'+
@@ -114,7 +118,7 @@ export function mountStudio(root,opt){
     }
     bind('auto',async()=>{
       if(!levels){
-        const url=await opt.audio(lo,hi,false,true)
+        const url=await opt.audio(lo,hi,false,false)
         if(!active())return
         levels=await analyze(url)
       }
@@ -123,6 +127,32 @@ export function mountStudio(root,opt){
       start=range.start;end=range.end;update()
       return start===opt.start&&end===opt.end?'Margens mantidas. Confira pelo áudio.':'Margens sugeridas. Ouça antes de aplicar.'
     })
+    if(opt.isolate){
+      const first=Math.random()<.5
+      const message=q('[data-blind]')
+      const played=new Set()
+      option('isolate').disabled=true
+      option('isolate').onchange=()=>{if(option('isolate').checked)option('enhance').checked=true}
+      option('enhance').onchange=()=>{if(!option('enhance').checked)option('isolate').checked=false}
+      for(const k of ['a','b'])bind('blind-'+k,async()=>{
+        if(end-start>30)return 'Reduza o recorte para até 30 segundos.'
+        const url=await opt.audio(start,end,true,k==='a'?first:!first)
+        if(!active())return
+        const gain=comparisonGain(await analyze(url))
+        if(!active())return
+        playing=new Audio(url)
+        playing.volume=gain
+        await playing.play()
+        played.add(k)
+        return 'Versão '+k.toUpperCase()
+      })
+      bind('reveal',async()=>{
+        if(played.size!==2)return 'Ouça A e B antes de conferir.'
+        message.textContent=first?'A · Isolamento / B · Realce leve':'A · Realce leve / B · Isolamento'
+        option('isolate').disabled=false
+        return 'Escolha a versão que preserva melhor a fala.'
+      })
+    }
     for(const k of ['raw','voice'])bind(k,async()=>{
       const url=await opt.audio(start,end,k==='voice',false)
       if(!active())return
@@ -231,6 +261,10 @@ export function mountStudio(root,opt){
   })
   bind('apply',async()=>{
     const result={start,end,enhance:!!option('enhance')?.checked}
+    if(option('isolate')?.checked){
+      if(end-start>30)return 'Reduza o recorte para até 30 segundos.'
+      result.isolate=true
+    }
     if(picture&&(source||opt.frame&&at!==(opt.at??(opt.start+opt.end)/2)||['noise','blocks','up'].some(k=>option(k).checked))){
       if(!source||frame!==at)await show()
       if(!active())return
