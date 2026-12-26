@@ -93,7 +93,11 @@ await page.addInitScript((fixture) => {
         if(p.section==='parts')return {data:[{mal_id:1,title_japanese:'未来の題名'}]}
         return {data:{mal_id:49918,title_japanese:'僕のヒーローアカデミア',episodes:25,studios:[{name:window.studio||'Bones'}],genres:[{name:'Action'}]}}
       }
+      if (action === 'mpv' && p.tile) return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
       if (action === 'collectionV2') {
+        for (const op of p.ops) if (op.data?.dossier) {
+          db.works.find(w=>w.id===op.work).path='media/test.mp4'
+        }
         for(const row of p.create)db.works.push({...row,path:'',status:'Planejada',progress:'',position:0,changed:Date.now()})
         for(const op of p.ops)setting('v02:'+op.id, JSON.stringify(op))
       }
@@ -211,7 +215,9 @@ try {
   await page.getByText('MyAnimeList · Anime #49918',{exact:false}).last().waitFor()
   assert.equal(await page.getByText('未来の題名').count(),0)
   await shot('episodios')
+  assert.equal(await page.locator('.ep-card img[data-still]').count(),0)
   await click('Mostrar títulos futuros')
+  await page.locator('.ep-card.is-current img[data-still][src]').waitFor()
   await page.getByText('未来の題名').waitFor()
   await page.evaluate(()=>{window.catalogOffline=true})
   await click('Visão geral')

@@ -162,7 +162,7 @@ export function WorkPage({
   processMedia: (work:Work) => void
   reviewFranchise: (ids:string[]) => void
   selectEdition: (value:string) => void
-  stage: (w: Work) => void
+  stage: (w: Work, playNow?:boolean) => void
   go: Go
   organize: (selection?: Series) => void
   menu: () => void
@@ -211,7 +211,8 @@ export function WorkPage({
   const saved=active.id===w.id?active.page:(binding.video ? '' : pref(w,'tab'))
   const page=pages.includes(saved)?saved:binding.video||grouped?parts:'Visão geral'
   const set=(name:string)=>{expand(false);remember(w,'tab',name);activate({id:w.id,page:name})}
-  const dossier=(tab:string)=><WorkDossier w={w} tab={tab} api={api} play={stage} choose={a=>go('Biblioteca','id:'+a.id)}/>
+  const start=(a:Work)=>stage(a,a.kind==='Vídeo'||a.kind==='Escuta')
+  const dossier=(tab:string)=><WorkDossier w={w} tab={tab} api={api} play={start} choose={a=>go('Biblioteca','id:'+a.id)}/>
   const [web, browse] = useState<CardLocation>()
   const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
   const available = !!w.path
@@ -233,7 +234,7 @@ export function WorkPage({
             <h1 lang="ja">{binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
             <div className="ep-facts">{[binding.part?'第'+binding.part+(binding.video?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
             <div className="ep-actions">
-              {available ? <button className="ep-resume" onClick={()=>stage(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
+              {available ? <button className="ep-resume" onClick={()=>start(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
               : <button className="ep-resume" onClick={()=>log()}><PenLine/>Registrar progresso</button>}
               <button aria-label="Gerenciar obra" className="ep-manage" onClick={()=>expand(!expanded)} aria-expanded={expanded}><Settings2/>Gerenciar</button>
             </div>

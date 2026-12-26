@@ -1893,7 +1893,7 @@ function App() {
     }
   }, [ready, focus, minute, db.reviews, tab, db.instant?.asOf])
   const home = tab === 'Início'
-  const stage = async (item: Work) => {
+  const stage = async (item: Work, playNow=false) => {
     showFinder(false)
     if(!item.path)return openDetail(item)
     if (item.fileOnline===0) {
@@ -1909,7 +1909,7 @@ function App() {
     }
     if (!isTauri()) return read(item)
     try {
-      await call('readerWindow', { id: item.id, position: item.jumpTo })
+      await call('readerWindow', { id: item.id, play:playNow, position: item.jumpTo??(playNow&&item.position>=((item.playback?.duration||Infinity)-1)?0:undefined) })
     } catch (e) {
       msg(notifyError(e))
     }

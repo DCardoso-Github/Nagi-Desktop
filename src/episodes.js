@@ -45,9 +45,11 @@ function pump(){
 export function paintStills(root,works,fetchFrame){
   if(!fetchFrame || !globalThis.IntersectionObserver)return ()=>{}
   const observer=new IntersectionObserver(entries=>{
-    for(const {target:el,isIntersecting} of entries){
+    for(const {target,isIntersecting} of entries){
       if(!isIntersecting)continue
-      observer.unobserve(el)
+      observer.unobserve(target)
+      const el=target.querySelector('img[data-still]')
+      if(!el)continue
       const work=works[+el.dataset.still]
       if(!work || !work.path || work.remote || work.kind!=='Vídeo')continue
       const time=+el.dataset.time || 0
@@ -67,6 +69,7 @@ export function paintStills(root,works,fetchFrame){
     }
     pump()
   },{rootMargin:'120px'})
-  root.querySelectorAll('[data-still]').forEach(el=>observer.observe(el))
+  // A still has display:none until loaded. Observe its sized card instead.
+  root.querySelectorAll('img[data-still]').forEach(el=>observer.observe(el.parentElement))
   return ()=>observer.disconnect()
 }

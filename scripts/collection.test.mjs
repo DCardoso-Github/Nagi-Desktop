@@ -161,6 +161,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     expect(savedMatches.map(x=>x.local.volume).sort()).toEqual([1,2,3,4,5])
     await selectPart('２')
     await button('Ver obra').click()
+    await button('Gerenciar obra').click()
     await button('Organizar partes').click()
     await button('Sugerir pelos arquivos').click()
     expect(await page.locator('.arrange-line').count()).toBe(5)
