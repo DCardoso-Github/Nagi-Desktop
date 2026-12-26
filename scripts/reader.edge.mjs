@@ -66,7 +66,8 @@ export async function exerciseReader(browser,base){
         if(action==='readerTerms')return {cards:[],examples:[],decks:[{deck:'Imersão'}]}
         if(action==='readerStudyIndex')return {cards:[],settings:[]}
         if(action==='levels')return [{term:'練習',reading:'れんしゅう',level:'N5'}]
-        if(location.search==='?examples'){
+        if(location.search==='?examples'||location.search==='?reinforce'){
+          if(action==='exampleAudio')return '/scripts/fixtures/Umibe.wav'
           const body='🐈猫が食べた。'
           if(action==='library' && p.op==='findExamples')return p.includeFuture ?
             [{work:'tv',kind:'Vídeo',title:'夜',line:1,position:10,body,fileRevision:'rev',processingRevision:7}] : []
@@ -131,6 +132,18 @@ export async function exerciseReader(browser,base){
   const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   try {
     await go('practice')
+    await button('Ditado').click()
+    const answer=page.getByLabel('Escreva o que ouviu')
+    await answer.fill('海す。')
+    await button('Conferir escrita').click()
+    await page.getByText('1 diferença de escrita').waitFor()
+    await answer.fill('ウミ です')
+    await button('Conferir escrita').click()
+    await page.getByText('A escrita confere.').waitFor()
+    await button('Ouvir e repetir').click()
+    await page.locator('audio').dispatchEvent('ended')
+    await button('Interromper pausa').click()
+    await button('Escuta').click()
     await button('Só erros').click()
     await page.getByText('Frase 1 de 1').waitFor()
     await button('Revelar frase').click()
@@ -145,6 +158,17 @@ export async function exerciseReader(browser,base){
     await button('Pausar frase').click()
     await button('Revelar frase').click()
     expect(await page.locator('.ear-prompt mark').textContent()).toBe('猫')
+    await go('reinforce')
+    await page.locator('.example-choice').click()
+    await page.getByLabel('Incluir trechos além do meu progresso').check()
+    await page.locator('.example-choice').click()
+    await button('Ouvir recorte').click()
+    await page.waitForFunction(()=>document.querySelector('audio')?.currentTime>0)
+    await button('Adicionar ao cartão').click()
+    await page.waitForFunction(()=>window.captured)
+    expect(await page.evaluate(()=>window.captured)).toMatchObject({
+      card:'keep',definition:'comer',work:'tv',target:'食べた',offset16:4,pos:10,deck:'日本語',
+    })
     await go('examples')
     await button('Na minha biblioteca').click()
     await page.getByText(/Nenhum exemplo neste intervalo/).waitFor()

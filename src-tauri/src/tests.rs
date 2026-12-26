@@ -14,6 +14,27 @@ fn capture() -> Value {
     json!({"term":"海","reading":"うみ","kind":"term","definition":"mar","source":"teste","ref":"1","target":"海","sentence":"🌊海に行く。","work":"fixture","offset16":2,"pos":0,"deck":"Imersão"})
 }
 #[test]
+fn attach_example_to_reviewed_card_keeps_schedule_and_definition() -> Result<()> {
+    let root = sandbox()?;
+    let mut c = data::open(&root)?;
+    let first = data::capture(&root, &mut c, &capture())?;
+    let id = first["card"].as_str().unwrap();
+    c.execute("UPDATE cards SET reps=7,due=123456,definition='oceano' WHERE id=?", [id])?;
+    let mut next = capture();
+    next["card"] = json!(id);
+    next["captureId"] = json!(uuid::Uuid::new_v4().to_string());
+    next["sentence"] = json!("青い海です。");
+    next["pos"] = json!(8);
+    let result = data::capture(&root,&mut c,&next)?;
+    assert_eq!(result["card"], id);
+    assert_eq!(result["created"], false);
+    next["captureId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(data::capture(&root,&mut c,&next)?["duplicate"],true);
+    assert!(c.prepare("SELECT 1 FROM cards WHERE id=? AND definition='oceano' AND reps=7 AND due=123456")?.exists([id])?);
+    assert_eq!(c.query_row("SELECT COUNT(*) FROM examples WHERE card=?",[id],|row|row.get::<_,i64>(0))?,2);
+    Ok(())
+}
+#[test]
 fn gpu_settings_survive_reopening_and_reject_invalid_values() -> Result<()> {
     let root = sandbox()?;
     let set = |args: Value| execute(&root, "accelerator", &args, None);
@@ -1443,6 +1464,10 @@ fn joined_clip_survives_rollback_replay_and_checks_track() -> Result<()> {
     p["end"]=json!(16.9);
     p["cue"]=json!({"s":10.,"e":16.,"body":"🌊海に行く。","before":"","after":""});
     p["clip"]=json!({"first":2,"lines":[{"s":10.,"e":12.,"body":"🌊"},{"s":12.,"e":14.,"body":"海に"},{"s":14.,"e":16.,"body":"行く。"}],"track":1,"subtitle":"auto","delay":0.5,"lead":0.2,"tail":0.4,"start":10.3,"end":16.9,"duration":18.});
+    let preview=data::example_audio(&root,&c,&p)?;
+    assert!(preview.as_str().is_some_and(|s|s.starts_with("data:audio/") && s.len()>100));
+    assert!(std::fs::read_dir(root.join("media"))?.next().is_none());
+    assert!(!c.prepare("SELECT 1 FROM examples")?.exists([])?);
     c.execute_batch("CREATE TEMP TRIGGER interrupt_capture BEFORE INSERT ON capture_receipts BEGIN SELECT RAISE(ABORT,'simulated failure'); END;")?;
     assert!(data::capture(&root,&mut c,&p).is_err());
     assert!(!c.prepare("SELECT 1 FROM examples")?.exists([])?);

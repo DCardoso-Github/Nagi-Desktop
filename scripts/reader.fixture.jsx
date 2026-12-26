@@ -5,7 +5,7 @@ import { ClipDetails } from '../src/ClipDetails'
 import {saveTracks} from '../src/Tracks'
 import '../src/mining.css'
 import { ReaderSearch } from '../src/ReaderSearch'
-import { LibraryExamples } from '../src/LibraryExamples'
+import { LibraryExamples, Reinforce } from '../src/LibraryExamples'
 import { ListeningPractice } from '../src/ListeningPractice'
 import { MangaReader } from '../src/MangaReader'
 // Component fixture served by Vite only during the Edge integration test.
@@ -127,6 +127,9 @@ if(mode==='interval'){
 }
 const oldVideos=[1,2].map(n=>({...video,kind:'Vídeo',id:'old'+n,part:n,metadata:JSON.stringify({mal:20})}))
 createRoot(document.getElementById('root')).render(
+  mode==='reinforce'?<Reinforce close={()=>{}} api={{...api,db:{...initial,
+    cards:[{id:'keep',kind:'term',term:'食べる',reading:'たべる',deck:'日本語',definition:'comer',source:'辞書'}],
+    reviews:[{card:'keep',grade:1,stamp:123}]}}}/>:
   mode==='practice'?<ListeningPractice close={()=>{}} db={{...initial,
     cards:[{id:'a',term:'海',reading:'うみ',deck:'日本語'},{id:'b',term:'猫',deck:'日本語'}],
     examples:['猫です。','海です。'].map((sentence,i)=>({id:String(i),card:i?'a':'b',sentence,

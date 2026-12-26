@@ -1,4 +1,5 @@
 import { deckGroups } from './deckGroups'
+import { AttachExample } from './LibraryExamples'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, Layers3, BookOpen } from 'lucide-react'
 import { type Data, type Card, type Entry, mastery, call, notifyError } from './core'
@@ -409,6 +410,7 @@ export function CardExplorer({
             browse={go}
             sequence={{ index, total: seq.length, pick: step }}
           />
+          <AttachExample key={'examples-'+card.id} api={api} card={card}/>
           <details className="card-edit" key={card.id}>
             <summary>Editar cartão</summary>
             <div className="stack">

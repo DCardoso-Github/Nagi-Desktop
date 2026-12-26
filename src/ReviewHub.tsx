@@ -1,5 +1,6 @@
 import { Exchange, ExchangeButton } from './Exchange'
 import { ListeningPractice } from './ListeningPractice'
+import { Reinforce } from './LibraryExamples'
 import { Headphones } from 'lucide-react'
 import { useCardTrash } from './CardTrash'
 import {
@@ -321,6 +322,7 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
   const { db } = api
   const [importing, showImport] = useState(false)
   const [practice, listen] = useState(false)
+  const [reinforce, openReinforcement] = useState(false)
   const [outgoing, exportDeck] = useState<string>()
   const { openTrash, removeDeck, modal } = useCardTrash(api)
   const [rename, setRename] = useState<string>()
@@ -371,6 +373,7 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
     <section className="deck-home">
       {modal}
       {practice && <ListeningPractice db={db} close={()=>listen(false)}/>}
+      {reinforce && <Reinforce api={api} close={()=>openReinforcement(false)}/>}
       {outgoing && <Exchange api={api} initial={outgoing} close={() => exportDeck(undefined)} />}
       {importing && (
         <Modal title="Importar cartões" close={() => showImport(false)}>
@@ -440,6 +443,9 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
             </button>
             {!!db.cards.length && <button className="secondary" onClick={()=>listen(true)}>
               <Headphones/> Treinar escuta
+            </button>}
+            {!!db.cards.length && <button className="secondary" onClick={()=>openReinforcement(true)}>
+              <Brain/> Reforçar vocabulário
             </button>}
           </div>
         </section>

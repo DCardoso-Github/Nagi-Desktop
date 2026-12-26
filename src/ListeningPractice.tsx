@@ -1,11 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, Headphones, Pause, Play, Repeat1, SkipBack, SkipForward } from 'lucide-react'
-import { type Data, url } from './core'
+import { type Data, type Card, type Example, url } from './core'
+import { canDictate, checkDictation, pauseLength, type Difference } from './practice'
 import { High, Modal } from './ui'
 import { playMedia, pauseMedia } from './audioFocus'
 import { prepareSpeech } from './leveling'
 import { listeningQueue } from './studyQueue'
 import './listeningPractice.css'
+
+function Dictation({ex,card}:{ex:Example;card:Card}) {
+  const [answer,write]=useState('')
+  const [result,compare]=useState<Difference|null>()
+  if (!canDictate(ex.sentence)) return <small>Escolha uma frase de até 400 caracteres para o ditado.</small>
+  return <form className="dictation" onSubmit={e=>{e.preventDefault();compare(checkDictation(ex,card,answer))}}>
+    <label>Escreva o que ouviu
+      <textarea lang="ja" autoComplete="off" spellCheck={false} maxLength={440} rows={2}
+        value={answer} onChange={e=>{write(e.target.value);compare(undefined)}}/>
+    </label>
+    <button className="secondary" disabled={!answer.trim()}>Conferir escrita</button>
+    <div role="status">
+      {result===null && <small>Digite de 1 a 400 caracteres, sem contar espaços e pontuação.</small>}
+      {result && (result.edits ? <>
+        <b>{result.edits} {result.edits===1?'diferença':'diferenças'} de escrita</b>
+        {(['answer','expected'] as const).map(side=><div key={side}>
+          <small>{side==='answer'?'Você escreveu':'Referência'}</small>
+          <div lang="ja">{result.parts.map((p,i)=>p.wrong?<mark key={i}>{p[side]||'＿'}</mark>:p[side])}</div>
+        </div>)}
+      </> : <b>A escrita confere.</b>)}
+      {result && <p lang="ja">{ex.sentence}</p>}
+    </div>
+    <small>Espaços, pontuação e diferenças entre hiragana e katakana são ignorados.</small>
+  </form>
+}
 
 export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   const [deck,choose] = useState('')
@@ -14,6 +40,8 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   const [repeat,loop] = useState(false)
   const [continuous,advance] = useState(false)
   const [speed,rate] = useState(1)
+  const [mode,changeMode] = useState('listen')
+  const [gap,rest] = useState(0)
   const [visible,reveal] = useState(false)
   const [playing,update] = useState(false)
   const [failed,fail] = useState(false)
@@ -28,6 +56,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   const id = item?.ex.id
 
   async function play(audio:HTMLAudioElement) {
+    rest(0)
     const token = ++serial.current
     fail(false)
     try {
@@ -39,6 +68,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
     }
   }
   function go(i:number, start=false) {
+    rest(0)
     serial.current++
     pauseMedia(media.current)
     resume.current = start
@@ -56,8 +86,29 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
     resume.current = false
     return ()=>{ serial.current++; pauseMedia(audio) }
   },[id,deck,errors])
+  function afterClip(){
+    if (repeat && media.current) {
+      media.current.currentTime=0
+      void play(media.current)
+    } else if (continuous && current+1<queue.length) go(current+1,true)
+  }
+  useEffect(()=>{
+    if (!gap) return
+    const timer=window.setTimeout(()=>{rest(0);afterClip()},gap*1000)
+    return ()=>window.clearTimeout(timer)
+  },[gap,id,repeat,continuous])
   return <Modal title="Treinar escuta" close={close}>
     <section className="listening-practice">
+      <div className="ear-mode" role="group" aria-label="Modo de treino">
+        {[['listen','Escuta'],['shadow','Ouvir e repetir'],['write','Ditado']].map(([key,label])=>
+          <button key={key} aria-pressed={mode===key} onClick={()=>{
+            if (mode===key) return
+            serial.current++
+            pauseMedia(media.current)
+            if (media.current) media.current.currentTime=0
+            changeMode(key);reveal(false);rest(0);loop(false);advance(key==='shadow')
+          }}>{label}</button>)}
+      </div>
       <div className="line wrap">
         <select aria-label="Baralho de escuta" value={deck} onChange={e=>{go(0);choose(e.target.value)}}>
           <option value="">Todos os baralhos</option>
@@ -71,34 +122,42 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
           {item.missed && <span className="tag">Errou na última revisão</span>}
         </div>
         <div className="ear-prompt">
+          {mode==='write' && <div className="dictation-holder" hidden={visible}>
+            <Dictation key={id} card={item.card} ex={item.ex}/>
+          </div>}
           {visible ? <div>
             <High ex={item.ex}/>
             <p lang="ja"><b>{item.card.term}</b>　{item.card.reading}</p>
             <small>{db.works.find(w=>w.id===item.ex.work)?.title || item.card.deck}</small>
-          </div> : <><Headphones/><strong>Ouça e repita em voz alta</strong></>}
+          </div> : mode==='write' ? null :
+            <><Headphones/><strong>{gap?'Sua vez · repita em voz alta':'Ouça e repita em voz alta'}</strong></>}
+          {mode==='shadow' && <small role="status">{gap?'Pausa de '+gap.toFixed(1).replace('.',',')+' s':
+            'Após o áudio, você terá uma pausa para repetir a fala.'}</small>}
           <button className="textbtn" onClick={()=>reveal(!visible)}>
             {visible ? <><EyeOff/> Ocultar frase</> : <><Eye/> Revelar frase</>}
           </button>
         </div>
-        <audio key={id} ref={media} src={url(item.ex.voice)} loop={repeat} crossOrigin="anonymous"
+        <audio key={id} ref={media} src={url(item.ex.voice)} loop={repeat && mode!=='shadow'} crossOrigin="anonymous"
           preload="metadata" onPlay={()=>update(true)} onPause={()=>update(false)}
-          onError={()=>fail(true)} onEnded={()=>{
+          onError={()=>fail(true)} onEnded={e=>{
             update(false)
-            if (continuous && current+1<queue.length) go(current+1,true)
+            if (mode==='shadow') rest(pauseLength(e.currentTarget.duration,speed))
+            else afterClip()
           }}/>
         <div className="ear-controls">
           <button aria-label="Frase anterior" disabled={!current} onClick={()=>go(current-1,playing)}><SkipBack/></button>
-          <button className="primary" aria-label={playing?'Pausar frase':'Ouvir frase'} onClick={()=>{
+          <button className="primary" aria-label={gap?'Interromper pausa':playing?'Pausar frase':'Ouvir frase'} onClick={()=>{
+            if (gap) return rest(0)
             const audio = media.current!
             if (playing) {serial.current++; pauseMedia(audio)}
             else void play(audio)
-          }}>{playing?<Pause/>:<Play/>}</button>
+          }}>{playing||gap?<Pause/>:<Play/>}</button>
           <button aria-label="Próxima frase" disabled={current+1>=queue.length} onClick={()=>go(current+1,playing)}><SkipForward/></button>
         </div>
         {failed && <small role="alert">Áudio indisponível. Sincronize as mídias ou passe à próxima frase.</small>}
         <div className="ear-controls">
           <button aria-pressed={repeat} onClick={()=>{loop(!repeat);advance(false)}}><Repeat1/> Repetir</button>
-          <button aria-pressed={continuous} onClick={()=>{advance(!continuous);loop(false)}}>Avançar ao fim</button>
+          {mode!=='write' && <button aria-pressed={continuous} onClick={()=>{advance(!continuous);loop(false)}}>Avançar ao fim</button>}
           <select aria-label="Velocidade da escuta" value={speed}
             onChange={e=>{rate(+e.target.value);media.current!.playbackRate=+e.target.value}}>
             {[0.75,0.9,1,1.25,1.5].map(v=><option key={v} value={v}>{v}×</option>)}

@@ -19,3 +19,11 @@
 .ear-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px }
 .ear-controls .primary { width: 54px; height: 54px; border-radius: 50%; justify-content: center }
 .listening-practice button[aria-pressed=true] { background: var(--active); color: var(--accent) }
+.ear-mode { display: grid; grid-template-columns: auto 1fr auto; gap: 4px; padding: 4px; background: var(--soft); border-radius: 14px }
+.ear-mode button { justify-content: center; font-size: .9rem; padding: 8px 10px }
+.ear-prompt .dictation-holder { width: 100%; min-width: 0 }
+.ear-prompt .dictation { display: grid; gap: 10px; width: 100%; text-align: left }
+.ear-prompt .dictation textarea { width: 100%; margin-top: 8px; resize: vertical }
+.ear-prompt .dictation [lang=ja] { font: 500 1.18rem/1.65 var(--jp); line-break: strict }
+.ear-prompt .dictation mark { background: var(--paper); text-decoration: underline; text-underline-offset: 3px }
+.ear-prompt .dictation [role=status]:empty { display: none }

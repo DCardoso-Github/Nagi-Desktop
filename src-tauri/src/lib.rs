@@ -295,6 +295,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
                 "Esta sessão ainda está em andamento. Feche o leitor para corrigi-la.");
             data::correct_session(&mut c, p)?
         }
+        "exampleAudio" => data::example_audio(root, &c, p)?,
         "capture" => data::capture(root, &mut c, p)?,
         "captureDetails" => capture::details(&c, p)?,
         "preview" => review::next(&c, required(p, "card")?, stamp())?,

@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import { BookOpenText, ChevronRight } from 'lucide-react'
-import { call, time, notifyError, type Entry, type Capture, type Cue } from './core'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpenText, ChevronLeft, ChevronRight, Plus, Volume2 } from 'lucide-react'
+import { call, time, notifyError, type Entry, type Capture, type Cue, type Card } from './core'
+import { pauseMedia, playMedia } from './audioFocus'
+import { alreadyAttached, reinforcement } from './practice'
 import { wordKnowledge } from './jlpt'
 import { rankSentences, readingAlias, searchStem, type Ranked, type Sentence } from './sentenceIndex'
 import { initialTracks, loadTracks, type Stream } from './Tracks'
@@ -85,7 +87,77 @@ export function SentenceChoices<T extends Sentence>({rows, choose, source, busy}
   </section>
 }
 
-function Search({entry,api,close}: {entry:Entry; api:Services; close:()=>void}) {
+function ConfirmExample({api,card,cap,back,close}:{
+  api:Services; card:Card; cap:Capture; back:()=>void; close:()=>void
+}) {
+  const [busy,wait] = useState(false)
+  const [error,fail] = useState('')
+  const [enhanceVoice,enhance] = useState(()=>localStorage.getItem('nagi.voice.clips')==='on')
+  const [loading,load] = useState(false)
+  const [preview,set] = useState('')
+  const player = useRef<HTMLAudioElement>(null)
+  const saving = useRef(false)
+  const work = api.db.works.find(w=>w.id===cap.work.id)
+  const timed = !!cap.clip || cap.audioStart !== undefined
+  const payload = {...cap,work:cap.work.id,enhanceVoice}
+  useEffect(()=>{
+    const audio=player.current
+    return ()=>pauseMedia(audio)
+  },[])
+  async function audition(){
+    load(true)
+    fail('')
+    try {
+      const src=await call<string>('exampleAudio',payload)
+      const audio=player.current
+      if (!audio) return
+      audio.src=src
+      set(src)
+      await playMedia(audio,true)
+    } catch (e) {fail(notifyError(e))}
+    finally {load(false)}
+  }
+  async function save(){
+    if (saving.current) return
+    saving.current=true
+    wait(true)
+    fail('')
+    pauseMedia(player.current)
+    try {
+      const result=await call<{duplicate:boolean;missing:boolean}>('capture',{
+        ...payload,card:card.id,term:card.term,reading:card.reading,definition:card.definition,
+        kind:card.kind,deck:card.deck,source:card.source,
+      })
+      await api.refresh()
+      api.msg(result.duplicate?'Este exemplo já está no cartão.':
+        result.missing?'Exemplo adicionado · Áudio pendente':'Exemplo adicionado ao cartão.')
+      close()
+    } catch(e){fail(notifyError(e))}
+    finally {saving.current=false;wait(false)}
+  }
+  return <Modal title="Adicionar exemplo" close={()=>{if(!saving.current)close()}}>
+    <div className="new-context">
+      <button className="textbtn" disabled={busy} onClick={back}><ChevronLeft/> Outras frases</button>
+      <div className="example-heading"><b lang="ja">{card.term}</b> {card.reading} · {card.deck}</div>
+      <div className="context-sentence">
+        <High ex={cap}/>
+        <small>{work?.title}{cap.clip && ' · '+time(cap.pos)}</small>
+      </div>
+      {timed && <>
+        <label className="line"><input type="checkbox" checked={enhanceVoice} disabled={busy||loading}
+          onChange={e=>{pauseMedia(player.current);enhance(e.target.checked);set('')}}/> Realçar voz na frase</label>
+        {!preview && <button className="secondary" onClick={audition} disabled={busy||loading}>
+          <Volume2/> {loading?'Preparando áudio…':'Ouvir recorte'}</button>}
+        <audio ref={player} controls hidden={!preview}/>
+      </>}
+      <small>A nova frase será salva junto com os exemplos atuais. A definição e as revisões serão mantidas.</small>
+      {error && <p role="alert">{error}</p>}
+      <button className="primary" onClick={save} disabled={busy||loading}><Plus/>{busy?'Salvando…':'Adicionar ao cartão'}</button>
+    </div>
+  </Modal>
+}
+
+function Search({entry,api,close,card}: {entry:Entry; api:Services; close:()=>void; card?:Card}) {
   const [future, include] = useState(false)
   const [kana, toggleKana] = useState(false)
   const alternative = readingAlias(entry)
@@ -105,7 +177,13 @@ function Search({entry,api,close}: {entry:Entry; api:Services; close:()=>void}) 
       .catch(e => { if (live) fail(notifyError(e)) })
     return () => { live = false }
   }, [future,entry.term,alias])
-  const rows = useMemo(() => rankSentences(results?.slice(0,400) || [],entry,index,alias), [results,entry,index,alias])
+  const rows = useMemo(() => {
+    const entries = results?.slice(0,400) || []
+    const saved = card ? api.db.examples.filter(e=>e.card===card.id) : []
+    const candidates = card ? entries.filter(r=>!alreadyAttached(saved,card.id,r.work,r.body,
+      ['Vídeo','Escuta'].includes(r.kind)?Math.max(0,r.position+(loadTracks(r.work).delay||0)):r.position)) : entries
+    return rankSentences(candidates,entry,index,alias)
+  },[results,entry,index,alias,card,api.db.examples])
   async function choose(row: Ranked<Passage>) {
     wait(true)
     fail('')
@@ -113,6 +191,7 @@ function Search({entry,api,close}: {entry:Entry; api:Services; close:()=>void}) 
     catch (e) { fail(notifyError(e)) }
     finally { wait(false) }
   }
+  if (cap && card) return <ConfirmExample api={api} card={card} cap={cap} back={()=>edit(undefined)} close={close}/>
   if (cap) return <CaptureDialog cap={cap} initialRef={entry.ref} api={api} close={close}/>
   return <Modal title="Na minha biblioteca" close={close}>
     <div className="example-heading">
@@ -122,6 +201,7 @@ function Search({entry,api,close}: {entry:Entry; api:Services; close:()=>void}) 
       <label><input type="checkbox" checked={future} disabled={busy}
         onChange={e => { set(undefined); include(e.target.checked) }}/> Incluir trechos além do meu progresso</label>
     </div>
+    {card && <small>Escolha uma frase para acrescentar ao cartão de {card.deck}.</small>}
     {error && <p role="alert">{error}</p>}
     {!results && !error && <p role="status">Procurando nas obras processadas…</p>}
     {busy && <p role="status">Preparando o trecho…</p>}
@@ -144,4 +224,52 @@ export function LibraryExamples({entry,api}: {entry:Entry; api:Services}) {
     </button>
     {open && <Search entry={entry} api={api} close={() => show(false)}/>}
   </>
+}
+
+export function AttachExample({card,api}:{card:Card;api:Services}) {
+  const [open,show]=useState(false)
+  if (card.kind!=='term' || !card.reading) return null
+  return <>
+    <button className="library-examples" onClick={()=>show(true)}><Plus/> Adicionar exemplo da biblioteca</button>
+    {open && <Search card={card} entry={{...card,ref:''}} api={api} close={()=>show(false)}/>}
+  </>
+}
+
+export function Reinforce({api,close}:{api:Services;close:()=>void}) {
+  const [deck,choose]=useState('')
+  const [hard,include]=useState(false)
+  const [limit,more]=useState(24)
+  const [selected,select]=useState<Card>()
+  const {cards,reviews,examples}=api.db
+  const items=useMemo(()=>reinforcement(cards,reviews,deck,hard),[cards,reviews,deck,hard])
+  const decks=useMemo(()=>[...new Set(cards.map(c=>c.deck))].sort(),[cards])
+  const counts=useMemo(()=>{
+    const map=new Map<string,number>()
+    for(const ex of examples)map.set(ex.card,(map.get(ex.card)||0)+1)
+    return map
+  },[examples])
+  if (selected) return <Search card={selected} entry={{...selected,ref:''}} api={api} close={()=>select(undefined)}/>
+  return <Modal title="Reforçar vocabulário" close={close}>
+    <section className="sentence-choices">
+      <div className="line">
+        <select aria-label="Baralho para reforçar" value={deck} onChange={e=>choose(e.target.value)}>
+          <option value="">Todos os baralhos</option>
+          {decks.map(d=><option key={d}>{d}</option>)}
+        </select>
+        <button aria-pressed={hard} onClick={()=>include(!hard)}>Incluir difíceis</button>
+      </div>
+      <small>Selecione um cartão para adicionar outra frase da biblioteca. A lista considera a última resposta de cada cartão.</small>
+      {!items.length && <p>Nenhum cartão de vocabulário para reforçar nesta seleção.</p>}
+      {items.slice(0,limit).map(({card,grade,stamp})=>{
+        const count=counts.get(card.id)||0
+        return <button key={card.id} className="example-choice" onClick={()=>select(card)}>
+          <strong lang="ja">{card.term}　{card.reading}</strong>
+          <small>{card.deck} · {count} {count===1?'exemplo':'exemplos'}</small>
+          <small><b>{grade===1?'Errei':'Difícil'}</b> {new Date(stamp).toLocaleDateString('pt-BR')}</small>
+          <ChevronRight/>
+        </button>
+      })}
+      {items.length>limit && <button onClick={()=>more(limit+24)}>Mostrar mais</button>}
+    </section>
+  </Modal>
 }

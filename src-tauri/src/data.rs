@@ -325,6 +325,33 @@ pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
     tx.commit()?;
     Ok(json!(sid))
 }
+// Audition the same track, timing and speech filter as the eventual capture.
+// No path supplied by the UI is used and Stage discards the temporary media.
+pub fn example_audio(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    capture::Request::parse(p)?;
+    let id = required(p,"work")?;
+    let (path,kind,_) = work(c,id)?;
+    capture::check_source(c,p,&path)?;
+    let (source,start,end,exact) = match kind.as_str() {
+        "Novel" => (study::attachment(c,id)?.context("Narração indisponível.")?,
+            &p["audioStart"], &p["end"], false),
+        "Vídeo" | "Escuta" => (path, &p["clip"]["start"], &p["clip"]["end"], true),
+        _ => bail!("Este exemplo não possui gravação."),
+    };
+    let start = start.as_f64().context("Início inválido.")?;
+    let end = end.as_f64().context("Fim inválido.")?;
+    ensure!(start>=0. && end>start && end-start<=120., "Confira os tempos da frase.");
+    let input = media::verify_file(&source,
+        &["mp4","mkv","webm","mp3","flac","aac","wav","m4a","m4b","ogg","opus"])?;
+    let stage = capture::Stage::new(root)?;
+    std::fs::create_dir(stage.root().join("media"))?;
+    let file = speech::extract_with_voice(stage.root(),&input,start,end,
+        p["audio"].as_u64().unwrap_or(0),exact,p["enhanceVoice"]==true)?;
+    let mime = if file.ends_with(".m4a") { "audio/mp4" } else { "audio/wav" };
+    let bytes = std::fs::read(file)?;
+    Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
+}
 pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     let request = capture::Request::parse(p)?;
     if let Some(result) = request.replay(c)? { return Ok(result); }

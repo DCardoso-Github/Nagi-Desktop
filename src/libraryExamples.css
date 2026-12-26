@@ -47,3 +47,12 @@
   border-color: var(--accent);
 }
 .example-choice mark, .example-choice small b { color: var(--accent); font-weight: 700 }
+.sentence-choices select { min-width: 0; max-width: 100%; flex: 1 1 160px }
+.new-context, .context-sentence { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere }
+.new-context small { color: var(--dim); line-height: 1.55 }
+.new-context > .textbtn { justify-self: start }
+.new-context input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent) }
+.new-context audio { width: 100% }
+.context-sentence { text-align: center; background: var(--soft); padding: 22px; border-radius: 16px }
+.context-sentence .jp-sentence { font: 500 1.3rem/1.7 var(--jp); line-break: strict }
+.context-sentence mark { color: var(--accent); background: var(--active); font-weight: 700 }
