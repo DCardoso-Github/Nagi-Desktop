@@ -1,4 +1,6 @@
 import { libraryTitle, identifyName, localInfo } from './identity'
+import { DiscoverFeed, enabled, hub } from './DiscoverFeed'
+import {showTitle} from './mediaHub.js'
 import { useState } from 'react'
 import { Search, Plus, BookOpen, Check, Globe2, Star, Clock3, LibraryBig } from 'lucide-react'
 import { call, num, notifyError, statuses, time, seen, type Work, type Data } from './core'
@@ -71,10 +73,11 @@ export function books(xml: string): Result[] {
     })
     .filter((b) => b.key.length > 4 && b.title)
 }
-export function Explorer({ api, close }: { api: Services; close: () => void }) {
+export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Services; close: () => void }) {
   const [q, query] = useState(''),
-    [provider, pick] = useState('Jiten'),
+    [provider, pick] = useState('Anime'),
     [status, stage] = useState('Planejada')
+  const [advanced,configure]=useState(false)
   const [list, results] = useState<Result[]>([]),
     [target, link] = useState(''),
     [busy, working] = useState(false),
@@ -139,9 +142,9 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
     }
   }
   return (
-    <section className="panel stack v1-catalog">
+    <>
+    {enabled(api)&&<section className="stream-search">
       <label>
-        Catálogo
         <select
           aria-label="Catálogo"
           disabled={busy}
@@ -171,7 +174,7 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
           <input
             maxLength={100}
             value={q}
-            onChange={(e) => query(e.target.value)}
+            onChange={(e) => {query(e.target.value);if(!e.target.value){results([]);msg('')}}}
             placeholder={
               ['TVmaze','TMDB'].includes(provider) ? 'Título ou ID do IMDb' : provider === 'Livros' ? 'Título em japonês' : 'Título em japonês, inglês ou romaji'
             }
@@ -181,7 +184,8 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
           {busy ? 'Aguarde…' : 'Pesquisar'}
         </button>
       </form>
-      <div className="two">
+      <button className="textbtn" aria-expanded={advanced} onClick={()=>configure(!advanced)}>Vincular ficha {advanced?'▴':'▾'}</button>
+      {advanced && <div className="two">
         <label>
           Destino
           <select value={target} onChange={(e) => link(e.target.value)}>
@@ -203,8 +207,8 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
             ))}
           </select>
         </label>
-      </div>
-      <p className="hint">
+      </div>}
+      {advanced && <p className="hint">
         Fonte ·{' '}
         {provider === 'Livros'
           ? 'NDL Search, Biblioteca Nacional da Dieta do Japão'
@@ -217,7 +221,7 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
                 ? 'MyAnimeList via Jikan'
                 : 'AniList · inclui o identificador MyAnimeList quando disponível'}
         . A busca envia o título consultado. Seu progresso fica neste dispositivo.
-      </p>
+      </p>}
       {notice && <p className="hint">{notice}</p>}
       <div className="find-grid">
         {list.map((m) => {
@@ -233,7 +237,7 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
               disabled={
                 busy || (!!target && exists && !api.db.works.find((w) => w.id === target)?.identity)
               }
-              onClick={() => add(m)}
+              onClick={() => advanced?add(m):showTitle(m,hub(api,visit))}
             >
               {m.cover ? (
                 <img src={m.cover} loading="lazy" referrerPolicy="no-referrer" alt="" />
@@ -259,15 +263,17 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
                   </small>
                 )}
                 <span className="textbtn">
-                  {exists ? <Check /> : <Plus />}
-                  {exists ? 'Atualizar ficha' : target ? 'Vincular' : 'Adicionar'}
+                  {advanced ? exists ? <Check /> : <Plus /> : null}
+                  {!advanced?'Ver obra':exists ? 'Atualizar ficha' : target ? 'Vincular' : 'Adicionar'}
                 </span>
               </span>
             </button>
           )
         })}
       </div>
-    </section>
+    </section>}
+    {!list.length ? <DiscoverFeed api={api} visit={visit}/> : <button className="textbtn" onClick={()=>{results([]);msg('');query('')}}>← Voltar aos destaques</button>}
+    </>
   )
 }
 export function WorkDetails({ work: w, db }: { work: Work; db: Data }) {

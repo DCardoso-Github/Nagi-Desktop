@@ -3,7 +3,8 @@ import { WorkCoverage } from './StudyFit'
 import {MonitorSmartphone} from 'lucide-react'
 import { WorkDossier, stillOf } from './WorkDossier'
 import { identify as dossierOf } from './dossier.js'
-import { pref, remember } from './dossierView.js'
+import { getEpisodes } from './DiscoverFeed'
+import { connectFacts, pref, remember } from './dossierView.js'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
@@ -177,7 +178,7 @@ export function WorkPage({
     ? { ...adaptation, items: activeEdition.items, resume: w }
     : adaptation
   const grouped = group && group.items.length > 1
-  const info = meta(w)
+
   const [part, scope] = useState('')
   const ids = new Map((group?.items ?? [w]).filter((x) => !part || x.id === part).map((x) => [x.id, x]))
   const sessions = db.sessions.filter((s) => ids.has(s.work))
@@ -212,7 +213,10 @@ export function WorkPage({
   const page=pages.includes(saved)?saved:binding.video||grouped?parts:'Visão geral'
   const set=(name:string)=>{expand(false);remember(w,'tab',name);activate({id:w.id,page:name})}
   const start=(a:Work)=>stage(a,a.kind==='Vídeo'||a.kind==='Escuta')
-  const dossier=(tab:string)=><WorkDossier w={w} tab={tab} api={api} play={start} choose={a=>go('Biblioteca','id:'+a.id)}/>
+  const facts=useRef<HTMLDivElement>(null)
+  useEffect(()=>connectFacts(facts.current!,w),[w])
+  const download=(episode=binding.part,season=binding.season)=>getEpisodes(api,w,episode,season)
+  const dossier=(tab:string)=><WorkDossier facts={html=>{if(facts.current)facts.current.innerHTML=html}} acquire={download} w={w} tab={tab} api={api} play={start} choose={a=>go('Biblioteca','id:'+a.id)}/>
   const [web, browse] = useState<CardLocation>()
   const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
   const available = !!w.path
@@ -230,12 +234,14 @@ export function WorkPage({
         <div className="ep-lead">
           <div className="ep-poster"><Artwork work={w}/></div>
           <div className="ep-info">
-            <div className="ep-eyebrow"><Icon/>{[mediaLabel(w),info.year,binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
+            <div className="ep-eyebrow"><Icon/>{[mediaLabel(w),binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
             <h1 lang="ja">{binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
+            <div className="stream-meta" ref={facts}/>
             <div className="ep-facts">{[binding.part?'第'+binding.part+(binding.video?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
             <div className="ep-actions">
               {available ? <button className="ep-resume" onClick={()=>start(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
               : <button className="ep-resume" onClick={()=>log()}><PenLine/>Registrar progresso</button>}
+              {binding.video && <button className="ep-manage" onClick={()=>download()}>↓ Downloads</button>}
               <button aria-label="Gerenciar obra" className="ep-manage" onClick={()=>expand(!expanded)} aria-expanded={expanded}><Settings2/>Gerenciar</button>
             </div>
           </div>

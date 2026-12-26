@@ -342,7 +342,7 @@ pub fn search(root:&Path,p: &Value) -> Result<Value> {
         }
         "Anime" | "Mangá" => {
             let anime = text(p, "provider") == "Anime";
-            let body = json!({"query":"query($q:String!,$t:MediaType!){Page(perPage:12){media(search:$q,type:$t,isAdult:false){id idMal format synonyms genres status duration season studios(isMain:true){nodes{name}} staff(perPage:4){edges{role node{name{full}}}} averageScore description(asHtml:false) title{native romaji english} coverImage{extraLarge large}startDate{year} episodes volumes chapters}}}","variables":{"q":q,"t":if anime{"ANIME"}else{"MANGA"}}});
+            let body = json!({"query":"query($q:String!,$t:MediaType!){Page(perPage:12){media(search:$q,type:$t,isAdult:false){id idMal format synonyms genres status duration season studios(isMain:true){nodes{name}} staff(perPage:4){edges{role node{name{full}}}} averageScore description(asHtml:false) title{native romaji english} coverImage{extraLarge large} bannerImage startDate{year month day} episodes volumes chapters}}}","variables":{"q":q,"t":if anime{"ANIME"}else{"MANGA"}}});
             let doc: Value =
                 serde_json::from_slice(&fetch("https://graphql.anilist.co", Some(body))?)?;
             for item in doc["data"]["Page"]["media"]
@@ -359,7 +359,14 @@ pub fn search(root:&Path,p: &Value) -> Result<Value> {
                 } else {
                     "Mangá"
                 };
-                results.push(json!({"provider":"AniList","key":format!("anilist:{id}"),"mal":item["idMal"],"kind":kind,"title":item["title"]["native"],"alt":item["title"]["romaji"],"english":item["title"]["english"],"synonyms":item["synonyms"],"format":item["format"],"genres":item["genres"],"status":item["status"],"duration":item["duration"],"season":item["season"],"studios":item["studios"]["nodes"],"staff":item["staff"]["edges"],"score":number(&item["averageScore"]).map(|s|s as f64/10.0),"synopsis":item["description"],"chapters":item["chapters"],"year":item["startDate"]["year"],"cover":item["coverImage"]["extraLarge"].as_str().or(item["coverImage"]["large"].as_str()),"total":if anime {number(&item["episodes"])}else{number(&item["volumes"])} }));
+                let date = &item["startDate"];
+                let start = match (number(&date["year"]), number(&date["month"]), number(&date["day"])) {
+                    (Some(y), Some(m), Some(d)) => Some(format!("{y:04}-{m:02}-{d:02}")),
+                    _ => None,
+                };
+                let names = &item["title"];
+                let title = names["native"].as_str().filter(|s| !s.is_empty()).or(names["romaji"].as_str());
+                results.push(json!({"provider":"AniList","key":format!("anilist:{id}"),"mal":item["idMal"],"kind":kind,"title":title,"start":start,"banner":item["bannerImage"],"alt":item["title"]["romaji"],"english":item["title"]["english"],"synonyms":item["synonyms"],"format":item["format"],"genres":item["genres"],"status":item["status"],"duration":item["duration"],"season":item["season"],"studios":item["studios"]["nodes"],"staff":item["staff"]["edges"],"score":number(&item["averageScore"]).map(|s|s as f64/10.0),"synopsis":item["description"],"chapters":item["chapters"],"year":item["startDate"]["year"],"cover":item["coverImage"]["extraLarge"].as_str().or(item["coverImage"]["large"].as_str()),"total":if anime {number(&item["episodes"])}else{number(&item["volumes"])} }));
             }
         }
         "Livros" => {

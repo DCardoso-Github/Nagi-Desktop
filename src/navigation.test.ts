@@ -30,7 +30,13 @@ const session = (id: string, stamp: number): Session => ({
 })
 describe('Início e navegação', () => {
   it('não cria atividade nem obras artificiais', () =>
-    expect(dashboardLists(initial)).toEqual({ ongoing: [], recent: [] }))
+    expect(dashboardLists(initial)).toEqual({ ongoing: [], recent: [], viewed: [], arrivals: [] }))
+  it('mantém a última sessão e a adição mais recente mesmo após a conclusão',()=>{
+    const db={...initial,works:[{...work('a',1,10),path:'a.cbz',status:'Concluída'},{...work('b',2,20),path:'b.cbz'}],sessions:[session('b',30),session('a',40)]}
+    const rows=dashboardLists(db)
+    expect(rows.arrivals.map(x=>x.newest.id)).toEqual(['b','a'])
+    expect(rows.viewed.map(x=>x.current.id)).toEqual(['a','b'])
+  })
   it('prioriza o último volume lido e mantém a novidade no mesmo grupo', () => {
     const { ongoing, recent } = dashboardLists({
       ...initial,

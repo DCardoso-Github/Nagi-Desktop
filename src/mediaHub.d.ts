@@ -1,0 +1,16 @@
+import type { Work } from './core'
+import type { Candidate } from './identity'
+export type Item = Candidate & { episode?: number; seasonNumber?: number }
+export type Hub = {
+  cover: (url: string) => string
+  online: () => boolean
+  request: (op: string, args?: Record<string, unknown>) => Promise<unknown>
+  match: (item: Item, n?: number, season?: number) => Work | undefined
+  open: (w: Work) => void
+  attach: (w: Work, path: string) => Promise<void>
+  importFiles: (item: Item, n: number, season: number, subtitle: string) => Promise<string>
+}
+export function finishTransfer(item: Item, episode: number, season: number): boolean
+export function downloads(item: Item, api: Hub, episode?: number, season?: number): void
+export function mountDiscover(root: HTMLElement, api: Hub): () => void
+export function showTitle(item: Item, api: Hub): void

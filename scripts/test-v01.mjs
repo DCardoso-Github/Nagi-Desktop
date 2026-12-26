@@ -85,9 +85,26 @@ await page.addInitScript((fixture) => {
     unregisterCallback: () => {},
     invoke: async (cmd, { action, payload: p } = {}) => {
       if (cmd === 'plugin:event|listen') return 1
+      if (cmd === 'plugin:dialog|open')return 'C:/samples/Stars - 04.mkv'
+      if (action === 'jimaku') {
+        if(p.op==='search')return [{id:81,name:'星の旅'}]
+        if(p.op==='files'&&p.entry===81&&p.episode===4)return [{name:'Official',url:'https://jimaku.cc/entry/81/download/Stars.srt'}]
+        if(p.op==='preview')return {path:'C:/samples/Stars.srt'}
+      }
+      if (action==='addWork'){window.downloadImport=p;return 'new-video'}
+      if (action==='identify'&&p.work==='new-video'){window.linkedVideo=p;return true}
       window.actions.push(action)
       if (action === 'snapshot') return structuredClone(db)
       if (action === 'homeSummary') return structuredClone({ ...db, due: 2, fresh: 1, answers: [] })
+      if(action==='stream'){
+        if(p.op==='feed'){
+          const work={id:271,title:{native:'星の旅',romaji:'A trip'},type:'ANIME',countryOfOrigin:'JP',isAdult:false,episodes:145,studios:{nodes:[{name:'Studio A'}]},duration:24,genres:['Drama'],startDate:{year:2026,month:4,day:6}}
+          return {season:{media:[work]},manga:{media:[{...work,id:99,type:'MANGA',episodes:null,title:{native:'空の旅'}}]},releases:{airingSchedules:[{airingAt:Date.now()/1000-5,episode:4,media:work},{airingAt:Date.now()/1000+3600,episode:5,media:work}]}}
+        }
+        if(p.op==='nyaa')return '<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><item><title>&lt;img&gt; - 04</title><nyaa:infoHash>'+'a'.repeat(40)+'</nyaa:infoHash></item><item><title>inválido</title><nyaa:infoHash>invalid</nyaa:infoHash></item></channel></rss>'
+        if(p.op==='magnet')return p.hash==='a'.repeat(40)
+        throw Error('unexpected '+p.op)
+      }
       if (action === 'catalogDetail') {
         if(window.catalogOffline)throw Error('Offline')
         if(p.section==='parts')return {data:[{mal_id:1,title_japanese:'未来の題名'}]}
@@ -109,7 +126,12 @@ await page.addInitScript((fixture) => {
         db.examples.push({ ...p, id: 'captured' })
         return { card: p.card, example: 'captured' }
       }
-      if (action === 'library') return { folders: [], jobs: [], proposals: [], problems: [] }
+      if (action === 'library') {
+        if (p.op==='next')return null
+        if (p.op==='scan')return false
+        if (p.op==='reset')return 0
+        return { folders: [], jobs: [], proposals: [], problems: [] }
+      }
       if (action === 'jlpt') return { grammar: [], words: [] }
       if (action === 'frequencies')
         return [
@@ -160,6 +182,42 @@ try {
   await page.goto('https://nagi.invalid/')
 
   await page.locator('[data-origin=playsandbox]').first().waitFor()
+  await click('Descobrir')
+  await page.locator('.hub-strip.wide .hub-tile').first().click()
+  assert.equal(await page.locator('.hub-strip.wide .hub-tile').count(),1)
+  await page.locator('dialog .stream-meta').filter({hasText:'Studio A'}).waitFor()
+  await page.locator('[data-hub=later]').click()
+  await page.locator('[data-ep="13"]').waitFor()
+  await page.getByLabel('Ir ao episódio').fill('145')
+  await page.getByLabel('Ir ao episódio').press('Tab')
+  await page.locator('[data-ep="145"]').waitFor()
+  assert.equal(await page.locator('[data-ep]').count(),1)
+  await page.locator('[data-hub=save]').click()
+  await page.locator('[data-hub=one]').click()
+  await page.locator('.hub-result article').first().waitFor()
+  assert.equal(await page.locator('.hub-result article').count(),1)
+  assert.equal(await page.locator('.hub-result img').count(),0)
+  assert.equal(await page.locator('input[aria-label=Episódio]').inputValue(),'4')
+  await page.locator('[data-hub=get]').click()
+  await page.locator('.hub-result [data-chosen=true]').waitFor()
+  await page.locator('[data-hub=batch]').click()
+  assert(await page.locator('input[aria-label=Episódio]').isDisabled())
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.getByRole('heading',{name:'Ver depois'}).waitFor()
+  await page.locator('.hub-pending summary').click()
+  await page.locator('[data-resume]').click()
+  assert.equal(await page.locator('input[aria-label=Episódio]').inputValue(),'4')
+  await page.locator('.hub-sub input').fill('test-value')
+  await page.locator('[data-hub=subs]').click()
+  await page.locator('.hub-files button').filter({hasText:'星の旅'}).click()
+  await page.locator('.hub-files button').filter({hasText:'Official'}).click()
+  await page.locator('.hub-files').filter({hasText:'Legenda baixada'}).waitFor()
+  await page.locator('[data-hub=import]').click()
+  await page.locator('.hub-pending summary').waitFor({state:'detached'})
+  const imported=await page.evaluate(()=>[window.downloadImport.subtitle,window.linkedVideo.local.episode,window.linkedVideo.result.key])
+  assert.deepEqual(imported,['C:/samples/Stars.srt',4,'anilist:271'])
+  await page.keyboard.press('Escape')
   await click('Biblioteca')
   await click('Meu histórico')
   await page.locator('[data-cv=new]').click()

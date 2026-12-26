@@ -1,10 +1,10 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { RailHeading } from './RailHeading'
+import { useState, useRef, useMemo } from 'react'
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
   ChevronRight,
-  ChevronLeft,
   Clock3,
   Flame,
   Layers3,
@@ -184,7 +184,7 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
   )
 }
 
-type Row = ReturnType<typeof dashboardLists>['recent'][number]
+type Row = ReturnType<typeof dashboardLists>['recent'|'arrivals'][number]
 type HomeActions = Omit<Actions, 'api'> & { add: (value: true | 'batch') => void }
 
 function ResumeCard({
@@ -198,7 +198,7 @@ function ResumeCard({
   layout: 'featured' | 'resume' | 'recent'
 }) {
   const { current, series, newest, update } = row
-  const work = current ?? (newest.importBatch ? series.resume : newest)
+  const work = layout === 'recent' ? newest : current ?? (newest.importBatch ? series.resume : newest)
   const Icon = iconOf(work.kind)
   const name = series.items.length > 1 ? series.title : titleOf(work)
   const cover =
@@ -210,7 +210,7 @@ function ResumeCard({
     .filter(Boolean)
     .join(' · ')
   const detail = () => open(work)
-  const action = missing
+  const action = work.status === 'Concluída' && !missing ? 'Rever' : missing
     ? 'Reconectar arquivo'
     : current
       ? featured
@@ -238,7 +238,7 @@ function ResumeCard({
     return (
       <article className="n-arrival" data-work-id={work.id}>
         {poster}
-        <button className="n-work-link" data-origin={work.id} onClick={detail} title={name} lang="ja">
+        <button className="n-work-link" data-origin={'recent-'+work.id} onClick={detail} title={name} lang="ja">
           {name}
         </button>
         <div>
@@ -320,60 +320,16 @@ function Rail({
   recent?: boolean
 }) {
   const list = useRef<HTMLDivElement>(null)
-  const [edges, setEdges] = useState({ left: false, right: false })
-  useEffect(() => {
-    const el = list.current
-    if (!el) return
-    const measure = () =>
-      setEdges({ left: el.scrollLeft > 1, right: el.scrollWidth - el.clientWidth - el.scrollLeft > 1 })
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    measure()
-    el.addEventListener('scroll', measure)
-    return () => {
-      observer.disconnect()
-      el.removeEventListener('scroll', measure)
-    }
-  }, [rows.length])
   if (!rows.length) return null
-  const scroll = (step: number) => {
-    const el = list.current
-    if (el)
-      el.scrollBy({
-        left: step * el.clientWidth * 0.92,
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-      })
-  }
   return (
     <section className="n-home-rail" aria-label={title}>
-      <div className="n-rail-heading">
-        <h2>{title}</h2>
+      <RailHeading list={list} count={rows.length} title={title}>
         {recent && (
           <button className="textbtn" onClick={() => actions.go('Biblioteca')}>
             Ver biblioteca <ArrowRight />
           </button>
         )}
-        {(edges.left || edges.right) && (
-          <div className="n-arrows">
-            <button
-              className="icon"
-              disabled={!edges.left}
-              aria-label={'Voltar em ' + title}
-              onClick={() => scroll(-1)}
-            >
-              <ChevronLeft />
-            </button>
-            <button
-              className="icon"
-              disabled={!edges.right}
-              aria-label={'Avançar em ' + title}
-              onClick={() => scroll(1)}
-            >
-              <ChevronRight />
-            </button>
-          </div>
-        )}
-      </div>
+      </RailHeading>
       <div className={'n-rail-content' + (recent ? ' n-arrivals' : '')} ref={list}>
         {rows.map((row) => (
           <ResumeCard
@@ -425,13 +381,13 @@ function FirstVisit({ go, add, empty }: Pick<HomeActions, 'go' | 'add'> & { empt
 }
 
 export function Home({ api, now, add, ...actions }: Actions & { now: number; add: HomeActions['add'] }) {
-  const { ongoing, recent } = useMemo(
+  const { ongoing, recent, viewed, arrivals } = useMemo(
     () => dashboardLists(api.db),
     [api.db.works, api.db.sessions, api.db.settings],
   )
   const first = ongoing[0] ?? recent[0]
-  const rest = ongoing.slice(1)
-  const added = recent.slice(ongoing.length ? 0 : 1)
+  const rest = viewed.slice(0, 16)
+  const added = arrivals.slice(0, 16)
   const drafts = api.db.drafts ?? 0
   return (
     <div className="study-home n-home">
@@ -456,7 +412,7 @@ export function Home({ api, now, add, ...actions }: Actions & { now: number; add
           Ver biblioteca <ArrowRight />
         </button>
       )}
-      <Rail title="Em andamento" rows={rest} {...actions} />
+      <Rail title="Vistas recentemente" rows={rest} {...actions} />
       <Rail title="Adicionadas recentemente" recent rows={added} {...actions} />
     </div>
   )

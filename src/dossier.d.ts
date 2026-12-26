@@ -1,5 +1,6 @@
 import type { Work } from './core'
 export function identify(w: Work): {
+  base:Partial<import('./identity').Candidate>
   key: string
   display: string
   season: number

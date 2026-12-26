@@ -44,6 +44,7 @@ export function dashboardLists(db: Data) {
       series,
       current,
       newest,
+      viewed: series.items.filter(w=>when(w)>0).sort((a,b)=>when(b)-when(a))[0],
       update:
         !!current &&
         newest.id !== current.id &&
@@ -53,6 +54,10 @@ export function dashboardLists(db: Data) {
     }
   })
   return {
+    viewed: groups.filter(x => x.viewed).sort((a,b)=>when(b.viewed)-when(a.viewed))
+      .map(x=>({...x, current:x.viewed, update:false})),
+    arrivals: groups.filter(x=>x.newest.added && !!x.newest.path)
+      .sort((a,b)=>b.newest.added!-a.newest.added!).map(x=>({...x,current:undefined,update:false})),
     ongoing: groups.filter((x) => x.current).sort((a, b) => when(b.current!) - when(a.current!)),
     recent: groups
       .filter(

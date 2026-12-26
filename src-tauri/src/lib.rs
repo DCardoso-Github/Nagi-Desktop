@@ -42,6 +42,7 @@ mod speech;
 mod mpv;
 mod narration;
 mod online;
+mod stream;
 mod packs;
 mod playback;
 mod portable;
@@ -174,6 +175,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "installAI" => return Ok(json!(portable::install(Path::new(required(p, "path")?))?)),
         "packQuery" => return packs::query(root, p),
         "article" => return articles::read(root, p),
+        "stream" => return stream::run(p),
         "catalogDetail" => return dossier::detail(root,p),
         "explore" => return catalog::search(root,p),
         "tmdb" => return film_catalog::settings(root,p),

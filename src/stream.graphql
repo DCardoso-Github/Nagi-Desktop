@@ -1,0 +1,21 @@
+query NagiReleases($season: MediaSeason!, $year: Int!, $now: Int!) {
+  season: Page(perPage:20) {
+    media(type:ANIME, season:$season, seasonYear:$year, isAdult:false, sort:POPULARITY_DESC) { ...Work }
+  }
+  manga: Page(perPage:20) {
+    media(type:MANGA, format:MANGA, countryOfOrigin:"JP", isAdult:false, sort:TRENDING_DESC) { ...Work }
+  }
+  releases: Page(perPage:36) {
+    airingSchedules(airingAt_lesser:$now, sort:TIME_DESC) {
+      airingAt episode media { ...Work }
+    }
+  }
+}
+fragment Work on Media {
+  id idMal isAdult type format status countryOfOrigin
+  title { native romaji english }
+  coverImage { large color } bannerImage
+  genres startDate { year month day } duration episodes chapters volumes
+  studios(isMain:true) { nodes { name } }
+  averageScore description(asHtml:false)
+}

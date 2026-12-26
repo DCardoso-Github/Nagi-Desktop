@@ -48,7 +48,7 @@ import { SavedRules, Activity, Pronunciation, filtered, type Rules } from './Stu
 import { deckGroups } from './deckGroups'
 import { Studio } from './Studio'
 import { Folders, FolderEdit, foldersOf } from './Folders'
-import { Globe2, Wrench, FolderOpenDot, FolderPlus, Keyboard, Ellipsis, ListChecks } from 'lucide-react'
+import { Wrench, FolderOpenDot, FolderPlus, Keyboard, Ellipsis, ListChecks } from 'lucide-react'
 import { url } from './core'
 import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -189,6 +189,7 @@ import { Trash2 } from 'lucide-react'
 import { Compass, Headphones } from 'lucide-react'
 import { Training } from './Training'
 import './design/v1.css'
+import './stream.css'
 // Stable route names keep existing pins and shortcuts working.
 const primary = [
   ['Início', House, 'Ctrl 1'],
@@ -2021,9 +2022,10 @@ function App() {
               </button>
             </div>
           )}
-          {!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)} update={<><Playlists api={api}/><RefreshDossiers api={api}/></>}/>}
           {scope==='history' ? <Collection api={api} open={openDetail}/> :
           <HybridLibrary key={seed} api={folder||seed.startsWith('franchise:')?api:{...api,db:{...db,works:immersion}}} query={libraryQuery} change={setLibraryQuery} folder={folder}
+            scopeControl={!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)}/>}
+            manage={!folder && <><Playlists api={api}/><RefreshDossiers api={api}/></>}
             organize={ids=>editFolder({ids})}
             family={seed.startsWith('franchise:')?seed.slice(10):''}
             visit={id=>go('Biblioteca','franchise:'+id)}
@@ -2098,12 +2100,12 @@ function App() {
                 {!focus && peers.length > 0 && (
                   <div className="local-tabs" aria-label={area}>
                     {peers.map((n) => (
-                      <button key={n} aria-pressed={n === tab} onClick={() => go(n)}>
+                      <button key={n} aria-pressed={n === tab && scope!=='history'} onClick={() => go(n)}>
                         {n==='Biblioteca'?<LibraryBig/>:n==='Pastas'?<FolderOpen/>:<SearchIcon/>}
                         {n === 'Biblioteca' ? 'Coleção' : n}
                       </button>
                     ))}
-                    <button onClick={() => go('Descobrir')} title="Explorar obras"><Globe2 /> Catálogos</button>
+                    <button aria-pressed={scope==='history'} onClick={() => go('Biblioteca','collection:history')}><HistoryIcon /> Meu histórico</button>
                   </div>
                 )}
                 {(tab === 'Cartões' || (area === 'Revisão' && !!seed)) && (
@@ -2120,7 +2122,7 @@ function App() {
                 )}
               </header>
             )}
-            {tab === 'Descobrir' && <Explorer api={api} close={() => go('Biblioteca')} />}
+            {tab === 'Descobrir' && <Explorer api={api} visit={openDetail} close={() => go('Biblioteca')} />}
             {tab === 'Treinar' && <Training api={api} mode={seed} go={mode => go('Treinar',mode)} />}
             {tab === 'Ferramentas' && (
               <Studio api={api} section={seed || 'fila'} go={(id) => go('Ferramentas', id)}

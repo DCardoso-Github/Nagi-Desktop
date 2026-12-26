@@ -257,6 +257,29 @@ function review(root, w, api, done) {
     }
   }
 }
+const genreNames = {
+  Action: 'Ação', Adventure: 'Aventura', Comedy: 'Comédia', Fantasy: 'Fantasia', Horror: 'Terror',
+  Mystery: 'Mistério', Psychological: 'Psicológico', Sports: 'Esportes', Supernatural: 'Sobrenatural',
+  'Slice of Life': 'Cotidiano', 'Sci-Fi': 'Ficção científica', 'Mahou Shoujo': 'Garota mágica',
+  'Science Fiction': 'Ficção científica', Music: 'Música', Thriller: 'Suspense', 'Award Winning': 'Premiado',
+}
+export const genreName = name => Object.prototype.hasOwnProperty.call(genreNames, name) ? genreNames[name] : name
+export function visualFacts(d,video=true) {
+  const premiere=String(d.start||d.year||'').replace(/^(\d{4})-(\d{2})-(\d{2})$/,(_,y,m,day)=>[day,m,y].join('/'))
+  const facts=[d.studio||d.author||d.publisher,premiere,d.total?d.total+(video?' ep.':' vol.'):'',d.duration,d.pages?d.pages+' pág.':'']
+  const genres=String(d.genres||'').split(' · ').filter(Boolean).slice(0,4)
+  return (d.score?'<strong>★ '+esc(d.score)+'</strong>':'')+
+    facts.filter(Boolean).map(f=>'<span>'+esc(f)+'</span>').join('')+
+    (genres.length?'<div class="stream-genres">'+genres.map(t=>'<b>'+esc(genreName(t))+'</b>').join('')+'</div>':'')
+}
+export function connectFacts(node,w) {
+  const {key,video}=identify(w)
+  const show=snapshot=>{node.innerHTML=visualFacts(pack(w,snapshot).data,video)}
+  show()
+  let alive=true
+  if(key)void cached(key).then(snap=>{if(alive && snap)show(snap)}).catch(()=>{})
+  return ()=>{alive=false}
+}
 function overview(w, api, snap) {
   const m = identify(w),
     { data: d, origin } = pack(w, snap)
@@ -265,17 +288,7 @@ function overview(w, api, snap) {
   const title = m.known && m.season === 6 && !m.pref.edits?.title ? m.name : d.title || m.name
   const subtitles = [d.alt, d.isbn && 'ISBN ' + d.isbn].filter((t) => t && t !== title).join(' · ')
   const about = clean(d.synopsis)
-  const summary = about
-    ? '<div class="ds-summary"><p lang="ja">' +
-      esc(about.slice(0, 360)) +
-      '</p>' +
-      (about.length > 360
-        ? '<details><summary>Ler sinopse completa</summary><p>' +
-          esc(about.slice(360)) +
-          '</p></details>'
-        : '') +
-      '</div>'
-    : ''
+  const summary = about ? '<details class="ds-summary"><summary>Sinopse</summary><p>'+esc(about)+'</p></details>' : ''
   return (
     heading(title, subtitles, btn('edit', 'Revisar identificação')) +
     '<div class="ds-line">' +
@@ -288,7 +301,6 @@ function overview(w, api, snap) {
       personal.score ? 'Minha nota ' + personal.score + '/10' : '',
     ]) +
     '</div>' +
-    summary +
     facts(
       d,
       [
@@ -310,6 +322,7 @@ function overview(w, api, snap) {
         'difficulty',
       ].filter(Boolean),
     ) +
+    summary +
     (!summary && !d.start && !d.genres && !d.author && !m.key
       ? info('Vincule uma obra ou edição para consultar sinopse, datas e créditos.')
       : '') +
@@ -447,10 +460,11 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
         const image=(safe && a && api.cover(a)) || api.cover(w)
         const still=local && m.video && (safe||pos>2)
         const time=pos>2?Math.min(75,Math.floor(pos/2)):Math.min(75,Math.floor((seconds||120)*.2))
-        const action=local?(done?'Rever':pos?'Continuar':'Abrir'):a?'Obter':'Fora da coleção'
-        const attr=local?'data-ds="play-'+i+'"':a&&api.transfer?'data-ds="transfer"':'disabled'
+        const acquire=!local && !a && !!n && m.video && api.acquire
+        const action=acquire?'Baixar episódio':local?(done?'Rever':pos?'Continuar':'Abrir'):a?'Obter':'Fora da coleção'
+        const attr=acquire?'data-get-episode="'+Number(n)+'"':local?'data-ds="play-'+i+'"':a&&api.transfer?'data-ds="transfer"':'disabled'
         const caption=safe && e?.title && e.title!==name?e.title:''
-        const detail=[abs?'Nº '+abs:'', !a?'Fora da coleção':!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
+        const detail=[abs?'Nº '+abs:'', !a?(acquire?'Baixar episódio':'Fora da coleção'):!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
         return '<article class="ep-card'+(active?' is-current':'')+'" '+(active?'aria-current="true"':'')+'>'+
           '<button type="button" class="ep-main" '+attr+' aria-label="'+esc(action+' · '+name)+'">'+
           '<span class="ep-art" style="--ep-tone:'+((n||0)*29%70+213)+'">'+
@@ -458,7 +472,7 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
           '<span class="ep-type" aria-hidden="true">'+esc(n?String(n).padStart(2,'0'):'SP')+'</span>'+
           (still?'<img alt="" data-still="'+i+'" data-time="'+time+'">':'')+
           (active||done?'<span class="ep-badge">'+(active?'Em foco':'✓')+'</span>':'')+
-          '<span class="ep-play" aria-hidden="true">'+(local?'▶':a?'↓':'–')+'</span>'+
+          '<span class="ep-play" aria-hidden="true">'+(local?'▶':a||acquire?'↓':'–')+'</span>'+
           (duration?'<time>'+esc(duration)+'</time>':'')+
           (pct>0?'<i style="width:'+pct+'%"></i>':'')+'</span>'+
           '<span class="ep-copy"><b lang="ja">'+esc(name)+(caption?' · '+esc(caption):'')+'</b><small>'+esc(detail.join(' · '))+'</small></span></button>'+
@@ -494,6 +508,7 @@ export function mountDossier(root, api, tab = 'overview') {
   function draw() {
     if (!active()) return
     const { data } = pack(w, snapshot)
+    if(snapshot)api.facts?.(visualFacts(data,m.video))
     disposeStills()
     root.classList.add('ds')
     root.classList.toggle('ds-grid-mode',tab==='parts')
@@ -546,6 +561,7 @@ export function mountDossier(root, api, tab = 'overview') {
       void load(false, nextPage)
     })
     for(const node of root.querySelectorAll('[data-ds="transfer"]'))node.onclick=()=>api.transfer?.()
+    for(const el of root.querySelectorAll('[data-get-episode]'))el.onclick=()=>api.acquire(+el.dataset.getEpisode,season)
     const select = root.querySelector('select')
     if (select)
       select.onchange = () => {

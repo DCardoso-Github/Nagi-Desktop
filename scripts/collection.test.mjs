@@ -94,6 +94,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await fits()
     await button('Biblioteca').click()
     await page.getByRole('searchbox',{name:'Buscar na biblioteca'}).fill('夏')
+    await button('Filtros e ordenação').click()
     await button('Lista').click()
     await page.locator('.collection-list .workbtn').waitFor()
     await button('Adicionar obra').click()

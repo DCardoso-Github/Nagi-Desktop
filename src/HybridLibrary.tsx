@@ -21,7 +21,10 @@ import {
   Unplug,
   X,
 } from 'lucide-react'
-import { studyReady } from './collectionV2.js'
+import { RailHeading } from './RailHeading'
+import { paintStills } from './episodes.js'
+import { stillOf } from './WorkDossier'
+import { available, studyReady } from './collectionV2.js'
 import { Artwork } from './Artwork'
 import { Routes, useProfiles } from './StudyFit'
 import { percent } from './immersion'
@@ -51,6 +54,8 @@ import { mediaSections } from './Workspace'
 type Query = typeof libraryDefaults
 type Props = {
   api: Services
+  scopeControl?: React.ReactNode
+  manage?: React.ReactNode
   query: Query
   change: (v: Query) => void
   folder: string
@@ -95,6 +100,35 @@ function display(s: Series) {
       .filter(Boolean)
       .join(' · '),
   }
+}
+
+function ContinueShelf({ list, play }: {list: Series[]; play: (w: Work) => void}) {
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (strip.current) return paintStills(strip.current, list.map(s => s.resume), stillOf)
+  }, [list])
+  return (
+    <section className="stream-band">
+      <RailHeading list={strip} count={list.length} title="Continuar de onde parou"/>
+      <div className="stream-playing" ref={strip}>
+        {list.map((series, index) => {
+          const w = series.resume
+          const { title, place } = display(series)
+          const duration = w.playback?.duration
+          const time = Math.min(85, Math.floor(w.position / 2))
+          return <button key={w.id} onClick={() => play(w)} title={title}>
+            <Artwork work={w}/>
+            {w.kind === 'Vídeo' && time > 0 && <img data-still={index} data-time={time} alt="" />}
+            <span className="stream-caption">
+              <Play fill="currentColor"/>
+              <span><b lang="ja">{title}</b><small>{place || w.kind}</small></span>
+            </span>
+            {!!duration && <i className="stream-position" style={{width:Math.min(100,w.position*100/duration)+'%'}}/>}
+          </button>
+        })}
+      </div>
+    </section>
+  )
 }
 
 function Result({
@@ -173,6 +207,8 @@ function Result({
               Indisponível
             </span>
           )}
+          {!family && !unavailable && (w.status==='Concluída' || w.position>0 && !!w.playback?.duration) &&
+            <i className="stream-position" style={{width:(w.status==='Concluída'?100:Math.min(100,100*w.position/(w.playback?.duration||1)))+'%'}}/>}
         </span>
         <span className="hy-meta">
           <b lang="ja">{name}</b>
@@ -187,7 +223,7 @@ function Result({
           ) : (
             <small>{[place,studyReady(w)?'Pronta para estudar':w.processingState==='running'?'Preparando':''].filter(Boolean).join(' · ')}</small>
           )}
-          {!familyTile && !family && credit && <small className="hy-credit">{credit}</small>}
+          {!grid && !familyTile && !family && credit && <small className="hy-credit">{credit}</small>}
           {!grid && !family && (
             <small>
               {[
@@ -330,6 +366,11 @@ export function HybridLibrary(props: Props) {
     ),
   ]
   const active = filterChoices.filter(([key]) => input[key])
+  const browse = grid && !family && !folder && !filters && !active.length && !input.q &&
+    !selection && input.section === mediaSections[0] && input.sort === 'Recentes'
+  const continuing = useMemo(() => browse ? rows.map(row => row.entries.find(s =>
+    available(s.resume, 'continue') && (s.resume.position > 0 || s.resume.status === 'Em andamento')
+  )).filter((s): s is Series => !!s).slice(0, 8) : [], [rows, browse])
   const first = filtered[0]
   const countFamily = rows.filter((row) => row.entries.length > 1).length
   const countSolo = rows.length - countFamily
@@ -401,6 +442,7 @@ export function HybridLibrary(props: Props) {
               })}
             </div>
             <div className="hy-right">
+              {props.scopeControl}
               <label className="hy-search">
                 <Search />
                 <input
@@ -413,6 +455,7 @@ export function HybridLibrary(props: Props) {
                 />
                 {!input.q && <kbd>Ctrl F</kbd>}
               </label>
+              <button className="icon" aria-label="Importar em lote" title="Importar em lote" onClick={() => props.add('batch')}><FolderPlus/></button>
               <button
                 className="secondary hy-filters"
                 aria-expanded={filters}
@@ -420,11 +463,13 @@ export function HybridLibrary(props: Props) {
                 aria-label="Filtros e ordenação"
               >
                 <SlidersHorizontal />
-                Filtros{active.length > 0 && <b>{active.length}</b>}
+                Filtros e exibição{active.length > 0 && <b>{active.length}</b>}
               </button>
             </div>
           </div>
           {filters && (
+            <>
+            {props.manage && <div className="stream-organize">{props.manage}</div>}
             <div className="hy-panel">
               {filterChoices.map(([key, label, values]) => (
                 <div key={key}>
@@ -438,7 +483,7 @@ export function HybridLibrary(props: Props) {
                   />
                 </div>
               ))}
-            </div>
+            </div></>
           )}
           {!!active.length && (
             <div className="hy-chips">
@@ -462,7 +507,7 @@ export function HybridLibrary(props: Props) {
               </button>
             </div>
           )}
-          <div className="hy-toolbar">
+          {(filters || selection) && <div className="hy-toolbar">
             {selection ? (
               <div className="hy-selection">
                 <button
@@ -531,10 +576,7 @@ export function HybridLibrary(props: Props) {
                   >
                     <CheckSquare />
                   </button>
-                  <button className="textbtn" onClick={() => props.add('batch')}>
-                    <FolderPlus />
-                    Importar em lote
-                  </button>
+
                   <Picker
                     label="Ordenar por"
                     value={input.sort}
@@ -560,9 +602,11 @@ export function HybridLibrary(props: Props) {
                 </div>
               </>
             )}
-          </div>
+          </div>}
         </>
       )}
+      {!!continuing.length && <ContinueShelf list={continuing} play={props.stage}/>}
+      {!!continuing.length && visible.length<=8 && <div className="stream-band stream-heading"><h2>Minha coleção</h2></div>}
       {personal && !!rows.length && !selection && <Routes works={sources} table={result} failed={failed} open={props.detail}/>}
       {!rows.length && !family ? (
         <div className="hy-empty">
@@ -591,8 +635,13 @@ export function HybridLibrary(props: Props) {
           )}
         </div>
       ) : (
-        <div className={grid ? 'hy-grid' : 'hy-list collection-list'}>
-          {visible.map((row) => (
+        (browse && visible.length>8
+          ? [...new Set(visible.map(row=>row.entries[0].resume.kind))] : ['']).map(category=>{
+          const items=category?visible.filter(row=>(row.entries[0].resume.kind)===category):visible
+          return <div key={category} className={category?'stream-band':'stream-full'}>
+          {!!category && <h2>{({Vídeo:'Vídeos',Novel:'Novels',Mangá:'Mangás',Escuta:'Áudios'} as Record<string,string>)[category]||category} <small>{items.length}</small></h2>}
+          <div className={grid ? 'hy-grid' : 'hy-list collection-list'}>
+          {items.map((row) => (
             <Result
               coverage={personal ? result.get(row.entries[0].resume.id)?.rate : undefined}
               key={row.key}
@@ -603,7 +652,7 @@ export function HybridLibrary(props: Props) {
               select={selection ? () => toggleRow(row) : undefined}
             />
           ))}
-        </div>
+        </div></div>})
       )}
       {rows.length > limit && (
         <button className="secondary hy-more" onClick={() => more(limit + 48)}>

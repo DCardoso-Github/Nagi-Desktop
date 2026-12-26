@@ -22,13 +22,15 @@ export function WorkDossier({
   api,
   tab,
   play,
-  choose,
+  choose, facts, acquire,
 }: {
   w: Work
   api: Services
   tab: string
   play: (w: Work) => void
   choose: (w: Work) => void
+  facts:(html:string)=>void
+  acquire:(n:number,season:number)=>void
 }) {
   const root = useRef<HTMLDivElement>(null)
   const [network, show] = useState(false)
@@ -39,7 +41,7 @@ export function WorkDossier({
       root.current!,
       {
         ...catalogApi(api),
-        work: w,
+        work: w, facts, acquire,
         cover: coverOf,
         frame: stillOf,
         transfer: () => show(true),
