@@ -1,6 +1,8 @@
 import { BrowserDivider } from './BrowserDivider'
 import { cardCitation } from './partPlan'
 import { AudioBatch } from './AudioBatch'
+import {CareReport} from './CareReport'
+import type {Repair} from './cardCare'
 import { AudioLines } from 'lucide-react'
 import { useEffect } from 'react'
 import { useCardTrash } from './CardTrash'
@@ -80,6 +82,7 @@ export function CardBrowser({
   review: (id: string) => void
 }) {
   const { db, refresh, msg } = api
+  const [health,openHealth]=useState(false),[undoCare,rememberCare]=useState<Repair[]>([])
   const groups = deckGroups(db)
   const workFilters = useMemo(() => sourceGroups(db).map(g => [g.title, g.key]), [db])
   const citations = useMemo(() => [...workFilters, ...groups.works.map(w => [cardCitation(w), 'work:' + w.id])], [groups, workFilters])
@@ -316,6 +319,10 @@ export function CardBrowser({
         >
           <Bookmark />
         </button>
+        <button className="icon" aria-label="Manutenção de cartões" title="Manutenção de cartões" disabled={!list.length} onClick={()=>{
+          if((selected.length?selected:list).some(c=>drafts[c.id]))return msg("Salve as edições pendentes antes da manutenção.")
+          openHealth(true)
+        }}><ListChecks/></button>
         <button
           className="secondary"
           aria-pressed={grouped}
@@ -659,6 +666,13 @@ export function CardBrowser({
           </form>
         )}
       </div>
+      {health&&<CareReport api={api} cards={selected.length?selected:list} close={()=>openHealth(false)}
+        undo={undoCare} remember={rememberCare} open={c=>{
+          openHealth(false)
+          const i=rows.findIndex(g=>g.some(x=>x.id===c.id))
+          if(i>=0&&rows[i][0].id===c.id){move(Math.floor(i/size)*size);choose(c.id);toggle(true)}
+          else view([c])
+        }}/>}
       {targets && <AudioBatch api={api} cards={targets} close={()=>audio(undefined)}/>}
       {preview && (
         <CardExplorer

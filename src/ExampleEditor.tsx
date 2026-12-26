@@ -1,3 +1,4 @@
+import {reorder} from './cardCare'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   AudioLines,
@@ -118,10 +119,14 @@ export function ExampleEditor({
   db,
   examples,
   edits,
+  order,previous,arrange,
   change,
 }: {
   db: Data
   examples: Example[]
+  order:string
+  previous?:string|null
+  arrange:(order:string)=>void
   edits: Fragment[]
   change: (edits: Fragment[]) => void
 }) {
@@ -184,7 +189,17 @@ export function ExampleEditor({
           </>
         )}
       </div>
-      {examples.length > 1 && <small className="example-work">{title}</small>}
+      {examples.length > 1 && <>
+        <small className="example-work">{title}</small>
+        <div className="variant-actions">
+          <button type="button" className="secondary" disabled={index===0&&!!order} onClick={()=>{pick(ex.id);arrange(reorder(examples,index,0))}}>
+            {index===0&&order?'Exemplo principal':'Fixar como principal'}
+          </button>
+          <button type="button" title="Mover para antes" disabled={!index} onClick={()=>{pick(ex.id);arrange(reorder(examples,index,index-1))}}>↑</button>
+          <button type="button" title="Mover para depois" disabled={index===examples.length-1} onClick={()=>{pick(ex.id);arrange(reorder(examples,index,index+1))}}>↓</button>
+          {previous!=null&&previous!==order&&<button type="button" className="textbtn" onClick={()=>arrange(previous)}>Restaurar ordem anterior</button>}
+        </div>
+      </>}
       <ExampleContent
         key={ex.id}
         ex={ex}

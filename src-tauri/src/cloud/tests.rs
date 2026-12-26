@@ -73,6 +73,27 @@ fn android_and_windows_preserve_answer_time_and_policy() -> Result<()> {
 }
 
 #[test]
+fn principal_example_sync_does_not_change_reviews() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a,b,_)=setup()?;
+    let left=data::open(&a)?;
+    let right=data::open(&b)?;
+    left.execute_batch("INSERT INTO examples(id,card,work,sentence,target,offset16,pos,image,voice,synth,created)
+        VALUES('x','c','w','海だ','海',0,2,'','',0,1);")?;
+    crate::card_care::order(&left,"c",r#"["x","e"]"#,true)?;
+    go(&a)?;
+    go(&b)?;
+    assert_eq!(read(&right,"SELECT active FROM example_sort")?,r#"["x","e"]"#);
+    crate::card_care::order(&right,"c","",true)?;
+    go(&b)?;
+    go(&a)?;
+    assert_eq!(read(&left,"SELECT active FROM example_sort")?,"");
+    assert_eq!(read(&left,"SELECT previous FROM example_sort")?,r#"["x","e"]"#);
+    assert_eq!(read(&left,"SELECT group_concat(id) FROM reviews")?,"r");
+    Ok(())
+}
+
+#[test]
 fn cloud_merge_review_and_conflict() -> Result<()> {
     let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
     let (a, b, drive) = setup()?;

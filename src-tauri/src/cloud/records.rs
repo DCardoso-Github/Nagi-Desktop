@@ -4,6 +4,7 @@ use super::*;
 const CARDS: &str =
     "SELECT c.id,c.sense,c.term,c.reading,c.definition,c.source,c.created,c.deck,c.mastery,c.kind,
     coalesce(t.labels,'') labels,coalesce(x.related,'') related,coalesce(x.memo,'') memo,
+    (SELECT active FROM example_sort WHERE card=c.id) exampleOrder,
     coalesce(f.definition,'') rich,coalesce(f.memo,'') richMemo,
     EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended
     FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id
@@ -36,6 +37,9 @@ fn local(tx: &Connection, cfg: &Config, kind: &str, sql: &str) -> Result<BTreeMa
     let mut marks = tx
         .prepare_cached("SELECT digest,clock FROM cloud_marks WHERE vault=? AND kind=? AND id=?")?;
     for body in rows(tx, sql, [])?.as_array_mut().unwrap() {
+        if kind=="card" && body["exampleOrder"].is_null() {
+            if let Some(row)=body.as_object_mut(){row.remove("exampleOrder");}
+        }
         let id = required(body, "id")?.to_owned();
         let (digest, version): (String, String) = marks
             .query_row(params![cfg.vault, kind, id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -250,6 +254,7 @@ fn save_card(tx: &Connection, v: &Value) -> Result<()> {
         .execute(params![id, text(v, "related"), text(v, "memo")])?;
     tx.prepare_cached("INSERT OR REPLACE INTO card_format(card,definition,memo) VALUES(?,?,?)")?
         .execute(params![id, text(v, "rich"), text(v, "richMemo")])?;
+    if let Some(order)=v["exampleOrder"].as_str(){crate::card_care::order(tx,id,order,false)?;}
     let key = format!("suspended:{id}");
     if v["suspended"] == 1 {
         tx.prepare_cached("INSERT OR REPLACE INTO settings VALUES(?,'1')")?

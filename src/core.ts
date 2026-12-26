@@ -49,6 +49,8 @@ export type Work = {
   notes?: string
 }
 export type Card = {
+  exampleOrder?: string | null
+  previousOrder?: string | null
   definitionRich?: string | null
   memoRich?: string | null
   suspended?: number

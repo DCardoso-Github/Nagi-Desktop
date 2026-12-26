@@ -1,0 +1,22 @@
+.clip-studio {min-width:0;max-width:100%;margin:8px 0;border:1px solid #9472e440;border-radius:14px;background:#9068ed09;font-size:14px}
+.clip-studio summary {padding:14px 16px;cursor:pointer;font-weight:650}
+.clip-studio fieldset {min-width:0;margin:0;padding:0 14px 14px;border:0;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.clip-studio section {display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:10px;border-top:1px solid #9875dc33;padding:12px 0 0}
+.clip-studio section>div,.clip-studio .studio-footer {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.clip-studio section label {display:flex;flex-flow:row wrap;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:13px;min-width:0}
+.clip-studio .studio-pair label {flex:1 1 112px}
+.clip-studio output {margin-left:auto;font-variant-numeric:tabular-nums}
+.clip-studio input[type=range] {width:100%;padding:0;accent-color:#9068ed;height:22px}
+.clip-studio input[type=checkbox] {width:18px;height:18px;accent-color:#865ce0}
+.clip-studio button {width:auto;padding:8px 11px;border-radius:10px;min-height:36px;font-size:13px}
+.clip-studio .signal {width:100%;height:62px;background:#8a68ee10;border-radius:8px}
+.clip-studio .choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.clip-studio .choices button {display:grid;gap:6px;min-width:0;padding:4px;font-size:12px;border:2px solid transparent;background:#9372df15;color:inherit}
+.clip-studio .choices button[aria-pressed=true] {border-color:#9368eb}
+.clip-studio .choices img {aspect-ratio:16/9;object-fit:contain;width:100%;border-radius:6px}
+.clip-studio section .shot {position:relative;display:block;width:fit-content;max-width:100%;margin:auto}
+.clip-studio .shot canvas {display:block;width:auto;max-width:100%;max-height:38vh;touch-action:none;cursor:crosshair}
+.clip-studio .shot i {pointer-events:none;position:absolute;box-shadow:inset 0 0 0 2px white;outline:1px solid #6950bf;background:#9474ee25}
+.clip-studio [role=status] {font-size:13px;flex:1 1 140px}
+.clip-studio small {line-height:1.5}
+.clip-studio :empty:is(.choices,.shot) {display:none}

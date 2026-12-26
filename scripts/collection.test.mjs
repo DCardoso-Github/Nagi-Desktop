@@ -18,6 +18,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await server.listen()
     browser=await chromium.launch({channel:process.env.NAGI_TEST_CHROMIUM?'':'msedge',headless:true,
       executablePath:process.env.NAGI_TEST_CHROMIUM||undefined})
+    await exerciseStudio(browser,server.resolvedUrls.local[0])
     await exerciseQuality(browser,server.resolvedUrls.local[0])
     await exerciseImport(browser,server.resolvedUrls.local[0])
     const page=await browser.newPage({viewport:{width:1366,height:768},reducedMotion:'reduce'})
@@ -177,3 +178,35 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await server.close()
   }
 },240000)
+
+async function exerciseStudio(browser,url){
+  const p=await browser.newPage({viewport:{width:390,height:780}})
+  await p.route('**/studio-test',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}))
+  await p.goto(url+'studio-test')
+  await p.evaluate(`(async()=>{
+    const {mountStudio}=await import('/src/clipStudio.js')
+    await import('/src/clipStudio.css')
+    const c=document.createElement('canvas')
+    c.width=150;c.height=100
+    const ctx=c.getContext('2d')
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,150,100)
+    ctx.fillStyle='#172133';ctx.fillRect(30,10,110,80)
+    const photo=c.toDataURL('image/jpeg')
+    window.times=[]
+    mountStudio(document.querySelector('main'),{start:12,end:14,at:13,frame:async t=>{
+      window.times.push(t)
+      return photo
+    },commit:x=>window.selection=x})
+  })()`)
+  await p.locator('summary').click()
+  await p.locator('[data-cmd=rank]').click()
+  await p.locator('.choices button').nth(2).waitFor()
+  expect(await p.evaluate(()=>window.times)).toHaveLength(5)
+  await p.locator('.choices button').first().click()
+  await p.locator('[data-opt=up]').check()
+  await p.locator('[data-cmd=apply]').click()
+  expect(await p.evaluate(()=>[window.selection.frame,window.selection.image.startsWith('data:image/jpeg'),document.querySelector('.shot canvas').width,document.body.scrollWidth<=innerWidth])).toEqual([13,true,300,true])
+  await p.locator('[data-cmd=reset]').click()
+  expect(await p.evaluate(()=>window.selection)).toBeNull()
+  await p.close()
+}

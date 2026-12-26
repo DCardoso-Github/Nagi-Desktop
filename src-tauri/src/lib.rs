@@ -10,6 +10,7 @@ mod components;
 mod updates;
 mod storage;
 mod data;
+mod card_care;
 mod reader;
 mod editorial;
 #[cfg(test)]
@@ -225,6 +226,9 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
     }
     let mut c = data::open(root)?;
     Ok(match action {
+        "sampleVoice" => speech::preview(&c,p)?,
+        "inspectCards" => card_care::inspect(&c)?,
+        "repairCards" => card_care::repair(&mut c,p)?,
         "addMissingAudio" => card_media::add_audio(root,&mut c,p)?,
         "voiceVariant" => speech::variant(root,&c,required(p,"example")?)?,
         "accelerator" => accelerator::status(root, &mut c, p)?,

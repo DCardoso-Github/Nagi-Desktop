@@ -190,6 +190,11 @@ pub fn extract_with_voice(
     exact: bool,
     enhance: bool,
 ) -> Result<String> {
+    let (pcm,log)=render(input,start,end,track,exact,enhance)?;
+    encode(root,&pcm,&log,true)
+}
+
+fn render(input:&Path,start:f64,end:f64,track:u64,exact:bool,enhance:bool)->Result<(Vec<f32>,String)>{
     let (at, length) = bounds(start, end, exact)?;
     let center = center_available(input, track);
     let (pcm, log) = decode(input, track, at, length, center, true, enhance)
@@ -199,7 +204,24 @@ pub fn extract_with_voice(
     } else {
         (pcm, log)
     };
-    encode(root,&pcm,&log,true)
+    Ok((pcm,log))
+}
+
+pub fn preview(c:&rusqlite::Connection,p:&serde_json::Value)->Result<serde_json::Value>{
+    use base64::{Engine,engine::general_purpose::STANDARD};
+    let id=super::required(p,"work")?;
+    let (path,kind,_)=super::data::work(c,id)?;
+    super::capture::check_source(c,p,&path)?;
+    let source=match kind.as_str(){
+        "Vídeo"|"Escuta"=>path,
+        "Novel"=>super::study::attachment(c,id)?.context("Narração indisponível.")?,
+        _=>anyhow::bail!("Escolha uma obra com áudio."),
+    };
+    let file=super::media::verify_file(&source,&["mp4","mkv","webm","mp3","flac","aac","wav","m4a","m4b","ogg","opus"])?;
+    let (pcm,log)=render(&file,p["start"].as_f64().context("Início ausente.")?,
+        p["end"].as_f64().context("Fim ausente.")?,p["track"].as_u64().unwrap_or(0),true,p["enhance"]==true)?;
+    let wav=wave(&pcm,gain(&pcm,&log),false);
+    Ok(serde_json::json!(format!("data:audio/wav;base64,{}",STANDARD.encode(wav))))
 }
 
 // Prepare a local A/B comparison. Only a card edit can select the other version.

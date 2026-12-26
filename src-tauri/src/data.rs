@@ -61,7 +61,9 @@ pub fn open(root: &Path) -> Result<Connection> {
     c.execute_batch(reader::SCHEMA)?;
     c.execute_batch(capture::SCHEMA)?;
     c.execute_batch(editorial::SCHEMA)?;
-    c.execute_batch("CREATE TABLE IF NOT EXISTS voice_variants(
+    c.execute_batch("CREATE TABLE IF NOT EXISTS example_sort(
+        card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,active TEXT NOT NULL,previous TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS voice_variants(
         example TEXT PRIMARY KEY REFERENCES examples(id) ON DELETE CASCADE,
         original TEXT NOT NULL, enhanced TEXT NOT NULL)")?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS library_decisions(
@@ -143,6 +145,8 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     let mut cards = rows(
         c,
         "SELECT c.*,EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended,(SELECT usage FROM learning_cards WHERE card=c.id LIMIT 1) usage,coalesce(t.labels,'') labels,x.related,x.memo,
+          (SELECT active FROM example_sort WHERE card=c.id) exampleOrder,
+          (SELECT previous FROM example_sort WHERE card=c.id) previousOrder,
           fmt.definition AS definitionRich,fmt.memo AS memoRich,(SELECT mode FROM anki_notes WHERE card=c.id LIMIT 1) anki
          FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id LEFT JOIN card_format fmt ON fmt.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC",
         [],
@@ -167,7 +171,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     "libraryRevision":editorial::revision(c)?,
     "cards":cards,"examples":rows(c,"SELECT e.*,EXISTS(SELECT 1 FROM capture_receipts WHERE example=e.id AND origin IS NOT NULL) has_clip,
         EXISTS(SELECT 1 FROM voice_variants WHERE example=e.id AND enhanced=e.voice) voice_enhanced,
-        (SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY e.created,e.rowid",[])?,
+        (SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY coalesce((SELECT j.key FROM example_sort s,json_each(nullif(s.active,'')) j WHERE s.card=e.card AND j.value=e.id LIMIT 1),2147483647),e.created,e.rowid",[])?,
     "captures":rows(c,"SELECT object example, json_extract(payload,'$.session') session FROM changes WHERE kind='example' AND json_extract(payload,'$.session') IS NOT NULL ORDER BY stamp DESC LIMIT 300",[])?,
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
     "reviews":rows(c,"SELECT r.*,e.example FROM reviews r LEFT JOIN review_examples e ON r.id=e.review WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
@@ -768,6 +772,9 @@ pub fn modify(c: &mut Connection, p: &Value) -> Result<Value> {
     }
     if let Some(source) = p["source"].as_str() {
         tx.execute("UPDATE cards SET source=? WHERE id=?",params![source.trim(),key])?;
+    }
+    if let Some(order) = p["exampleOrder"].as_str() {
+        card_care::order(&tx,key,order,true)?;
     }
     if let Some(edits) = p["exampleEdits"].as_array() {
         for e in edits {

@@ -1,0 +1,9 @@
+.care {display:grid;gap:14px;min-width:0}
+.care-actions,.variant-actions {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.care-actions button,.variant-actions button {font-size:13px;padding:7px 10px;border-radius:10px}
+.care-list {max-height:46vh;overflow:auto;scrollbar-gutter:stable}
+.care-list section {display:grid;gap:6px 14px;grid-template-columns:1fr auto;padding:16px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.care-list section button {grid-area:1/2/3}
+.care-list small {line-height:1.5;grid-column:1}
+.care-list label {grid-column:1/-1;display:flex;align-items:center;gap:10px;cursor:pointer;overflow-wrap:anywhere;padding:10px;background:#9972ff14;border-radius:10px}
+.care-list mark {background:#9572ff46;color:inherit;font-weight:700}

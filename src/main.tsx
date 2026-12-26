@@ -921,7 +921,7 @@ function Browse({
   const item = queue[0]
   const groups = deckGroups(db)
   const examples = item ? groups.examples(item, deck, work) : []
-  const ex = item && examples.length ? examples[item.reps % examples.length] : undefined
+  const ex = item && examples.length ? examples[item.exampleOrder?0:item.reps % examples.length] : undefined
   const byReading =
     writing ??
     (item && optionsFor(db, item.deck).writing) ??
@@ -1225,7 +1225,7 @@ function Browse({
                         <Flash
                           autoplay={optionsFor(db, item.deck).autoplay !== false}
                           key={item.id}
-                          start={item.reps}
+                          start={item.exampleOrder?0:item.reps}
                           card={item}
                           db={db}
                           subset={examples}

@@ -20,6 +20,7 @@ import {
   Tags,
   TextCursorInput,
 } from 'lucide-react'
+import {arrange} from './cardCare'
 import type { Card, Data } from './core'
 
 export const fields = (c: Card) => ({
@@ -30,6 +31,7 @@ export const fields = (c: Card) => ({
   source: c.source || '',
   deck: c.deck,
   labels: c.labels || '',
+  exampleOrder: c.exampleOrder||'',
   exampleEdits: [] as Fragment[],
 })
 type Draft = ReturnType<typeof fields>
@@ -67,7 +69,7 @@ export function CardFields({
     resetEditor((n) => n + 1)
     choose(false)
   }
-  const examples = db.examples.filter((e) => e.card === card.id)
+  const examples = arrange(db.examples.filter((e) => e.card === card.id),form.exampleOrder)
   const reviews = db.reviews.filter((r) => r.card === card.id).sort((a, b) => b.stamp - a.stamp)
   const field = (
     key: Exclude<keyof Draft, 'exampleEdits'>,
@@ -165,6 +167,9 @@ export function CardFields({
           db={db}
           examples={examples}
           edits={form.exampleEdits}
+          order={form.exampleOrder}
+          previous={form.exampleOrder===(card.exampleOrder||'') ? card.previousOrder : card.exampleOrder||''}
+          arrange={exampleOrder=>change({...form,exampleOrder})}
           change={(exampleEdits) => change({ ...form, exampleEdits })}
         />
       )}

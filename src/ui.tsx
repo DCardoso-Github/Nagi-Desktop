@@ -7,6 +7,8 @@ import { Connections, LinkedTerm, type Browse } from './CardLinks'
 import { renderRich } from './RichText'
 import { CardFrame, GlossText } from './CardAppearance'
 import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
+import {ClipAdjust,adjusted} from './ClipAdjust'
+import type {Adjustments} from './clipStudio'
 import { Artwork } from './Artwork'
 import { AnkiDetail } from './AnkiDetail'
 import { useEntry } from './DictionaryEntry'
@@ -581,10 +583,11 @@ export function CaptureDialog({
     [saving, busy] = useState(false),
     [err, error] = useState('')
   const [labels, addLabels] = useState('')
+  const [adjustments,prepare]=useState<Adjustments>()
   const [crop,adjustCrop]=useState<{rect:Bounds;image:string}>()
   const mediaControl=panelDraft?<PanelControl draft={panelDraft} image={crop?.image??cap.image??''}
     bounds={crop?.rect??panelDraft.suggested} disabled={saving}
-    commit={(rect,image)=>{adjustCrop({rect,image});art('')}}/>:null
+    commit={(rect,image)=>{adjustCrop({rect,image});prepare(undefined);art('')}}/>:null
   const [ready, setReady] = useState(false)
   const [imageFile, art] = useState(''),
     [patterns, setPatterns] = useState<{ term: string }[]>([]),
@@ -708,8 +711,9 @@ export function CaptureDialog({
     try {
       const result = await call<{ created: boolean; missing: boolean; duplicate: boolean; replayed?: boolean }>('capture', {
         ...cap,
+        ...adjusted(cap,adjustments),
         enhanceVoice,
-        image: imageFile?'':crop?.image??cap.image,
+        image: imageFile?'':adjustments?.image??crop?.image??cap.image,
         work: cap.work.id,
         target,
         offset16: at,
@@ -809,6 +813,13 @@ export function CaptureDialog({
         <High ex={{ sentence, target: at < 0 ? '' : target, offset16: Math.max(0, at) }} />
       </div>
       {mediaControl}
+      <ClipAdjust cap={cap} image={crop?.image??cap.image} kind={db.works.find(w=>w.id===cap.work.id)?.kind??''}
+        enhance={enhanceVoice} commit={v=>{
+          prepare(v??undefined)
+          if(v?.image)art('')
+          if(v&&v.end>v.start)phrase('')
+          enhance(v?.enhance??(localStorage.getItem('nagi.voice.clips')==='on'))
+        }}/>
       <div className="formgrid">
         <div className="stack">
           <label>
@@ -993,7 +1004,7 @@ export function CaptureDialog({
               <button className="textbtn" onClick={async () => phrase((await choose(voices)) || '')}>
                 Frase · {phraseFile ? base(phraseFile) : 'Adicionar gravação'}
               </button>
-              {cap.end != null && !phraseFile && <label className="line">
+              {cap.end != null && !phraseFile && !adjustments && <label className="line">
                 <input type="checkbox" checked={enhanceVoice} onChange={e=>enhance(e.target.checked)}/>
                 Realçar voz no cartão
               </label>}
