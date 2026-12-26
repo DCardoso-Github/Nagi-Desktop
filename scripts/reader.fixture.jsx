@@ -8,7 +8,7 @@ import { ReaderSearch } from '../src/ReaderSearch'
 import { LibraryExamples, Reinforce } from '../src/LibraryExamples'
 import { AudioBatch } from '../src/AudioBatch'
 import { WorkCoverage } from '../src/StudyFit'
-import { ListeningPractice } from '../src/ListeningPractice'
+import { Training } from '../src/Training'
 import { MangaReader } from '../src/MangaReader'
 // Component fixture served by Vite only during the Edge integration test.
 import { useState,useEffect } from 'react'
@@ -117,6 +117,10 @@ function CardSample(){
   const db={...initial,cards:[card],works:[book,anime],examples}
   return <CardExplorer api={{...api,db}} entry={{card}} grouped={false} close={()=>{}}/>
 }
+function Practice({db}) {
+  const [activity,go]=useState('')
+  return <Training api={{...api,db}} mode={activity} go={go}/>
+}
 const mode=location.search.slice(1)
 if(mode==='journey'||mode==='card'||mode==='ocr-search')document.documentElement.dataset.theme='light'
 if(['manga','interval','narrated','listening','origin','cloud'].includes(mode))document.documentElement.dataset.theme='light'
@@ -136,7 +140,7 @@ createRoot(document.getElementById('root')).render(
   mode==='reinforce'?<Reinforce close={()=>{}} api={{...api,db:{...initial,
     cards:[{id:'keep',kind:'term',term:'食べる',reading:'たべる',deck:'日本語',definition:'comer',source:'辞書'}],
     reviews:[{card:'keep',grade:1,stamp:123}]}}}/>:
-  mode==='practice'?<ListeningPractice close={()=>{}} db={{...initial,
+  mode==='practice'?<Practice db={{...initial,
     cards:[{id:'a',term:'海',reading:'うみ',deck:'日本語'},{id:'b',term:'猫',deck:'日本語'}],
     examples:['猫です。','海です。'].map((sentence,i)=>({id:String(i),card:i?'a':'b',sentence,
       target:sentence[0],offset16:0,voice:'/scripts/fixtures/Umibe.wav'})),
