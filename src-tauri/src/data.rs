@@ -329,6 +329,13 @@ pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
 // No path supplied by the UI is used and Stage discards the temporary media.
 pub fn example_audio(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
     use base64::{Engine, engine::general_purpose::STANDARD};
+    let (_stage,file) = original_clip(root,c,p)?;
+    let mime = if file.ends_with(".m4a") { "audio/mp4" } else { "audio/wav" };
+    let bytes = std::fs::read(file)?;
+    Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
+}
+
+fn original_clip(root:&Path,c:&Connection,p:&Value) -> Result<(capture::Stage,String)> {
     capture::Request::parse(p)?;
     let id = required(p,"work")?;
     let (path,kind,_) = work(c,id)?;
@@ -348,9 +355,31 @@ pub fn example_audio(root: &Path, c: &Connection, p: &Value) -> Result<Value> {
     std::fs::create_dir(stage.root().join("media"))?;
     let file = speech::extract_with_voice(stage.root(),&input,start,end,
         p["audio"].as_u64().unwrap_or(0),exact,p["enhanceVoice"]==true)?;
-    let mime = if file.ends_with(".m4a") { "audio/mp4" } else { "audio/wav" };
-    let bytes = std::fs::read(file)?;
-    Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
+    Ok((stage,file))
+}
+
+// The user confirmed a specific excerpt. Recheck both the card and edition
+// after extraction, since a sync may have supplied a recording in the meantime.
+pub fn recover_audio(root:&Path,c:&mut Connection,p:&Value) -> Result<Value> {
+    let id=required(p,"card")?;
+    let ex=required(p,"example")?;
+    let source=required(p,"work")?;
+    let sentence=required(p,"sentence")?;
+    let (path,kind,_)=work(c,source)?;
+    let attachment=if kind=="Novel" {study::attachment(c,source)?} else {None};
+    let (_stage,file)=original_clip(root,c,p)?;
+    let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    capture::check_source(&tx,p,&path)?;
+    if kind=="Novel" {
+        ensure!(attachment==study::attachment(&tx,source)?, "A narração foi alterada.");
+    }
+    let n=tx.execute("UPDATE examples SET voice=?,synth=0
+        WHERE id=? AND card=? AND work=? AND sentence=? AND voice=''
+        AND card NOT IN (SELECT card FROM card_trash)",params![file,ex,id,source,sentence])?;
+    ensure!(n==1,"A frase mudou ou já tem uma gravação. Atualize a lista.");
+    tx.execute("DELETE FROM generated_voice WHERE example=?",[ex])?;
+    card_media::finish(tx,Some(&[id.to_owned()]))?;
+    Ok(json!(true))
 }
 pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     let request = capture::Request::parse(p)?;

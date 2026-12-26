@@ -1,4 +1,5 @@
 import {install} from './Operations'
+import {OriginalAudio} from './OriginalAudio'
 import {useRef,useState} from 'react'
 import {AudioLines,Volume2} from 'lucide-react'
 import {call,notifyError,num,type Card} from './core'
@@ -6,6 +7,7 @@ import {Listen,Modal,type Services} from './ui'
 
 export function AudioBatch({api,cards,close}:{api:Services;cards:Card[];close:()=>void}) {
   const [words,word]=useState(true)
+  const [original,find]=useState(false)
   const [phrases,phrase]=useState(true)
   const [speaker,choose]=useState(Number(localStorage.getItem('nagi.voicevox'))===3?3:2)
   const [busy,wait]=useState(false)
@@ -45,10 +47,15 @@ export function AudioBatch({api,cards,close}:{api:Services;cards:Card[];close:()
     } catch(e){fail(notifyError(e));say('')}
     finally{wait(false)}
   }
+  if(original)return <OriginalAudio api={api} examples={examples} back={()=>find(false)} close={close}/>
   return <Modal title="Adicionar áudio" heading={<span className="dialog-name"><AudioLines/>Adicionar áudio</span>} close={()=>{if(!busy)close()}}>
     <div className="stack audio-batch">
       <b>{cards.length===1?cards[0].term:num(cards.length)+' cartões selecionados'}</b>
       <p>Preencha os campos sem áudio. Arquivos existentes serão preservados.</p>
+      <button className="secondary" disabled={busy||!examples.some(e=>!e.voice)} onClick={()=>find(true)}>
+        <AudioLines/> Procurar na narração original
+      </button>
+      <b>Pronúncia e síntese de voz</b>
       <label className="extra-files"><input type="checkbox" disabled={busy} checked={words} onChange={e=>word(e.target.checked)}/>
         <span>Pronúncia da palavra<small>Gravações locais com a mesma leitura · {cards.filter(c=>!c.word_audio).length} sem áudio</small></span></label>
       <label className="extra-files"><input type="checkbox" disabled={busy} checked={phrases} onChange={e=>phrase(e.target.checked)}/>

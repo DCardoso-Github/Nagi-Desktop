@@ -1,0 +1,35 @@
+.work-profile, .original-card, .study-routes { display:grid; gap:14px; min-width:0; overflow-wrap:anywhere }
+.profile-empty, .work-profile { padding:22px; margin-top:12px }
+.work-profile small, .original-card small, .study-routes small { color:var(--dim); font-size:.85rem; font-weight:500; line-height:1.55 }
+.profile-summary, .profile-words, .compare-clip, .study-routes>div {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr)); gap:12px;
+}
+.profile-summary>div,.compare-clip>div,.profile-words>span {
+  padding:14px; border-radius:14px; background:var(--soft); display:grid; gap:5px;
+}
+.profile-summary strong { font-size:1.45rem; font-variant-numeric:tabular-nums }
+.work-profile progress { width:100%; height:10px; accent-color:var(--accent) }
+.work-profile button { justify-self:start }
+.profile-words { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px }
+.profile-words>span { display:flex; align-items:center; justify-content:space-between; font:500 1.06rem var(--jp) }
+.study-routes { margin:8px 0 20px }
+.study-routes>div { grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)) }
+.study-routes>div>button {
+  display:grid; gap:5px; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  height:auto; min-width:0; white-space:normal; padding:17px; text-align:left;
+  border-radius:16px; background:var(--active); color:var(--ink); border:1px solid transparent
+}
+.study-routes button:hover, .study-routes button:focus-visible { border-color:var(--accent) }
+.study-routes button>svg { grid-column:2; grid-row:1/5; color:var(--accent) }
+.study-routes button>:not(svg) { grid-column:1 }
+.study-routes b, .original-card strong, .original-card b { display:flex; align-items:center; gap:8px; color:var(--accent) }
+.study-routes strong { font:600 1.1rem var(--jp) }
+.hy-meta .profile-rate { color:var(--accent); font-weight:600 }
+.original-audio>label { display:flex; align-items:center; gap:8px }
+.original-audio input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent) }
+.original-card { padding:17px; border:1px solid color-mix(in srgb,var(--ink) 13%,transparent); border-radius:16px }
+.original-card section { display:grid; gap:10px }
+.original-card p { font:500 1.1rem/1.7 var(--jp); margin:0 }
+.original-card p b { display:inline }
+.original-card summary { cursor:pointer; color:var(--accent); font-size:.86rem }
+.original-card section .line { justify-content:flex-end }

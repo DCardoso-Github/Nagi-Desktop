@@ -1,4 +1,5 @@
 import { ChapterActions } from './ChapterControls'
+import { WorkCoverage } from './StudyFit'
 import {MonitorSmartphone} from 'lucide-react'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
@@ -279,7 +280,7 @@ export function WorkPage({
       </section>
       {w.kind==='Vídeo' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
       <div className="subtabs">
-        {[parts, 'Visão geral', 'Cartões', 'Histórico'].map((name) => (
+        {[parts, 'Visão geral', 'Vocabulário', 'Cartões', 'Histórico'].map((name) => (
           <button
             key={name}
             aria-pressed={name === page}
@@ -305,6 +306,7 @@ export function WorkPage({
           </select>
         )}
       </div>
+      {page === 'Vocabulário' && <WorkCoverage key={w.id} db={db} w={w}/>}
       {page === parts && (
         <PartCards
           key={w.id}

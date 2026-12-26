@@ -549,6 +549,9 @@ fn passages_rebuilt_only_for_current_revision() -> Result<()> {
     let old = json!({"op":"finish","work":w,"revision":job["revision"],"state":"done","lines":[{"body":"朝"},{"body":"海と空"}]});
     assert_eq!(op(old.clone())?, true);
     assert_eq!(op(json!({"op":"find","query":"海"}))?[0]["position"], 1.0);
+    let sample=op(json!({"op":"studySample","work":w}))?;
+    assert_eq!(sample["characters"],4);
+    assert_eq!(sample["lines"][1]["body"],"海と空");
     let examples = json!({"op":"findExamples","stem":"海","term":"海"});
     assert_eq!(op(examples.clone())?, json!([]));
     let all = json!({"op":"findExamples","stem":"海","term":"海","includeFuture":true});
@@ -1474,6 +1477,16 @@ fn joined_clip_survives_rollback_replay_and_checks_track() -> Result<()> {
     assert!(std::fs::read_dir(root.join("media"))?.next().is_none());
     c.execute_batch("DROP TRIGGER interrupt_capture;")?;
     let row=data::capture(&root,&mut c,&p)?;
+    let mut restore=p.clone();
+    restore["card"]=row["card"].clone();
+    restore["example"]=row["example"].clone();
+    assert!(data::recover_audio(&root,&mut c,&restore).is_err());
+    c.execute("UPDATE examples SET voice=''",[])?;
+    let mut stale=restore.clone();
+    stale["sentence"]=json!("変更された文");
+    assert!(data::recover_audio(&root,&mut c,&stale).is_err());
+    data::recover_audio(&root,&mut c,&restore)?;
+    assert!(data::recover_audio(&root,&mut c,&restore).is_err());
     let path:String=c.query_row("SELECT voice FROM examples",[],|r|r.get(0))?;
     let sound=decoded_voice(&path)?;
     assert!((sound.len() as f64 / 48000. - 6.75).abs() < 0.024);

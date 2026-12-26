@@ -1,7 +1,7 @@
 type Word = { term: string; reading?: string; kind?: string; known?: boolean }
 export type Knowledge = {
   state: (term: string, reading?: string) => 'new' | 'known' | 'uncertain'
-  analyze: (text: string, unknown: Set<string>, known: Set<string>) => void
+  analyze: (text: string, unknown: Set<string>, known: Set<string>, onWord?: (term:string, familiar:boolean)=>void) => void
 }
 type Occurrence = { at: number; surface: string }
 export type Sentence = { body: string; line: number; hit?: Occurrence }

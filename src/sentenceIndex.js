@@ -85,7 +85,7 @@ export function knowledge(words) {
     if (readings.size > 1) return [...readings.values()].every(Boolean) ? 'known' : 'uncertain'
     return readings.values().next().value ? 'known' : 'new'
   }
-  function analyze(text, unknown, known) {
+  function analyze(text, unknown, known, onWord) {
     const tokens = segmenter ? segmenter.segment(text) : text.matchAll(fallback)
     let end = 0
     for (const token of tokens) {
@@ -107,7 +107,9 @@ export function knowledge(words) {
       }
       if (!match && functionWords.has(raw)) continue
       const term = match?.term || raw
-      if (!match?.ambiguous && state(term) === 'known') known.add(term)
+      const familiar = !match?.ambiguous && state(term) === 'known'
+      onWord?.(term, familiar)
+      if (familiar) known.add(term)
       else unknown.add(term)
     }
   }

@@ -296,6 +296,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
             data::correct_session(&mut c, p)?
         }
         "exampleAudio" => data::example_audio(root, &c, p)?,
+        "recoverExampleAudio" => data::recover_audio(root,&mut c,p)?,
         "capture" => data::capture(root, &mut c, p)?,
         "captureDetails" => capture::details(&c, p)?,
         "preview" => review::next(&c, required(p, "card")?, stamp())?,

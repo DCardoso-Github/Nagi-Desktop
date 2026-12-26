@@ -22,6 +22,8 @@ import {
   X,
 } from 'lucide-react'
 import { Artwork } from './Artwork'
+import { Routes, useProfiles } from './StudyFit'
+import { percent } from './immersion'
 import { type Work, kinds, statuses } from './core'
 import { Picker } from './design/Picker'
 import { foldersOf } from './Folders'
@@ -66,7 +68,7 @@ type Props = {
 type Row = ReturnType<typeof libraryRows>[number]
 const idsOf = (r: Row) => r.entries.flatMap((s) => s.matchingIds ?? s.items.map((w) => w.id))
 const icons = [LibraryBig, Tv, GalleryVerticalEnd, BookOpen, Headphones]
-const sort = ['Recentes', 'Adição', 'Título', 'Nota'].map((value) => ({
+const sort = ['Recentes', 'Adição', 'Título', 'Nota','Adequação ao meu nível'].map((value) => ({
   value,
   label: value === 'Recentes' ? 'Atividade recente' : value === 'Adição' ? 'Adição recente' : value,
 }))
@@ -95,12 +97,14 @@ function display(s: Series) {
 }
 
 function Result({
+  coverage,
   row,
   grid,
   actions,
   select,
   checked,
 }: {
+  coverage?:number
   row: Row
   grid: boolean
   actions: Props
@@ -171,6 +175,7 @@ function Result({
         </span>
         <span className="hy-meta">
           <b lang="ja">{name}</b>
+          {coverage!==undefined && <small className="profile-rate">{percent(coverage)} de cobertura</small>}
           {familyTile && credit && <small className="hy-credit">{credit}</small>}
           {family ? (
             <span className="hy-formats">
@@ -277,8 +282,16 @@ export function HybridLibrary(props: Props) {
     [index, complete, folder, family, query],
   )
   const canCombine = !family && input.section === 'Todas' && !input.filter
-  const combine = canCombine && byFamily
-  const rows = useMemo(() => libraryRows(filtered, combine), [filtered, combine])
+  const personal=input.sort==='Adequação ao meu nível'
+  const combine = canCombine && byFamily && !personal
+  const base = useMemo(() => libraryRows(filtered, combine), [filtered, combine])
+  const sources = useMemo(()=>base.map(row=>row.entries[0].resume),[base])
+  const {result,failed}=useProfiles(props.api.db,sources,personal)
+  const rows = useMemo(()=>{
+    if(!personal || !sources.every(w=>result.has(w.id)))return base
+    const effort=(row:Row)=>result.get(row.entries[0].resume.id)?.effort??Infinity
+    return [...base].sort((a,b)=>effort(a)-effort(b))
+  },[base,sources,personal,result])
   const visible = rows.slice(0, limit)
   const isChecked = (row: Row) => !!selection && idsOf(row).every((id) => selection.has(id))
   const selectedIds = selection ? visible.filter(isChecked).flatMap(idsOf) : []
@@ -549,6 +562,7 @@ export function HybridLibrary(props: Props) {
           </div>
         </>
       )}
+      {personal && !!rows.length && !selection && <Routes works={sources} table={result} failed={failed} open={props.detail}/>}
       {!rows.length && !family ? (
         <div className="hy-empty">
           <LibraryBig />
@@ -579,6 +593,7 @@ export function HybridLibrary(props: Props) {
         <div className={grid ? 'hy-grid' : 'hy-list collection-list'}>
           {visible.map((row) => (
             <Result
+              coverage={personal ? result.get(row.entries[0].resume.id)?.rate : undefined}
               key={row.key}
               row={row}
               grid={grid}

@@ -1031,6 +1031,25 @@ pub fn action(
             tx.commit()?;
             return Ok(json!(n == 1));
         }
+        "studySample" => {
+            // Distribute a bounded sample over the entire local text. Keep
+            // the original row and character totals, including blank OCR pages.
+            let tx=c.unchecked_transaction()?;
+            let mut info=rows(&tx,"SELECT max(j.total,count(p.line)) AS total,count(p.line) AS readable,
+                sum(length(p.body)) AS characters, max(p.position)-min(p.position) AS span
+                FROM jobs j JOIN files f ON f.work=j.work JOIN passages p ON p.work=j.work
+                WHERE j.work=?1 AND j.state='done' AND f.online=1
+                AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||?1)
+                GROUP BY j.work",[work])?[0].clone();
+            if !info.is_null() {
+                info["lines"]=rows(&tx,"SELECT substr(body,1,800) AS body FROM (
+                    SELECT body,row_number() OVER(ORDER BY line)-1 AS i FROM passages WHERE work=?1
+                ) WHERE (i * 600) / ?2 <> ((i+1) * 600) / ?2 ORDER BY i",
+                    params![work,info["readable"].as_i64()])?;
+            }
+            tx.commit()?;
+            return Ok(info);
+        }
         "findExamples" => {
             let stem = required(p, "stem")?.trim();
             let term = required(p, "term")?.trim();

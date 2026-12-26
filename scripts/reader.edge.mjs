@@ -66,9 +66,12 @@ export async function exerciseReader(browser,base){
         if(action==='readerTerms')return {cards:[],examples:[],decks:[{deck:'Imersão'}]}
         if(action==='readerStudyIndex')return {cards:[],settings:[]}
         if(action==='levels')return [{term:'練習',reading:'れんしゅう',level:'N5'}]
-        if(location.search==='?examples'||location.search==='?reinforce'){
+        if(action==='library' && p.op==='studySample')return {total:8,readable:6,characters:24,span:42,
+          lines:Array.from({length:6},()=>({body:'猫です。'}))}
+        if(action==='recoverExampleAudio'){window.recovered=p;return true}
+        if(location.search==='?examples'||location.search==='?reinforce'||location.search==='?original'){
           if(action==='exampleAudio')return '/scripts/fixtures/Umibe.wav'
-          const body='🐈猫が食べた。'
+          const body=location.search==='?original'?'猫が食べた。':'🐈猫が食べた。'
           if(action==='library' && p.op==='findExamples')return p.includeFuture ?
             [{work:'tv',kind:'Vídeo',title:'夜',line:1,position:10,body,fileRevision:'rev',processingRevision:7}] : []
           if(action==='openWork')return {linked:[{s:2,e:4,body:'朝。'},{s:10,e:12,body}],streams:[]}
@@ -158,6 +161,18 @@ export async function exerciseReader(browser,base){
     await button('Pausar frase').click()
     await button('Revelar frase').click()
     expect(await page.locator('.ear-prompt mark').textContent()).toBe('猫')
+    await go('coverage')
+    await page.getByText(/6 de 8 trechos com texto/).waitFor()
+    await button('Ver termos por frequência').click()
+    expect(await page.locator('.profile-words').textContent()).toContain('猫')
+    await go('original')
+    await button('Procurar na narração original').click()
+    await button('Ouvir trecho').waitFor()
+    expect(await button('Usar este áudio').isDisabled()).toBe(true)
+    await button('Ouvir trecho').click()
+    await button('Usar este áudio').click()
+    await page.getByText('Áudio adicionado',{exact:true}).waitFor()
+    expect(await page.evaluate(()=>window.recovered)).toMatchObject({card:'keep',example:'empty',work:'tv',clip:{start:9.88,end:12.16}})
     await go('reinforce')
     await page.locator('.example-choice').click()
     await page.getByLabel('Incluir trechos além do meu progresso').check()

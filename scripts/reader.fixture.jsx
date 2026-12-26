@@ -6,6 +6,8 @@ import {saveTracks} from '../src/Tracks'
 import '../src/mining.css'
 import { ReaderSearch } from '../src/ReaderSearch'
 import { LibraryExamples, Reinforce } from '../src/LibraryExamples'
+import { AudioBatch } from '../src/AudioBatch'
+import { WorkCoverage } from '../src/StudyFit'
 import { ListeningPractice } from '../src/ListeningPractice'
 import { MangaReader } from '../src/MangaReader'
 // Component fixture served by Vite only during the Edge integration test.
@@ -127,6 +129,10 @@ if(mode==='interval'){
 }
 const oldVideos=[1,2].map(n=>({...video,kind:'Vídeo',id:'old'+n,part:n,metadata:JSON.stringify({mal:20})}))
 createRoot(document.getElementById('root')).render(
+  mode==='coverage'?<WorkCoverage db={api.db} w={video}/>:
+  mode==='original'?<AudioBatch close={()=>{}} cards={[{id:'keep',term:'食べる'}]} api={{...api,db:{...initial,works:[video],
+    examples:[{card:'keep',id:'empty',work:'tv',sentence:'猫が食べた。',voice:'',pos:10},
+      {card:'keep',id:'full',work:'tv',sentence:'猫が食べた。',voice:'already.wav',pos:10}]}}}/>:
   mode==='reinforce'?<Reinforce close={()=>{}} api={{...api,db:{...initial,
     cards:[{id:'keep',kind:'term',term:'食べる',reading:'たべる',deck:'日本語',definition:'comer',source:'辞書'}],
     reviews:[{card:'keep',grade:1,stamp:123}]}}}/>:
