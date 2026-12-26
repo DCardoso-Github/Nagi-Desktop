@@ -1,7 +1,7 @@
 import './syncEditor.css'
 import { matchBook } from './textTiming'
 import { measureBook, voiceTiming, refineBook, chapterCues, type SyncMeta } from './narration'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
   Captions,
@@ -37,7 +37,11 @@ import {
   type Cue,
 } from './core'
 import { inspect, align, srt, type Hit } from './language'
-import { Modal, type Services } from './ui'
+import { wordKnowledge } from './jlpt'
+import { rankSentences, type Ranked, type Knowledge } from './sentenceIndex'
+import { SentenceChoices } from './LibraryExamples'
+import { High, Modal, type Services } from './ui'
+import { suggestions } from './studyQueue'
 export type Mark = { pos: number; label: string }
 export type AudioChapter = {
   path: string
@@ -126,15 +130,23 @@ export function MarkList({
 }
 export function Inspector({
   sentences,
+  through = Infinity,
+  positions,
   api,
   close,
   open,
 }: {
   sentences: string[]
+  through?: number
+  positions?: number[]
   api: Services
   close: () => void
   open: (h: Hit) => void
 }) {
+  const knowledge = useRef<Knowledge | undefined>(undefined)
+  const [future, includeFuture] = useState(false)
+  const [goal, setGoal] = useState('')
+  const [examples, focus] = useState<{hit:Hit; rows:Ranked[]}>()
   const [data, set] = useState<Hit[] | null>(null),
     [origin, kind] = useState('term'),
     [status, filter] = useState(''),
@@ -145,10 +157,13 @@ export function Inspector({
     Promise.all([
       call<{ term: string; level: string; reading: string }[]>('levels'),
       call<{ term: string }[]>('patterns'),
-      api.db.readerSession ? call<typeof api.db.cards>('readerStudyIndex') : api.db.cards,
+      api.db.readerSession ? call<Pick<typeof api.db,'cards'|'settings'>>('readerStudyIndex',{withSettings:true}) : api.db,
     ])
-      .then(([levels, patterns, cards]) => {
-        if (live) set(inspect(sentences, levels, patterns, cards))
+      .then(([levels, patterns, db]) => {
+        if (!live) return
+        knowledge.current = wordKnowledge(db)
+        setGoal(db.settings.find(x=>x.key==='jlpt.target')?.value || 'N1')
+        set(inspect(sentences, levels, patterns, db.cards, knowledge.current))
       })
       .catch((e) => fail(notifyError(e)))
     return () => {
@@ -156,14 +171,32 @@ export function Inspector({
     }
   }, [])
   const subset = (data || []).filter((h) => h.kind === origin && (!level || h.level.includes(level)))
+  const picks = useMemo(()=>data && knowledge.current && origin==='picks'
+    ? suggestions(data,sentences,future ? Infinity : through,goal,knowledge.current) : [],
+    [data,origin,future,through,goal])
   const showing = subset.filter((h) => !status || h.state === status)
   const [limit, more] = useState(50)
   const total = subset.reduce((n, x) => n + x.count, 0),
     known = subset.filter((x) => x.state === 'Dominado').length
+  function select(hit: Hit) {
+    if (!knowledge.current || !hit.places || hit.count < 2) return open(hit)
+    const rows = rankSentences(hit.places.map(p => ({body:sentences[p.line], line:p.line, hit:p})),hit,knowledge.current)
+    if (!rows.length) return open(hit)
+    focus({hit,rows})
+  }
+  if (examples) return (
+    <Modal title={examples.hit.term + ' · Escolher exemplo'} wide close={close}>
+      <button className="textbtn" onClick={() => focus(undefined)}><ChevronLeft/> Voltar à lista</button>
+      {examples.hit.count > 400 && <small>Primeiras 400 ocorrências</small>}
+      <SentenceChoices rows={examples.rows}
+        source={row => positions ? time(positions[row.line]) : 'Trecho ' + (row.line+1)}
+        choose={row => open({...examples.hit, sentence:row.body, at:row.at, surface:row.surface, line:row.line})}/>
+    </Modal>
+  )
   return (
     <Modal title="Japonês da obra" wide close={close}>
       <div className="switch">
-        {['term', 'grammar'].map((k) => (
+        {['term', 'grammar', 'picks'].map((k) => (
           <button
             key={k}
             className={origin === k ? 'active' : ''}
@@ -172,10 +205,29 @@ export function Inspector({
               chooseLevel('')
             }}
           >
-            {k === 'term' ? 'Vocabulário JLPT' : 'Possíveis construções'}
+            {k === 'term' ? 'Vocabulário JLPT' : k === 'picks' ? 'Sugestões de estudo' : 'Possíveis construções'}
           </button>
         ))}
       </div>
+      {origin==='picks' ? <section className="sentence-choices">
+        <div className="example-heading">
+          <strong>Até cinco palavras novas</strong>
+          {through < sentences.length-1 && <label><input type="checkbox" checked={future}
+            onChange={e=>includeFuture(e.target.checked)}/> Incluir trechos além do meu progresso</label>}
+        </div>
+        <small>Escolha uma palavra para conferir o exemplo e criar um cartão. O indicador i+1 estima que só essa palavra é nova.</small>
+        {!data ? <p>{error || 'Analisando o texto…'}</p> : !picks.length &&
+          <p>Nenhuma palavra nova com leitura identificada neste intervalo.</p>}
+        {picks.map(({hit,places,best,count,onTarget})=>
+          <button key={hit.term} className="example-choice" onClick={()=>select({...hit,places,
+              count:places.length,sentence:best.body,line:best.line,at:best.at,surface:best.surface})}>
+            <strong lang="ja">{hit.term}　{hit.reading}</strong>
+            <High ex={{sentence:best.body,target:best.surface,offset16:best.at}}/>
+            <small>{hit.level}{onTarget?' · Sua meta':''} · {count} {count===1?'trecho':'trechos'}
+              {best.plusOne && <b>i+1</b>}</small>
+            <ChevronRight aria-hidden/>
+          </button>)}
+      </section> : <>
       <div className="line filters">
         <select aria-label="Cartões do trecho" value={status} onChange={(e) => filter(e.target.value)}>
           <option value="">Todos os estágios</option>
@@ -207,10 +259,10 @@ export function Inspector({
           </div>
           <p className="hint">
             A cobertura considera as leituras identificadas no índice. Confirme a leitura e o sentido.
-            Selecione um resultado para criar um cartão na primeira ocorrência.
+            Se houver várias ocorrências, escolha uma frase antes de criar o cartão.
           </p>
           {showing.slice(0, limit).map((h) => (
-            <button key={h.term} className="row widebtn hit" onClick={() => open(h)}>
+            <button key={h.term} className="row widebtn hit" onClick={() => select(h)}>
               <b lang="ja">{h.term}</b>
               <div className="grow">
                 {h.sentence}
@@ -230,6 +282,7 @@ export function Inspector({
           {!showing.length && <p>Nenhum item nesta seleção.</p>}
         </>
       )}
+      </>}
     </Modal>
   )
 }

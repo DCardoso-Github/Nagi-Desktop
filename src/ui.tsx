@@ -542,6 +542,7 @@ export function Flash({
   )
 }
 export function CaptureDialog({
+  initialRef,
   panelDraft,
   cap,
   close,
@@ -549,6 +550,7 @@ export function CaptureDialog({
   anchor,
   reviewRange,
 }: {
+  initialRef?: string
   reviewRange?: Range
   panelDraft?: PanelDraft
   cap: Capture
@@ -753,6 +755,7 @@ export function CaptureDialog({
   if (quick)
     return (
       <MiningPopup
+        initialRef={initialRef}
         mediaControl={mediaControl}
         refresh={refresh}
         cap={cap}

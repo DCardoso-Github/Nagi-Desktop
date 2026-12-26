@@ -1,4 +1,6 @@
 import { Exchange, ExchangeButton } from './Exchange'
+import { ListeningPractice } from './ListeningPractice'
+import { Headphones } from 'lucide-react'
 import { useCardTrash } from './CardTrash'
 import {
   Plus,
@@ -318,6 +320,7 @@ function Options({
 export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Nav }) {
   const { db } = api
   const [importing, showImport] = useState(false)
+  const [practice, listen] = useState(false)
   const [outgoing, exportDeck] = useState<string>()
   const { openTrash, removeDeck, modal } = useCardTrash(api)
   const [rename, setRename] = useState<string>()
@@ -367,6 +370,7 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
   return (
     <section className="deck-home">
       {modal}
+      {practice && <ListeningPractice db={db} close={()=>listen(false)}/>}
       {outgoing && <Exchange api={api} initial={outgoing} close={() => exportDeck(undefined)} />}
       {importing && (
         <Modal title="Importar cartões" close={() => showImport(false)}>
@@ -434,6 +438,9 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
             <button className="secondary" onClick={() => go('Cartões')}>
               <SquareStack /> Explorar cartões
             </button>
+            {!!db.cards.length && <button className="secondary" onClick={()=>listen(true)}>
+              <Headphones/> Treinar escuta
+            </button>}
           </div>
         </section>
         <section className="review-breakdown">

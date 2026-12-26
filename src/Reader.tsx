@@ -2046,12 +2046,17 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       {tool === 'inspect' && (
         <Inspector
           api={api}
+          through={comic || w.status === 'Concluída' ? Infinity : timed
+            ? cues.reduce((last,c,n)=>c.s+delay<=t ? n : last,-1) : i}
+          positions={timed ? cues.map(c => c.s) : undefined}
           close={close}
           sentences={timed ? cues.map((a) => a.body) : comic ? [...(pages[i]?.text || []), body] : lines}
           open={(h) => {
             close()
             if (timed) seek(cues[h.line].s)
-            capture(h.sentence, h.at, comic ? i : h.line, timed ? cues[h.line] : undefined, h)
+            // Let the inspector release its modal guard before opening the card.
+            requestAnimationFrame(() =>
+              capture(h.sentence, h.at, comic ? i : h.line, timed ? cues[h.line] : undefined, h))
           }}
         />
       )}

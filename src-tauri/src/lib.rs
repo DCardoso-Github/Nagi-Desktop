@@ -280,6 +280,10 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "snapshot" => data::snapshot(&c, &dict::db(root)?)?,
         "readerBegin" => reader::begin(&mut c, p)?,
         "readerTerms" => reader::terms(&c, p)?,
+        "readerStudyIndex" if p["withSettings"] == true => json!({
+            "cards": reader::study_index(&c)?,
+            "settings": rows(&c,"SELECT key,value FROM settings WHERE key LIKE 'study:v%' OR key='jlpt.target'",[])?
+        }),
         "readerStudyIndex" => reader::study_index(&c)?,
         "homeSummary" => data::home_summary(&c)?,
         "instant" => review::queue(&c),

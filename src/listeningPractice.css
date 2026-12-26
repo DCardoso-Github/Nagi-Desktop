@@ -1,0 +1,21 @@
+.listening-practice { display: grid; gap: 16px; padding-block: 8px; min-width: 0 }
+.listening-practice > .line select { flex: 1; min-width: 0; max-width: 100% }
+.listening-practice small { color: var(--dim); line-height: 1.5 }
+.listening-practice .ear-prompt {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 190px;
+  padding: 22px;
+  gap: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  border-radius: 18px;
+  background: linear-gradient(140deg, var(--active), var(--soft));
+}
+.ear-prompt > svg { width: 34px; height: 34px; color: var(--accent) }
+.ear-prompt .jp-sentence { font: 500 1.4rem/1.7 var(--jp); line-break: strict }
+.ear-prompt mark { background: transparent; color: var(--accent); font-weight: bold }
+.ear-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px }
+.ear-controls .primary { width: 54px; height: 54px; border-radius: 50%; justify-content: center }
+.listening-practice button[aria-pressed=true] { background: var(--active); color: var(--accent) }

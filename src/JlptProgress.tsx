@@ -24,6 +24,7 @@ import { call, num, notifyError, type Data } from './core'
 import { areas, course, gradeNames, gradeLabel, searchForm, levels, setting, states, type Area, type Syllabus, type Topic } from './jlpt'
 import { Listen, Modal, type Services } from './ui'
 import { eligible } from './reviewQueue'
+import { grammarSightings } from './language'
 
 const status = (t: Topic) => (t.status === states[2] ? 3 : t.status === states[1] ? 2 : t.cards ? 1 : 0)
 const statusNames = ['Faltam', 'No baralho', 'Aprendendo', 'Dominados']
@@ -178,16 +179,10 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
     () => (favorites ? priority.filter((t) => t.area === area) : items),
     [favorites, priority, area, items],
   )
-  const corpus = useMemo(() => db.examples.map((e) => e.sentence).join('\n'), [db])
-  const sightings = useMemo(() => {
-    const found = new Set<string>()
-    if (area === 'Gramática')
-      for (const t of sample) {
-        const phrase = t.term.replace(/[〜～~…]/gu, '').trim()
-        if (phrase.length >= 2 && corpus.includes(phrase)) found.add(t.key)
-      }
-    return found
-  }, [corpus, area, sample])
+  const sightings = useMemo(
+    () => area === 'Gramática' ? grammarSightings(sample,db.examples) : new Set<string>(),
+    [db.examples,area,sample],
+  )
   const query = norm(q)
   const results = useMemo(
     () =>

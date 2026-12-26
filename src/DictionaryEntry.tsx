@@ -3,9 +3,9 @@ import { ChevronDown, Maximize2, Minimize2 } from 'lucide-react'
 import { call, type Entry } from './core'
 import { dictionaryFlow, type Form } from './senseNavigation'
 
-export function useEntry(entries: Entry[]) {
+export function useEntry(entries: Entry[], initialRef = '') {
   const flow = useMemo(() => dictionaryFlow(entries), [entries])
-  const [ref, setRef] = useState('')
+  const [ref, setRef] = useState(initialRef)
   const current = flow.items.find((e) => e.ref === ref) ?? flow.items[0]
   const groupIndex = flow.groups.findIndex((g) => g.source.items.includes(current))
   const group = flow.groups[groupIndex]

@@ -64,6 +64,16 @@ export async function exerciseReader(browser,base){
         }
         if(action==='episodeChapters')return {duration:80,chapters:[{start_time:10,end_time:18,tags:{title:'Opening'}}]}
         if(action==='readerTerms')return {cards:[],examples:[],decks:[{deck:'Imersão'}]}
+        if(action==='readerStudyIndex')return {cards:[],settings:[]}
+        if(action==='levels')return [{term:'練習',reading:'れんしゅう',level:'N5'}]
+        if(location.search==='?examples'){
+          const body='🐈猫が食べた。'
+          if(action==='library' && p.op==='findExamples')return p.includeFuture ?
+            [{work:'tv',kind:'Vídeo',title:'夜',line:1,position:10,body,fileRevision:'rev',processingRevision:7}] : []
+          if(action==='openWork')return {linked:[{s:2,e:4,body:'朝。'},{s:10,e:12,body}],streams:[]}
+          if(action==='lookup')return ['one','two'].map(ref=>({
+            ref,kind:'term',source:ref,definition:ref,term:'食べる',reading:'たべる'}))
+        }
         const linked=['練習を','続ければ、','きっと上手になる。','もう一度やってみよう。','大丈夫だよ。','うん、頑張るよ！','私も一緒に滑る。','ありがとう。'].map((body,i)=>({s:10+i*2,e:12+i*2,body}))
         if(action==='capture'){window.captured=p;localStorage.setItem('test.clip',JSON.stringify(p.clip));return {created:true}}
         if(action==='captureDetails')return JSON.parse(localStorage.getItem('test.clip'))
@@ -120,6 +130,34 @@ export async function exerciseReader(browser,base){
   const button=name=>page.getByRole('button',{name,exact:true})
   const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   try {
+    await go('practice')
+    await button('Só erros').click()
+    await page.getByText('Frase 1 de 1').waitFor()
+    await button('Revelar frase').click()
+    expect(await page.locator('.ear-prompt mark').textContent()).toBe('海')
+    await button('Só erros').click()
+    await button('Ouvir frase').click()
+    await page.waitForFunction(()=>document.querySelector('audio').currentTime>0)
+    await button('Pausar frase').click()
+    await button('Avançar ao fim').click()
+    await page.locator('audio').dispatchEvent('ended')
+    await page.getByText('Frase 2 de 2').waitFor()
+    await button('Pausar frase').click()
+    await button('Revelar frase').click()
+    expect(await page.locator('.ear-prompt mark').textContent()).toBe('猫')
+    await go('examples')
+    await button('Na minha biblioteca').click()
+    await page.getByText(/Nenhum exemplo neste intervalo/).waitFor()
+    await page.getByLabel('Incluir trechos além do meu progresso').check()
+    await page.getByRole('button',{name:'Só i+1 · 1'}).click()
+    expect(await page.locator('.example-choice mark').textContent()).toBe('食べた')
+    await page.locator('.example-choice').click()
+    await button('Adicionar cartão').click()
+    await page.waitForFunction(()=>window.captured)
+    expect(await page.evaluate(()=>window.captured)).toMatchObject({
+      work:'tv',target:'食べた',offset16:4,pos:10,end:12,term:'食べる',reading:'たべる',
+      ref:'two',processingRevision:7,clip:{first:1,track:0,start:9.88,end:12.16},
+    })
     await go('panel')
     const inspect=()=>page.locator('.panel-trigger img').evaluate(async img=>{
       await img.decode()
@@ -226,6 +264,19 @@ export async function exerciseReader(browser,base){
     await shot('ocr')
     await field.press('Enter')
     expect(await page.evaluate(()=>window.selectedHit)).toMatchObject({index:17,start:3,end:5})
+    await go('journey')
+    await page.locator('#seg-0').waitFor()
+    await button('Japonês da obra').click()
+    await button('Sugestões de estudo').click()
+    await page.getByText('Nenhuma palavra nova com leitura identificada neste intervalo.').waitFor()
+    await page.getByLabel('Incluir trechos além do meu progresso').check()
+    await page.locator('.modal .example-choice').filter({hasText:'練習'}).click()
+    await page.locator('.example-choice').filter({hasText:'計画'}).click()
+    await button('Adicionar cartão').click()
+    await page.waitForFunction(()=>window.captured)
+    const selected=await page.evaluate(()=>window.captured)
+    expect(selected.sentence).toContain('練習の計画')
+    expect(selected.sentence.slice(selected.offset16,selected.offset16+2)).toBe('練習')
     await go('journey')
     await page.locator('#seg-0').waitFor()
     const searchWord=async()=>{

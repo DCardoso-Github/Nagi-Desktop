@@ -32,6 +32,7 @@ import { Type } from 'lucide-react'
 import { LookPanel, styleLook, useLook } from './Appearance'
 
 type Props = {
+  initialRef?: string
   mediaControl?: import('react').ReactNode
   refresh: () => Promise<void>
   cap: Capture
@@ -215,6 +216,7 @@ export function MiningPopup(props: Props) {
 }
 
 function Pane({
+  initialRef,
   mediaControl,
   reviewRange,
   cap,
@@ -261,7 +263,7 @@ function Pane({
     () => (nested ? nested.entries : rows.filter((e) => !grammar || e.kind === 'grammar')),
     [nested, rows, grammar],
   )
-  const view = useEntry(entries)
+  const view = useEntry(entries, nested ? '' : initialRef)
   const { forms, form, groups, groupIndex, items, current, pick } = view
   const spans = useMemo(() => {
     const matches = new Map<string, Entry>()
@@ -270,7 +272,7 @@ function Pane({
     }
     return Array.from(matches)
   }, [forms])
-  const [single, setSingle] = useState('')
+  const [single, setSingle] = useState(nested ? '' : initialRef || '')
   const specific = !!current && current.ref === single
   const chosen = useMemo(
     () => (!current || specific ? current : wholeArticle(groups[groupIndex].source.items)),

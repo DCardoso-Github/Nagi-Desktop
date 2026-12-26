@@ -5,6 +5,8 @@ import { ClipDetails } from '../src/ClipDetails'
 import {saveTracks} from '../src/Tracks'
 import '../src/mining.css'
 import { ReaderSearch } from '../src/ReaderSearch'
+import { LibraryExamples } from '../src/LibraryExamples'
+import { ListeningPractice } from '../src/ListeningPractice'
 import { MangaReader } from '../src/MangaReader'
 // Component fixture served by Vite only during the Edge integration test.
 import { useState,useEffect } from 'react'
@@ -125,6 +127,13 @@ if(mode==='interval'){
 }
 const oldVideos=[1,2].map(n=>({...video,kind:'Vídeo',id:'old'+n,part:n,metadata:JSON.stringify({mal:20})}))
 createRoot(document.getElementById('root')).render(
+  mode==='practice'?<ListeningPractice close={()=>{}} db={{...initial,
+    cards:[{id:'a',term:'海',reading:'うみ',deck:'日本語'},{id:'b',term:'猫',deck:'日本語'}],
+    examples:['猫です。','海です。'].map((sentence,i)=>({id:String(i),card:i?'a':'b',sentence,
+      target:sentence[0],offset16:0,voice:'/scripts/fixtures/Umibe.wav'})),
+    reviews:[{card:'a',grade:1,stamp:123}]}}/>:
+  mode==='examples'?<LibraryExamples entry={{term:'食べる',reading:'たべる',ref:'two',kind:'term'}}
+    api={{...api,db:{...api.db,settings:[{key:'study:v猫|ねこ',value:'Dominado'}]}}}/>:
   mode==='chapters'?<ChapterActions work={oldVideos[0]} items={oldVideos} db={initial}/>:
   mode==='cloud'?<div style={{padding:24}} className="n-settings"><div className="n-heading"><h1>Configurações</h1></div><SettingsNav panel={8} choose={()=>{}}/><div className="settings-content stack"><CloudSync api={demoApi}/></div></div>:
   mode==='origin'?<div style={{padding:32,maxWidth:500}}><ClipDetails example="test"/></div>:

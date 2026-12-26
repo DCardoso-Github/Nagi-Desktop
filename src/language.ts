@@ -1,5 +1,7 @@
 import type { Card, Cue } from './core'
 import { mastery } from './core'
+import type { Knowledge } from './sentenceIndex'
+import { termScanner } from './studyQueue'
 export type Level = { term: string; reading: string; level: string }
 export type Phrase = { term: string; surface: string; at: number }
 const variants: [RegExp, string][] = [
@@ -11,6 +13,9 @@ const variants: [RegExp, string][] = [
   [/(?:て|で)(?:いる|いた|います|いました)/gu, 'ている'],
   [/(?:なくちゃ|なきゃ|なければ)(?:いけない|ならない)/gu, 'なければならない'],
   [/(?:ちゃ|じゃ)(?:だめ|いけない)|(?:て|で)はいけない/gu, 'てはいけない'],
+  [/ことにし(?:ました|ます|た|よう)/gu, 'ことにする'],
+  [/ようにな(?:った|って|りました|ります)/gu, 'ようになる'],
+  [/しか(?!し)[^。！？!?\n]{1,18}?(?:ない|なかった|ません(?:でした)?)/gu, 'しか〜ない'],
 ]
 export function grammarIndex(patterns: { term: string }[]) {
   const known = new Set(patterns.map((x) => x.term))
@@ -35,37 +40,30 @@ export function grammarIndex(patterns: { term: string }[]) {
     return out.sort((a, b) => b.surface.length - a.surface.length || a.at - b.at)
   }
 }
-function forms(s: string) {
-  const out = [s]
-  const rules = [
-    ['ました', 'る'],
-    ['ます', 'る'],
-    ['ない', 'る'],
-    ['かった', 'い'],
-    ['くて', 'い'],
-    ['いた', 'く'],
-    ['いて', 'く'],
-    ['いだ', 'ぐ'],
-    ['った', 'う'],
-    ['った', 'る'],
-    ['って', 'う'],
-    ['んで', 'む'],
-    ['んだ', 'む'],
-    ['んだ', 'ぶ'],
-    ['した', 'す'],
-    ['きます', 'く'],
-    ['きました', 'く'],
-    ['みました', 'む'],
-    ['ります', 'る'],
-    ['た', 'る'],
-    ['て', 'る'],
-  ]
-  for (const [suffix, end] of rules)
-    if (s.endsWith(suffix) && s.length > suffix.length) out.push(s.slice(0, -suffix.length) + end)
-  if (s === '行った' || s === '行って') out.push('行く')
-  return out
+// JLPT headings can contain several spellings of one construction. Resolve
+// them back to the original topic without counting across example boundaries.
+export function grammarSightings(topics: {term:string; key:string}[], examples: {sentence:string}[]) {
+  const keys = new Map<string, Set<string>>()
+  for (const topic of topics) {
+    for (const alternative of topic.term.split(/[/／]/u)) {
+      const term = alternative.trim().replace(/^[〜～~…]+/u, '').replace(/[～~…]/gu, '〜')
+      if (term.length < 2) continue
+      const group = keys.get(term) || new Set<string>()
+      group.add(topic.key)
+      keys.set(term, group)
+    }
+  }
+  const scan = grammarIndex(Array.from(keys.keys(), term => ({term})))
+  const found = new Set<string>()
+  for (const example of examples) {
+    for (const hit of scan(example.sentence))
+      for (const key of keys.get(hit.term) || []) found.add(key)
+    if (found.size === topics.length) break
+  }
+  return found
 }
 export type Hit = Phrase & {
+  places?: {line:number; at:number; surface:string}[]
   reading?: string
   uncertain?: boolean
   line: number
@@ -80,15 +78,9 @@ export function inspect(
   levels: Level[],
   patterns: { term: string }[],
   cards: Card[],
+  context?: Knowledge,
 ) {
-  const index = new Map<string, Level[]>(),
-    heads = new Set<string>()
-  for (const x of levels) {
-    const items = index.get(x.term) || []
-    items.push(x)
-    index.set(x.term, items)
-    heads.add(x.term[0])
-  }
+  const scanTerms = termScanner(levels)
   const scan = grammarIndex(patterns),
     hits = new Map<string, Hit>()
   const states = new Map<string, Card[]>()
@@ -96,53 +88,33 @@ export function inspect(
     const k = c.kind + ':' + c.term
     states.set(k, [...(states.get(k) || []), c])
   }
-  const segmenter = new Intl.Segmenter('ja', { granularity: 'word' })
   sentences.forEach((sentence, line) => {
-    const add = (p: Phrase, kind: string, level: string) => {
+    const add = (p: Phrase, kind: string, level: string, reading?: string) => {
       const k = kind + ':' + p.term,
         existing = hits.get(k)
       if (existing) {
         existing.count++
+        if (existing.places && existing.places.length < 400)
+          existing.places.push({line, at:p.at, surface:p.surface})
         return
       }
-      const readings = [...new Set((index.get(p.term) || []).map((l) => l.reading).filter(Boolean))]
-      const reading = kind === 'term' && readings.length === 1 ? readings[0] : undefined
       const uncertain = kind === 'term' && !reading
       const saved = (states.get(k) || []).filter(
         (c) => kind !== 'term' || (!!reading && c.reading === reading),
       )
       const state = uncertain
         ? 'Leitura incerta'
-        : saved.some((c) => mastery(c) === 'Dominado')
+        : (context && kind === 'term' ? context.state(p.term, reading) === 'known'
+          : saved.some((c) => mastery(c) === 'Dominado'))
           ? 'Dominado'
           : saved.length
             ? 'Com cartão'
             : 'Sem cartão'
-      hits.set(k, { ...p, kind, reading, uncertain, level, state, line, sentence, count: 1 })
+      const places = context ? [{line,at:p.at,surface:p.surface}] : undefined
+      hits.set(k, { ...p, kind, reading, uncertain, level, state, line, sentence, count: 1, places })
     }
     for (const p of scan(sentence)) add(p, 'grammar', '')
-    let consumed = 0
-    for (const seg of segmenter.segment(sentence)) {
-      if (seg.index < consumed) continue
-      if (!seg.isWordLike || !heads.has(seg.segment[0])) continue
-      const at = seg.index
-      const max = Math.min(12, sentence.length - at)
-      let match = false
-      for (let n = max; n >= seg.segment.length && !match; n--) {
-        const surface = sentence.slice(at, at + n)
-        if (n > seg.segment.length && !index.has(surface) && !/[たてだすい]$/.test(surface)) continue
-        for (const term of forms(surface)) {
-          const found = index.get(term)
-          if (!found) continue
-          if (term !== surface && n > seg.segment.length + 5) continue
-          if (!/[\p{Script=Han}\p{Script=Katakana}]/u.test(term) && term.length === 1) continue
-          add({ term, surface, at }, 'term', [...new Set(found.map((x) => x.level))].join(' / '))
-          consumed = at + n
-          match = true
-          break
-        }
-      }
-    }
+    scanTerms(sentence, p => add(p,'term',p.level,p.reading))
   })
   return [...hits.values()].sort((a, b) => b.count - a.count || a.line - b.line)
 }

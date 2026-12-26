@@ -1,4 +1,5 @@
 import { mastery, type Data } from './core'
+import { knowledge } from './sentenceIndex'
 import snapshot from './study-reference.txt?raw'
 import raw from './lessons.txt?raw'
 export const levels = ['N5', 'N4', 'N3', 'N2', 'N1']
@@ -56,6 +57,20 @@ export function grammarLevel(definition: string) {
   return norm(definition).match(
     /(?:JLPT|日本語能力試験)(?:\s*レベル)?[\s\]】・:【\[]*N\s*([1-5])\b/i,
   )?.[1]
+}
+export function wordKnowledge(db: Pick<Data, 'cards' | 'settings'>) {
+  const catalog = reference ??= JSON.parse(snapshot) as Reference
+  const manual = new Map(db.settings.map(s => [s.key, s.value]))
+  const words = catalog.words.map(([,term,reading]) => ({term,reading, known:false}))
+  for (const card of db.cards) {
+    if (card.kind === 'term')
+      words.push({term:card.term, reading:card.reading, known:mastery(card) === 'Dominado'})
+  }
+  for (const w of words) {
+    const state = manual.get('study:v' + wordKey(w))
+    if (state) w.known = state === 'Dominado'
+  }
+  return knowledge(words)
 }
 export function course(db: Data, index?: Syllabus) {
   const catalog = reference ??= JSON.parse(snapshot) as Reference

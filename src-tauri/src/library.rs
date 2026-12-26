@@ -1031,6 +1031,27 @@ pub fn action(
             tx.commit()?;
             return Ok(json!(n == 1));
         }
+        "findExamples" => {
+            let stem = required(p, "stem")?.trim();
+            let term = required(p, "term")?.trim();
+            ensure!(!term.is_empty() && !stem.is_empty(), "Escolha um termo.");
+            // Apply progress and availability before the limit. The client
+            // checks inflections against the original, unmodified text.
+            return rows(c, "SELECT p.work,w.title,w.kind,p.position,p.body,p.line,
+                    f.digest AS fileRevision,j.revision AS processingRevision
+                FROM passages p JOIN works w ON w.id=p.work
+                JOIN files f ON f.work=w.id JOIN jobs j ON j.work=w.id
+                WHERE f.online=1 AND j.state='done'
+                AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)
+                AND (?1 OR w.status='Concluída' OR
+                    (p.position<=w.position AND (w.position>0 OR EXISTS(
+                        SELECT 1 FROM sessions s WHERE s.work=w.id AND s.seconds>0))))
+                AND (instr(p.body,?2)>0 OR (?2<>?3 AND instr(p.body,?3)>0)
+                     OR (?4<>'' AND instr(p.body,?4)>0))
+                AND length(p.body)<=2000
+                ORDER BY w.changed DESC,p.work,p.line LIMIT 401",
+                params![p["includeFuture"] == true, stem, term, text(p,"readingStem")]);
+        }
         "find" => {
             let query = required(p, "query")?.trim();
             return rows(

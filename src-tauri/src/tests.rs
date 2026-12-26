@@ -528,7 +528,18 @@ fn passages_rebuilt_only_for_current_revision() -> Result<()> {
     let old = json!({"op":"finish","work":w,"revision":job["revision"],"state":"done","lines":[{"body":"朝"},{"body":"海と空"}]});
     assert_eq!(op(old.clone())?, true);
     assert_eq!(op(json!({"op":"find","query":"海"}))?[0]["position"], 1.0);
+    let examples = json!({"op":"findExamples","stem":"海","term":"海"});
+    assert_eq!(op(examples.clone())?, json!([]));
+    let all = json!({"op":"findExamples","stem":"海","term":"海","includeFuture":true});
+    let matches = op(all.clone())?;
+    assert_eq!(matches[0]["line"], 1);
+    assert_eq!(matches[0]["processingRevision"], job["revision"]);
+    let c = data::open(&root)?;
+    c.execute("UPDATE works SET position=1 WHERE id=?",[w.as_str().unwrap()])?;
+    assert_eq!(op(examples)?, matches);
+    assert_eq!(op(json!({"op":"findExamples","term":"あさ","stem":"あさ","readingStem":"朝"}))?[0]["line"], 0);
     op(json!({"op":"retry","work":w}))?;
+    assert_eq!(op(all)?, json!([]));
     let new = op(json!({"op":"next"}))?;
     assert_eq!(op(old)?, false);
     op(

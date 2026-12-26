@@ -111,6 +111,7 @@ import {
 import { Reader } from './Reader'
 import { ChapterOrder, type AudioChapter } from './Sessions'
 import { Flash, High, Modal, iconOf, Listen, type Services } from './ui'
+import { LibraryExamples } from './LibraryExamples'
 import { MotionConfig, motion } from 'motion/react'
 import { Provider } from '@radix-ui/react-tooltip'
 import { WindowBar, Finder, Tip } from './Window'
@@ -765,6 +766,9 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
                     term={currentEntry.term}
                     reading={currentEntry.reading}
                   />
+                )}
+                {currentEntry.kind === 'term' && (
+                  <LibraryExamples key={currentEntry.ref} entry={currentEntry} api={api} />
                 )}
                 <DictionaryFlow
                   forms={view.forms}
