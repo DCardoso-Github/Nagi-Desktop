@@ -1,7 +1,9 @@
 import {SavedLines,NextPart} from './SavedLines'
 import {bubbleIssue,draftAt,sequence as seriesSequence} from './preparation'
 import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
-import { SkipChapter, useReport } from './ChapterControls'
+import { captionAt } from './practiceLab'
+import { wordKnowledge } from './jlpt'
+import { ChapterTools, SkipChapter, useReport } from './ChapterControls'
 import {registerReading} from './WindowBehavior'
 import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
 import { adjacentCue } from './subtitleSync'
@@ -416,6 +418,13 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   const numPages = pdf?.numPages ?? pages.length
   const index = cues.findIndex((c) => t >= c.s + delay && t < c.e + delay)
   const cue = cues[index]
+  const [caption,setCaption]=useState('normal')
+  const [showLine,revealLine]=useState(-1)
+  const [mask,setMask]=useState(false)
+  useEffect(()=>{revealLine(-1)},[index,caption,cues])
+  const vocab=useMemo(()=>caption==='novel'?wordKnowledge(api.db):undefined,[caption,api.db])
+  const shown=useMemo(()=>captionAt(caption,cues,index,t-delay,showLine,vocab),
+    [caption,cues,index,caption==='after'?t:0,delay,showLine,vocab])
   const [bounds, markLines] = useState<Bounds>()
   useEffect(() => { markLines(undefined) }, [cues, panel, w.id])
   const excerpt = useMemo(() => panel ? joinedCues(cues, bounds) : undefined,[panel, cues, bounds])
@@ -1083,9 +1092,9 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     seconds(el.currentTime)
   }
   const rounds = [
-    { label: 'Ouvir sem texto', rate: 0.85, hidden: true },
-    { label: 'Conferir a legenda', rate: 1, hidden: false },
-    { label: 'Repetir em voz alta', rate: 0.9, hidden: false },
+    { label: 'Ouvir sem texto', rate: 0.75, hidden: true },
+    { label: 'Conferir a legenda', rate: 0.85, hidden: false },
+    { label: 'Repetir em voz alta', rate: 0.95, hidden: false },
     { label: 'Ouvir de novo', rate: 1, hidden: true },
   ]
   const [drill, train] = useState<{
@@ -1095,6 +1104,17 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     original: number
     replayed: boolean
   } | null>(null)
+  useEffect(()=>{
+    if(!timed||hidden||drill||drawer||tool||dialog||index<0||caption==='normal')return
+    function reveal(e:KeyboardEvent){
+      if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.key.toLowerCase()!=='v'||
+        (e.target as HTMLElement)?.closest?.('input,select,textarea,[contenteditable]')||document.querySelector('.minipop,[role=dialog]'))return
+      e.preventDefault()
+      revealLine(index)
+    }
+    window.addEventListener('keydown',reveal)
+    return ()=>window.removeEventListener('keydown',reveal)
+  },[timed,hidden,drill,drawer,tool,dialog,index,caption])
   function startRound(step: number, from: number) {
     const el = screen.current
     if (!el || !cues[from]) return
@@ -1625,14 +1645,19 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
               previous={cues.length ? () => sibling(-1) : undefined}
               next={cues.length ? () => sibling(1) : undefined}
             >
+              {mask&&!listening&&<div className="caption-mask" aria-hidden="true"/>}
               <div
                 className={'subline' + (subLook.backdrop ? ' backed' : '')}
                 style={styleLook(subLook)}
               >
-                {hidden ? null : drill && rounds[drill.step].hidden ? (
+                {hidden && !drill ? null : drill && rounds[drill.step].hidden ? (
                   <span className="faint">Escuta sem legenda</span>
-                ) : cue ? (
+                ) : drill&&cue ? (
                   clickable(cue.body)
+                ) : !drill&&cues[shown] ? (
+                  clickable(cues[shown].body,shown,cues[shown])
+                ) : cue&&!drill ? (
+                  <button className="show-caption" onClick={e=>{e.stopPropagation();revealLine(index)}}>Revelar · V</button>
                 ) : cues.length ? (
                   listening ? (
                     <span className="faint">Aguardando a próxima fala</span>
@@ -1654,7 +1679,20 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             </Player>
             {drawer === 'tracks' && (
               <TrackMenu
-                timing={!listening && !hidden && !changingSub && !switching && originalCues.length > 0 &&
+                study={<>
+                <div className="caption-tools">
+                  <label>Legenda de estudo
+                    <select aria-label="Legenda de estudo" value={caption} disabled={!!drill} onChange={e=>{setCaption(e.target.value);if(hidden&&cues.length)setVisibility(true)}}>
+                      <option value="normal">Normal</option><option value="novel">Só novidades</option>
+                      <option value="after">Após a fala</option><option value="manual">Sob demanda</option>
+                    </select>
+                  </label>
+                  {caption!=='normal'&&<small>Pressione V para revelar a fala atual.</small>}
+                  {!listening&&<label><input type="checkbox" checked={mask} onChange={e=>setMask(e.target.checked)}/> Cobrir legenda gravada no vídeo</label>}
+                </div>
+                {!listening&&<ChapterTools w={w} db={api.db} media={screen} jump={moveTo}/>}
+              </>}
+              timing={!listening && !hidden && !changingSub && !switching && originalCues.length > 0 &&
                   <SubtitleTiming key={timing.key + ':' + audio} id={w.id} rows={originalCues} streams={streams}
                     track={selected} audio={audio} current={timing.current} apply={next=>{
                       timing.save(next)

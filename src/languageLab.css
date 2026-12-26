@@ -1,0 +1,33 @@
+.recall {font-size:13px;line-height:1.45;padding:6px 4px 8px;min-width:0}
+.recall-row,.ear-extra {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.recall .recall-row>* {flex:1 1 auto;width:auto;min-width:0}
+.recall select,.recall button,.ear-extra button,.ear-extra select,.ear-extra input {border:1px solid #9178dc40;background-color:#9671ef10;color:inherit;padding:6px 9px;min-height:32px;max-width:100%;border-radius:9px;font-size:13px;line-height:1.35}
+.recall select option,.ear-extra select option {background:Canvas;color:CanvasText}
+.recall summary {font-weight:600;cursor:pointer;margin-top:6px;overflow-wrap:anywhere}
+.recall-inside {display:grid;gap:8px;padding:10px;border-radius:12px;background:#9274e610;overflow-wrap:anywhere}
+.recall-inside label {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.recall input[type=checkbox] {width:17px;height:17px;accent-color:#8055df}
+.recall ol {padding-left:1.5rem;margin-block:8px}
+.recall li {margin-bottom:4px}
+.recall input:not([type=checkbox]) {max-width:100%;margin-bottom:6px}
+.recall small {display:block;margin-top:6px}
+.recall [hidden],.recall-blind .popword rt,.recall-blind .popword small,.recall-blind .lexform,.recall-blind .poplist>:not(.recall),#entries.recall-blind .result {display:none!important}
+.ear-extra {margin:8px 0}
+.ear-extra input,.ear-extra select {min-width:95px;flex:1 1 110px}
+.ear-extra [aria-pressed=true] {background:#8960eb27;border-color:#825bdb}
+.mark-editor,.caption-tools {border:1px solid #9789da47;border-radius:12px;padding:10px;margin:6px 0;font-size:14px;line-height:1.5}
+.mark-editor summary {cursor:pointer;font-weight:650}
+.mark-editor small,.caption-tools label,.mark-editor [role=status] {display:block;margin:6px 0}
+.mark-editor select,.caption-tools select {display:block;width:100%;margin:6px 0}
+.mark-editor .mark-row {display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:7px 0}
+.mark-editor .mark-row input[type=range] {width:100%;flex:1 0 100%;accent-color:#a889fc}
+.mark-editor .mark-row input[type=number] {min-width:0;width:90px;flex:1}
+.mark-editor button,.mark-editor input[type=number],.mark-editor select,.caption-tools select {color:inherit;background:#9c8ae11c;border:1px solid #a493dc50;border-radius:8px;padding:7px 9px;font:inherit;min-height:32px}
+.mark-editor [data-hint][hidden] {display:none}
+.mark-editor option,.caption-tools option {background:#242333;color:white}
+.mark-editor button:hover,.mark-editor [data-save] {background:#8f67ef63}
+.caption-tools input[type=checkbox] {width:16px;vertical-align:middle;accent-color:#a988fc}
+.caption-mask {position:absolute;left:5%;width:90%;bottom:7%;height:19%;border-radius:10px;background:#101019;pointer-events:none}
+.show-caption,.undo-skip {border:1px solid #ffffff45;border-radius:10px;padding:9px 14px;font:600 14px system-ui;background:#141323e8;color:white;pointer-events:auto}
+.undo-skip {position:absolute;left:4%;bottom:25%;z-index:6}
+.reader.video-room .cinema .subline .show-caption {pointer-events:auto;text-shadow:none;-webkit-text-stroke:0}

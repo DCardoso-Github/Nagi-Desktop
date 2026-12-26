@@ -124,7 +124,7 @@ export function createChapterIndex(invoke, storage) {
         })))
       }
     }
-    const item = {sig:signature(job), marks, sections:chapterList(probe,marks), issue}
+    const item = {sig:signature(job), duration, original:fileSections(probe), marks, sections:chapterList(probe,marks), issue}
     const key = prefix + job.id
     try {
       storage.setItem(key, JSON.stringify(item))

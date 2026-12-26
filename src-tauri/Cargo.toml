@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.24.18"
+version = "0.24.19"
 edition = "2024"
 default-run = "nagi"
 
@@ -40,7 +40,7 @@ percent-encoding = "2"
 sha1 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = {version="0.61",features= ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory"] }
+windows-sys = {version="0.61",features= ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory"] }
 
 [profile.dev]
 debug = 0

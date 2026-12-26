@@ -120,6 +120,7 @@ export function initialTracks(
   }
 }
 type Props = {
+  study?: React.ReactNode
   timing?: React.ReactNode
   streams: Stream[]
   audio: number
@@ -138,6 +139,7 @@ type Props = {
 }
 export function TrackMenu({
   timing,
+  study,
   streams,
   audio,
   sub,
@@ -180,6 +182,7 @@ export function TrackMenu({
         </button>
       </div>
       <div className="track-body">
+        {study}
         <div className="track-head">
           <AudioLines />
           Áudio <small>{audioRows.length}</small>

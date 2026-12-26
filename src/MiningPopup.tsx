@@ -1,3 +1,6 @@
+import {mountRecall} from './recallPanel'
+import {preferences,profileRows} from './recallTools'
+import './languageLab.css'
 import { deckGroups } from './deckGroups'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -259,10 +262,11 @@ function Pane({
   const panel = useRef<HTMLDivElement>(null),
     list = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
-  const entries = useMemo(
-    () => (nested ? nested.entries : rows.filter((e) => !grammar || e.kind === 'grammar')),
-    [nested, rows, grammar],
-  )
+  const [profile,changeProfile]=useState(()=>preferences(localStorage).profile)
+  const recall=useRef<HTMLDivElement>(null)
+  const baseRows=useMemo(()=>nested?nested.entries:rows.filter(e=>!grammar||e.kind==='grammar'),[nested,rows,grammar])
+  const filtered=useMemo(()=>profileRows(baseRows,profile),[baseRows,profile])
+  const entries=filtered.length?filtered:baseRows
   const view = useEntry(entries, nested ? '' : initialRef)
   const { forms, form, groups, groupIndex, items, current, pick } = view
   const spans = useMemo(() => {
@@ -318,6 +322,13 @@ function Pane({
   const text = nested ? current?.surface || nested.query : current ? context(current).target : target
   const word = current?.term || text,
     read = current?.kind === 'kanji' ? word : form?.reading || word
+  useEffect(()=>{
+    if(!active||!current||!recall.current||!panel.current)return
+    const host=panel.current
+    const dispose=mountRecall(recall.current,{term:word,surface:text,work:nested?'':cap.work.id,
+      cards:db.cards,examples:db.examples,change:changeProfile,mask:v=>host.classList.toggle('recall-blind',v)})
+    return ()=>{dispose();host.classList.remove('recall-blind')}
+  },[word,text,cap.work.id,profile,active,!!current,db.cards,db.examples,nested])
   const savedVoice = match?.card && !match.card.word_synth && match.card.word_audio
   const audio = usePronunciation(
     word,
@@ -385,6 +396,12 @@ function Pane({
         (e.target instanceof HTMLElement && e.target.matches('input,textarea'))
       )
         return
+      if (e.target instanceof Element&&e.target.closest('.recall'))return
+      if (e.code==='KeyR'&&current){
+        e.preventDefault()
+        recall.current?.querySelector<HTMLButtonElement>('.recall-row button')?.click()
+        return
+      }
       if (items.length && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault()
         e.stopPropagation()
@@ -600,6 +617,8 @@ function Pane({
         {!nested&&mediaControl}
       </div>
       <div className="poplist" ref={list}>
+        {current&&<div ref={recall}/>}
+        {!!baseRows.length&&!filtered.length&&<small>Sem resultado neste perfil. Exibindo as fontes ativas.</small>}
         {article}
         {!forms.length && (
           <div className="lexempty" role="status">

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useReducer, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { ChevronDown, Clapperboard, ScanLine, SkipForward } from 'lucide-react'
 import { call, time, type Data, type Work } from './core'
-import { partOf } from './series'
+import { adjusted, origin, chapterEditor } from './chapterEdit'
+import { collections, partOf } from './series'
 import { meta } from './Catalog'
 import { activeChapter, chapterName, createChapterIndex, type Job } from './episodeChapters.js'
 import './episodeChapters.css'
@@ -41,12 +42,36 @@ export function useReport(w: Work, db: Data, playing = false) {
   useEffect(() => {
     const unsubscribe = index.subscribe(refresh)
     window.addEventListener('storage', refresh)
+    window.addEventListener('nagi-chapters', refresh)
     return () => {
       unsubscribe()
       window.removeEventListener('storage', refresh)
+      window.removeEventListener('nagi-chapters', refresh)
     }
   }, [])
-  return useMemo(() => index.read(task), [task, version])
+  return useMemo(() => adjusted(task,index.read(task)), [task, version])
+}
+
+export function ChapterTools({w,db,media,jump}:{w:Work;db:Data;media:{current:{duration:number;currentTime:number}|null};jump:(t:number)=>void}){
+  const root=useRef<HTMLDivElement>(null)
+  const seek=useRef(jump)
+  seek.current=jump
+  useEffect(()=>{
+    const task=job(w,enabled(db))
+    chapterEditor(root.current!,{
+      job:task,raw:()=>index.read(task),
+      position:()=>media.current?.currentTime||0,duration:()=>media.current?.duration||0,
+      peers:()=>{
+        const series=collections(db.works,db.settings).find(g=>g.items.some(v=>v.id===w.id))
+        return (series?.items||[]).filter(v=>v.id!==w.id&&available(v)).map(v=>{
+          const key=job(v,enabled(db))
+          return adjusted(key,index.read(key))
+        })
+      },
+      jump:t=>seek.current(t),changed:()=>window.dispatchEvent(new Event('nagi-chapters'))
+    })
+  },[w.id,w.path,w.fileRevision,db.works,media])
+  return <div ref={root}/>
 }
 
 export function SkipChapter({
@@ -62,20 +87,29 @@ export function SkipChapter({
 }) {
   const report = useReport(work, db)
   const mark = activeChapter(report?.marks || [], t)
-  if (!mark) return null
-  return (
+  const [back,remember]=useState<number>()
+  useEffect(()=>{
+    if(back==null)return
+    const timer=setTimeout(()=>remember(undefined),6500)
+    return ()=>clearTimeout(timer)
+  },[back])
+  return <>
+    {back!=null&&<button className="undo-skip" onClick={e=>{e.stopPropagation();remember(undefined);jump(back)}}>Desfazer pulo</button>}
+    {mark&&(
     <button
       type="button"
       className="episode-skip"
       onClick={(event) => {
         event.stopPropagation()
+        remember(t)
         jump(mark.end)
       }}
-      title={'Ir para ' + time(mark.end)}
+      title={origin(mark)+' · Ir para ' + time(mark.end)}
     >
       <SkipForward size={18} /> Pular {chapterName(mark.type).toLowerCase()}
     </button>
-  )
+    )}
+  </>
 }
 
 export function ChapterActions({ work, items, db }: { work: Work; items: Work[]; db: Data }) {
@@ -138,7 +172,7 @@ export function ChapterActions({ work, items, db }: { work: Work; items: Work[];
           ) : null}
           {marks.map((m) => (
             <small key={m.type}>
-              {chapterName(m.type)} · {m.source === 'file' ? 'No arquivo' : m.source === 'estimate' ? 'Estimativa local' : 'AniSkip'}
+              {chapterName(m.type)} · {m.source === 'personal' ? origin(m) : m.source === 'file' ? 'No arquivo' : m.source === 'estimate' ? 'Estimativa local' : 'AniSkip'}
             </small>
           ))}
           {available(work) &&

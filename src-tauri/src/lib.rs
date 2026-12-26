@@ -11,6 +11,8 @@ mod updates;
 mod storage;
 mod data;
 mod card_care;
+#[cfg(windows)]
+mod listen_keys;
 mod reader;
 mod editorial;
 #[cfg(test)]
@@ -410,6 +412,11 @@ async fn request(
     payload: Value,
 ) -> Result<Value, String> {
     let label = window.label().to_string();
+    #[cfg(windows)]
+    if action=="listenKeys" {
+        listen_keys::set(&app,&label,payload["on"]==true)?;
+        return Ok(Value::Bool(true));
+    }
     if action == "background" {
         if label != "main" { return Err("Use a janela principal.".into()); }
         return tauri::async_runtime::spawn_blocking(move || {
@@ -544,7 +551,10 @@ pub fn run() {
                 let app = window.app_handle().clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     #[cfg(windows)]
-                    mpv::shutdown(&label);
+                    {
+                        let _=listen_keys::set(&app,&label,false);
+                        mpv::shutdown(&label);
+                    }
                     app.state::<desktop::Audio>().release(&app, &label, None);
                 });
             }

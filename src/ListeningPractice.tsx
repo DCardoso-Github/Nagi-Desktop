@@ -6,6 +6,10 @@ import { High, Modal } from './ui'
 import { playMedia, pauseMedia } from './audioFocus'
 import { prepareSpeech } from './leveling'
 import { listeningQueue } from './studyQueue'
+import { call, notifyError } from './core'
+import { listen } from '@tauri-apps/api/event'
+import { wordKnowledge } from './jlpt'
+import { filterClips, marked, toggleMark } from './practiceLab'
 import './listeningPractice.css'
 
 function Dictation({ex,card}:{ex:Example;card:Card}) {
@@ -48,8 +52,45 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   const media = useRef<HTMLAudioElement>(null)
   const serial = useRef(0)
   const resume = useRef(false)
-  const queue = useMemo(()=>listeningQueue(db.cards,db.examples,db.reviews,deck,errors),
-    [db.cards,db.examples,db.reviews,deck,errors])
+  const [topic,search] = useState('')
+  const [count,limit] = useState('')
+  const [only,saved] = useState(false)
+  const [later,mark] = useState(()=>marked(localStorage))
+  const [global,enable] = useState(false)
+  const [warning,warn] = useState('')
+  const [broken,missing] = useState<Set<string>>(new Set())
+  const root = useRef<HTMLElement>(null)
+  useEffect(()=>{
+    let live=true
+    call<string[]>('inspectCards').then(rows=>{
+      if(live && Array.isArray(rows))missing(new Set(rows))
+    }).catch(()=>{})
+    return ()=>{live=false}
+  },[db.examples])
+  useEffect(()=>{
+    if(!global)return
+    let live=true
+    const unlisten=listen<number>('listen-key',({payload})=>{
+      if(live)root.current?.querySelectorAll<HTMLButtonElement>('.ear-controls button')[payload-1]?.click()
+    })
+    unlisten.then(()=>live?call('listenKeys',{on:true}):undefined).catch(e=>{
+      if(live){enable(false);warn(notifyError(e))}
+    })
+    return ()=>{
+      live=false
+      void unlisten.then(stop=>stop()).catch(()=>{})
+      void call('listenKeys',{on:false}).catch(()=>{})
+    }
+  },[global])
+  const lex = useMemo(()=>count?wordKnowledge(db):undefined,[db,!!count])
+  const candidates = useMemo(()=>{
+    const titles=new Map(db.works.map(w=>[w.id,w.title]))
+    return listeningQueue(db.cards,db.examples,db.reviews,deck,errors)
+      .filter(({ex})=>!broken.has('voice:'+ex.id))
+      .map(row=>({...row,title:titles.get(row.ex.work)}))
+  },[db,deck,errors,broken])
+  const queue = useMemo(()=>filterClips(candidates,topic,count,later,only,lex),
+    [candidates,topic,count,later,only,lex])
   const decks = useMemo(()=>[...new Set(db.cards.map(c=>c.deck))].sort(),[db.cards])
   const current = Math.min(index,queue.length-1)
   const item = queue[current]
@@ -98,7 +139,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
     return ()=>window.clearTimeout(timer)
   },[gap,id,repeat,continuous])
   return <Modal title="Treinar escuta" close={close}>
-    <section className="listening-practice">
+    <section ref={root} className="listening-practice">
       <div className="ear-mode" role="group" aria-label="Modo de treino">
         {[['listen','Escuta'],['shadow','Ouvir e repetir'],['write','Ditado']].map(([key,label])=>
           <button key={key} aria-pressed={mode===key} onClick={()=>{
@@ -116,9 +157,20 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
         </select>
         <button aria-pressed={errors} onClick={()=>{go(0);filter(!errors)}}>Só erros</button>
       </div>
+      <div className="ear-extra">
+        <input type="search" placeholder="Obra, assunto ou etiqueta" aria-label="Filtrar por assunto" value={topic}
+          onChange={e=>{go(0);search(e.target.value)}}/>
+        <select value={count} aria-label="Termos novos" onChange={e=>{go(0);limit(e.target.value)}}>
+          <option value="">Todos os níveis</option><option value="0">Só conhecidos</option>
+          <option value="1">1 termo novo</option><option value="2">2 ou mais novos</option>
+        </select>
+        <button aria-pressed={only} onClick={()=>{go(0);saved(!only)}}>Só salvas</button>
+      </div>
       {item ? <>
         <div className="line spread">
           <small>Frase {current+1} de {queue.length}</small>
+          <button aria-pressed={later.has(item.ex.id)} onClick={()=>mark(toggleMark(localStorage,item.ex.id))}>
+            {later.has(item.ex.id)?'✓ Salva para depois':'Ouvir depois'}</button>
           {item.missed && <span className="tag">Errou na última revisão</span>}
         </div>
         <div className="ear-prompt">
@@ -163,8 +215,12 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
             {[0.75,0.9,1,1.25,1.5].map(v=><option key={v} value={v}>{v}×</option>)}
           </select>
         </div>
-      </> : <p role="status">{errors?'Nenhum erro recente com áudio nesta seleção.':
+      </> : <p role="status">{only||topic||count?'Nenhuma frase local com esses filtros.':errors?'Nenhum erro recente com áudio nesta seleção.':
         'Crie um cartão com áudio da frase ou sincronize as gravações para começar.'}</p>}
+      <div className="ear-extra">
+        <button aria-pressed={global} onClick={()=>{enable(!global);warn('')}}>Atalhos globais {global?'ativos':''}</button>
+        <small>{warning||'Ctrl + Alt + ← / Espaço / → enquanto o treino estiver aberto.'}</small>
+      </div>
       <small>Os cartões com erro na última revisão aparecem primeiro. Este treino preserva os intervalos e o histórico de consumo.</small>
     </section>
   </Modal>
