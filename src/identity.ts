@@ -1,3 +1,4 @@
+import { seriesTitle } from './seasonTitle'
 import { base, type Work } from './core'
 export type Identity = {
   title: string
@@ -122,7 +123,7 @@ export function identifyName(
       : embedded
   const embeddedTitle =
     trimmed && volume && canon(trimmed) === canon(stem) + Number(volume) ? stem : trimmed
-  const title = embeddedTitle || (hierarchy ? folder : stem) || name || w.title
+  const title = seriesTitle(embeddedTitle || (hierarchy ? folder : stem) || name || w.title, video ? Number(season) : null)
   return {
     title,
     kind: w.kind,
@@ -154,7 +155,7 @@ export function libraryTitle(local: Identity, result?: Partial<Candidate>, custo
   const suffix = partCounter(local)
   if (!suffix) return name
   const title = name.replace(/(?:\s*第\s*[0-9０-９]+\s*[期巻話章])+$/u, '').trim()
-  return [title, suffix].filter(Boolean).join(' ')
+  return [seriesTitle(title, local.season), suffix].filter(Boolean).join(' ')
 }
 
 export function matchTitle(local: Identity, candidates: Candidate[]) {

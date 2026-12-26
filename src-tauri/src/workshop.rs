@@ -321,12 +321,8 @@ pub(super) fn action(root: &Path, c: &mut Connection, p: &Value) -> Result<Value
                 bytes.len() < 2_000_000 && bytes.starts_with(&[255, 216, 255]),
                 "Capa inválida"
             );
-            let path = root
-                .join("media")
-                .join(format!("cover-{:x}.jpg", Sha256::digest(&bytes)));
-            if !path.exists() {
-                fs::write(&path, bytes)?
-            }
+            let title:String=c.query_row("SELECT title FROM works WHERE id=?",[key],|r|r.get(0))?;
+            let path=card_media::cover(root,&title,&bytes)?;
             c.execute("UPDATE works SET cover=? WHERE id=? AND kind='Mangá' AND cover='' AND EXISTS(SELECT 1 FROM jobs WHERE work=? AND revision=? AND state='running')",params![path.to_string_lossy(),key,key,p["revision"].as_i64()])?;
             Ok(json!(true))
         }

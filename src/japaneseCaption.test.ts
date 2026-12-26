@@ -28,3 +28,13 @@ it('preserva a segunda ocorrência e os deslocamentos UTF-16 nos cartões',()=>{
   expect(correctCaption('機\n会を作る','機\n会',0)?.target).toBe('機会')
   expect(correctCaption('またね！','失敗',0)).toBeNull()
 })
+
+it('removes speaker labels with nested readings before joining, preserving dialogue',()=>{
+  const raw = '（砂藤(さとう)） だー！動くな死ぬって！ （峰田（みねた）） やだもう！ （峰田） こいつ動く！'
+  const sentence='だー！動くな死ぬって！やだもう！こいつ動く！'
+  expect(cleanSubtitle(raw)).toBe(sentence)
+  expect(correctCaption(raw,'動く',raw.lastIndexOf('動く'))).toEqual({sentence,target:'動く',offset16:sentence.lastIndexOf('動く')})
+  expect(cleanSubtitle('【ナレーション】昔々…\n（爆豪(ばくごう)） うっせえな')).toBe('昔々… うっせえな')
+  expect(cleanSubtitle('（先生）今日は健康（けんこう）です。')).toBe('今日は健康（けんこう）です。')
+  for (const s of ['（東京）は大都市だ。','（本当）かな？','（もう帰りたい）','（砂藤）','（2+3）を計算','（笑）そうだね','（砂藤（さとう）だよ！']) expect(cleanSubtitle(s)).toBe(s)
+})

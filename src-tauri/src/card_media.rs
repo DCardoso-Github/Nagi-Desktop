@@ -68,7 +68,7 @@ fn label(raw:&str,limit:usize)->String {
     value
 }
 
-fn folder(media:&Path,deck:&str,term:&str,reading:&str,_card:&str)->Result<PathBuf>{
+fn folder(media:&Path,deck:&str)->Result<PathBuf>{
     let mut dir=sub(media,CARDS)?;
     let levels=deck.split("::").map(|s|label(s,35)).collect::<Vec<_>>();
     let len=|p:&Path| p.as_os_str().to_string_lossy().encode_utf16().count();
@@ -80,9 +80,7 @@ fn folder(media:&Path,deck:&str,term:&str,reading:&str,_card:&str)->Result<PathB
     } else {
         for level in levels {dir=sub(&dir,&level)?;}
     }
-    let term=if reading.is_empty()||term==reading {term.to_owned()} else {format!("{term} ({reading})")};
-    let title=label(&term,185usize.saturating_sub(len(&dir)).clamp(14,56));
-    sub(&dir,&title)
+    Ok(dir)
 }
 
 fn fingerprint(path:&Path)->Result<Vec<u8>>{
@@ -103,13 +101,13 @@ fn references(c:&Connection)->Result<HashSet<String>>{
 
 fn flat_asset(file:&Path)->bool{
     let name=file.file_stem().and_then(|s|s.to_str()).unwrap_or_default();
-    let hash=name.strip_prefix("anki-").or_else(||name.strip_prefix("nd-")).unwrap_or(name);
+    let hash=["anki-","nd-","cover-","epub-","native-"].into_iter().find_map(|prefix|name.strip_prefix(prefix)).unwrap_or(name);
     uuid::Uuid::parse_str(name).is_ok() || (hash.len()==64 && hash.bytes().all(|c|c.is_ascii_hexdigit()))
 }
 
 pub fn discard(root:&Path,path:&Path){
     let Ok(rel)=relative(root,path) else{return};
-    let nested=rel.starts_with(CARDS) && rel.components().count()>=4;
+    let nested=rel.starts_with(CARDS) && rel.components().count()>=3;
     if !nested && !(rel.components().count()==1 && flat_asset(path)){return;}
     if fs::remove_file(path).is_err() || !nested {return;}
     let stop=root.join("media").join(CARDS);
@@ -160,7 +158,8 @@ pub fn finish(tx:Transaction<'_>,ids:Option<&[String]>)->Result<usize>{
     let root=db.parent().context("Perfil de cartões inválido")?;
     let media=root.join("media");
     let mut plan=Pending::default();
-    let count=arrange(&tx,root,ids,&mut plan)?;
+    let mut count=arrange(&tx,root,ids,&mut plan)?;
+    if ids.is_none(){count+=arrange_covers(&tx,root,&mut plan)?;}
     tx.commit()?;
     plan.committed=true;
     // If another writer is already using the originals, retain them for later organization.
@@ -182,13 +181,17 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
     let filter=ids.map(serde_json::to_string).transpose()?;
     let mut stmt=tx.prepare("WITH chosen AS (
         SELECT id,term,reading,deck FROM cards WHERE ?1 IS NULL OR id IN (SELECT value FROM json_each(?1))
+    ), clips AS (
+        SELECT e.card,e.rowid rid,e.voice,e.image,v.original,v.enhanced,
+            row_number() OVER (PARTITION BY e.card ORDER BY e.created,e.rowid) n
+            FROM examples e JOIN chosen a ON a.id=e.card LEFT JOIN voice_variants v ON v.example=e.id
     ), assets AS (
         SELECT c.id card,0 field,c.rowid rid,c.word_audio path,'Pronúncia' label,0 n FROM cards c
             JOIN chosen a ON c.id=a.id WHERE c.word_audio<>''
-        UNION ALL SELECT e.card,1,e.rowid,e.voice,'Frase',row_number() OVER (PARTITION BY e.card ORDER BY e.created,e.rowid)
-            FROM examples e JOIN chosen a ON a.id=e.card
-        UNION ALL SELECT e.card,2,e.rowid,e.image,'Imagem',row_number() OVER (PARTITION BY e.card ORDER BY e.created,e.rowid)
-            FROM examples e JOIN chosen a ON a.id=e.card
+        UNION ALL SELECT card,1,rid,voice,CASE WHEN voice=enhanced THEN 'Voz realçada' ELSE 'Frase' END,n FROM clips
+        UNION ALL SELECT card,2,rid,image,'Imagem',n FROM clips
+        UNION ALL SELECT card,4,rid,original,'Frase',n FROM clips
+        UNION ALL SELECT card,5,rid,enhanced,'Voz realçada',n FROM clips
         UNION ALL SELECT n.card,3,m.rowid,m.path,m.label,row_number() OVER (PARTITION BY n.card ORDER BY m.rowid)
             FROM anki_media m JOIN anki_notes n ON m.guid=n.guid JOIN chosen a ON a.id=n.card
     ) SELECT a.card,c.deck,c.term,c.reading,a.field,a.rid,a.path,a.label,a.n FROM assets a
@@ -199,7 +202,9 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
     let updates=["UPDATE cards SET word_audio=? WHERE rowid=?","UPDATE examples SET voice=? WHERE rowid=?",
-        "UPDATE examples SET image=? WHERE rowid=?","UPDATE anki_media SET path=? WHERE rowid=?"];
+        "UPDATE examples SET image=? WHERE rowid=?","UPDATE anki_media SET path=? WHERE rowid=?",
+        "UPDATE voice_variants SET original=? WHERE example=(SELECT id FROM examples WHERE rowid=?)",
+        "UPDATE voice_variants SET enhanced=? WHERE example=(SELECT id FROM examples WHERE rowid=?)"];
     let mut current:Option<(String,PathBuf)>=None;
     let mut known=HashMap::<String,PathBuf>::new();
     let mut count=0;
@@ -208,7 +213,7 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
         if !source.starts_with(&media) || !source.try_exists()? {continue;}
         relative(root,source)?;
         if current.as_ref().is_none_or(|(id,_)|id!=&card) {
-            current=Some((card.clone(),folder(&media,&deck,&term,&reading,&card)?));
+            current=Some((card.clone(),folder(&media,&deck)?));
             known.clear();
         }
         let dir=&current.as_ref().unwrap().1;
@@ -230,37 +235,129 @@ fn arrange(tx:&Connection,root:&Path,ids:Option<&[String]>,plan:&mut Pending)->R
         };
         if source!=target {
             tx.prepare_cached(updates[field])?.execute(params![target.to_string_lossy(),row])?;
-            if field==1 {
-                tx.execute("UPDATE voice_variants SET
-                    original=CASE WHEN original=?1 THEN ?2 ELSE original END,
-                    enhanced=CASE WHEN enhanced=?1 THEN ?2 ELSE enhanced END
-                    WHERE example=(SELECT id FROM examples WHERE rowid=?3)",
-                    params![path,target.to_string_lossy(),row])?;
-            }
         }
     }
     Ok(count)
 }
 
-// Old Anki imports used a hash as a filename. Never guess their former deck or delete them.
+// Publish an intact file, including when several episodes share their artwork.
+fn named_file(dir:&Path,title:&str,ext:&str,bytes:&[u8])->Result<PathBuf>{
+    use std::io::Write;
+    ensure!(!ext.is_empty() && ext.len()<=8 && ext.bytes().all(|b|b.is_ascii_alphanumeric()),"Extensão inválida");
+    let title=label(title,242usize.saturating_sub(dir.to_string_lossy().encode_utf16().count()+20).clamp(16,100));
+    for i in 1..=10000 {
+        let name=if i==1{format!("{title}.{ext}")}else{format!("{title} ({i}).{ext}")};
+        let path=dir.join(name);
+        if path.try_exists()? {
+            let meta=normal(&path)?;
+            if meta.is_file() && meta.len()==bytes.len() as u64 && fs::read(&path)?==bytes {return Ok(path)}
+            continue;
+        }
+        let mut file=match fs::File::create_new(&path) {
+            Ok(file)=>file,
+            Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>continue,
+            Err(e)=>return Err(e.into()),
+        };
+        if let Err(e)=file.write_all(bytes).and_then(|_|file.sync_all()){
+            drop(file);
+            let _=fs::remove_file(&path);
+            return Err(e.into())
+        }
+        return Ok(path)
+    }
+    bail!("Há muitos arquivos com o mesmo nome")
+}
+
+pub fn cover(root:&Path,title:&str,data:&[u8])->Result<PathBuf>{
+    let media=sub(root,"media")?;
+    let dir=sub(&media,"Capas")?;
+    let ext=if data.starts_with(b"RIFF"){"webp"}else if data.starts_with(b"\x89PNG"){"png"}else{"jpg"};
+    named_file(&dir,&format!("{title} - Capa"),ext,data)
+}
+
+pub fn pronunciation(root:&Path,term:&str,reading:&str,source:&str,ext:&str,data:&[u8])->Result<PathBuf>{
+    let media=sub(root,"media")?;
+    let dir=sub(&sub(&media,"Vozes")?,"Pronúncias")?;
+    let title=if reading.is_empty()||reading==term{term.to_owned()}else{format!("{term} ({reading})")};
+    named_file(&dir,&format!("{title} - {source}"),ext,data)
+}
+
+fn arrange_covers(tx:&Connection,root:&Path,plan:&mut Pending)->Result<usize>{
+    let media=root.join("media");
+    let mut q=tx.prepare("SELECT cover,min(title) FROM (
+        SELECT cover,title FROM works WHERE cover<>''
+        UNION ALL SELECT i.cover,coalesce(CASE WHEN json_valid(i.result) THEN json_extract(i.result,'$.title') END,w.title)
+        FROM identifications i JOIN works w ON w.id=i.work WHERE i.cover<>''
+        ) GROUP BY cover")?;
+    let covers=q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(q);
+    let mut count=0;
+    for (file,title) in covers {
+        let src=Path::new(&file);
+        if src.parent()!=Some(media.as_path()) || !flat_asset(src) || !src.try_exists()? {continue}
+        relative(root,src)?;
+        let dst=plan.put(src,&sub(&media,"Capas")?,&format!("{} - Capa",label(&title,86)))?;
+        for sql in ["UPDATE works SET cover=? WHERE cover=?","UPDATE identifications SET cover=? WHERE cover=?"] {
+            tx.execute(sql,params![dst.to_string_lossy(),file])?;
+        }
+        count+=1;
+    }
+    Ok(count)
+}
+
+pub fn migrate(root:&Path,db:&mut Connection)->Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS local_media_layout (version INTEGER PRIMARY KEY)")?;
+    let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if tx.prepare("SELECT 1 FROM local_media_layout WHERE version=1")?.exists([])? {return Ok(())}
+    finish(tx,None)?;
+    separate_unused(root,db)?;
+    db.execute("INSERT OR IGNORE INTO local_media_layout VALUES(1)",[])?;
+    Ok(())
+}
+
+// Preserve orphaned recordings. Only handle names generated by Nagi.
 pub fn separate_unused(root:&Path,c:&mut Connection)->Result<usize>{
     let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let used=references(&tx)?;
     let media=root.join("media");
     normal(&media)?;
     let mut count=0;
+    let previews=fs::read_dir(&media)?.flatten().map(|e|e.file_name().to_string_lossy().into_owned())
+        .filter(|n|n.starts_with("native-")).collect();
+    let labels=pronunciation::preview_names(&tx,&previews).unwrap_or_default();
+    let mut counters=HashMap::new();
     for entry in fs::read_dir(&media)? {
         let src=entry?.path();
-        if !src.file_name().is_some_and(|s|s.to_string_lossy().starts_with("anki-"))
-            || !flat_asset(&src) || used.contains(&key(&src)) || !normal(&src)?.is_file(){continue}
+        if !flat_asset(&src) || used.contains(&key(&src)) || !normal(&src)?.is_file(){continue}
+        let name=src.file_name().unwrap().to_string_lossy();
+        let native=name.starts_with("native-");
+        let anki=name.starts_with("anki-");
+        if !native && !anki && src.metadata()?.modified()?.elapsed().map_or(true,|d|d.as_secs()<600){continue}
         let kind=match src.extension().and_then(|s|s.to_str()).unwrap_or("") {
             "webm"|"opus"|"wav"|"aac"|"flac"|"m4a"|"mp3"|"ogg"=>"Áudio",
             "webp"|"avif"|"jpg"|"jpeg"|"png"|"gif"|"svg"=>"Imagens",
             _=>"Outros",
         };
-        let dir=sub(&sub(&sub(&media,DETACHED)?,"Anki")?,kind)?;
-        let dest=dir.join(src.file_name().unwrap());
-        if dest.try_exists()? {continue}
+        let ext=src.extension().and_then(|s|s.to_str()).unwrap_or_default();
+        if ext.is_empty() || ext.len()>8 || !ext.bytes().all(|b|b.is_ascii_alphanumeric()) {continue}
+        if let Some(title)=labels.get(name.as_ref()) {
+            let dir=sub(&sub(&media,"Vozes")?,"Pronúncias")?;
+            let mut pending=Pending::default();
+            pending.put(&src,&dir,&label(title,100))?;
+            pending.committed=true;
+            if fs::remove_file(&src).is_ok(){count+=1;}
+            continue;
+        }
+        let base=sub(&media,DETACHED)?;
+        let dir=if anki{sub(&sub(&base,"Anki")?,kind)?}else{sub(&base,kind)?};
+        let title=if native {"Pronúncia"} else if kind=="Imagens" {"Imagem"} else {"Arquivo"};
+        let next=counters.entry((dir.clone(),title,ext.to_string())).or_insert(1usize);
+        let dest=loop {
+            let candidate=dir.join(format!("{title} {next:03}.{ext}"));
+            *next+=1;
+            if !candidate.try_exists()?{break candidate;}
+        };
         // A hard link is an exact copy on the same volume. Do not unlink on an error.
         if fs::hard_link(&src,&dest).is_ok() {
             if fs::remove_file(&src).is_ok(){count+=1;}

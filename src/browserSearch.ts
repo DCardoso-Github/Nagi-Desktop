@@ -1,3 +1,5 @@
+import { collections, partOf } from './series'
+import { seriesTitle, displayTitle } from './seasonTitle'
 import { type Card, type Data } from './core'
 import { eligible } from './reviewQueue'
 import { tags } from './StudyTools'
@@ -19,6 +21,37 @@ export function deckPaths(names: string[]) {
   return [...paths]
 }
 
+type WorkFilter = { title: string; key: string; ids: Set<string> }
+const cachedFilters = new WeakMap<Data, WorkFilter[]>()
+export function sourceGroups(db: Data) {
+  const cached = cachedFilters.get(db)
+  if (cached) return cached
+  const linked = new Set(deckGroups(db).works.map(w => w.id))
+  const bySeries = new Map<string, WorkFilter>()
+  // Resolve provider and manual links against the entire library, even if
+  // only one of the volumes has been mined. Keep work:ID for saved searches.
+  for (const group of collections(db.works, db.settings)) {
+    const works = group.items.filter(w => linked.has(w.id))
+    if (!works.length) continue
+    const first = works[0]
+    const season = partOf(first).season
+    const label = group.items.length===1 && !first.metadata && !first.series && !first.adaptationId &&
+      !group.key.startsWith('custom:') ? first.title : group.title
+    const title = seriesTitle(displayTitle(label).replace(/(?:\s*第\s*[0-9０-９]+\s*[期巻話章])+$/u, '').trim(),season) || first.title
+    // Some anime catalogs assign a separate key to each season.
+    const id = season && !first.adaptationId && !group.key.startsWith('custom:') && group.key!==first.id
+      ? JSON.stringify([first.franchiseId,first.kind,title.normalize('NFKC')])
+      : group.key
+    const key = 'series:' + encodeURIComponent(id).toLowerCase()
+    const entry = bySeries.get(key) ?? {title, key, ids:new Set<string>()}
+    for (const w of works) entry.ids.add(lower(w.id))
+    bySeries.set(key,entry)
+  }
+  const entries = [...bySeries.values()].sort((a,b)=>a.title.localeCompare(b.title,'ja',{numeric:true}))
+  cachedFilters.set(db,entries)
+  return entries
+}
+
 export function browserSearch(db: Data, query: string, now: number) {
   const terms = lower(query).match(/(?:[^\s"]|"[^"]*")+/g) ?? []
   const groups = deckGroups(db)
@@ -30,6 +63,7 @@ export function browserSearch(db: Data, query: string, now: number) {
     const at = raw.indexOf(':')
     const k = at < 0 ? '' : raw.slice(0, at),
       v = raw.slice(at + 1)
+    const series = k==='series' ? sourceGroups(db).find(entry=>entry.key==='series:'+v) : undefined
     const recent = day - (Math.max(1, Number(v)) - 1) * 86400000
     function matches(c: Card) {
       switch (k) {
@@ -52,6 +86,8 @@ export function browserSearch(db: Data, query: string, now: number) {
         case 'type':
           return c.kind === v
         case 'level':
+          if(v==='estimated') return !!c.levelEstimated
+          if(v==='none') return !c.level
           return (
             c.level?.toLowerCase() === v ||
             tags(c.labels).some((s) => lower(s) === v) ||
@@ -59,6 +95,8 @@ export function browserSearch(db: Data, query: string, now: number) {
           )
         case 'card':
           return lower(c.id) === v
+        case 'series':
+          return !!series && groups.examples(c,'','').some(e=>series.ids.has(lower(e.work)))
         case 'work':
           return groups.examples(c, '', '').some((e) => lower(e.work) === v)
         case 'added':

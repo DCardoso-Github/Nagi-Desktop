@@ -1202,7 +1202,7 @@ fn organized_cards_rename_move_export_and_keep_shared_media() -> Result<()> {
     };
     let pic=image(&db,first)?;
     let media=root.join("media");
-    assert!(pic.starts_with(media.join("Cartões").join("JLPT").join("N1")));
+    assert_eq!(pic.parent().unwrap(),media.join("Cartões").join("JLPT").join("N1"));
     assert_eq!(pic.file_name().unwrap(),"海 (うみ) - Imagem 01.jpg");
     assert!(pic.is_file());
     let sound=media.join(format!("anki-{}.wav","a".repeat(64)));
@@ -1235,7 +1235,7 @@ fn organized_cards_rename_move_export_and_keep_shared_media() -> Result<()> {
     std::fs::write(&extra,b"not referenced")?;
     assert_eq!(card_media::separate_unused(&root,&mut db)?,1);
     assert_eq!(card_media::separate_unused(&root,&mut db)?,0);
-    assert!(media.join("Sem vínculo/Anki/Imagens").join(extra.file_name().unwrap()).is_file());
+    assert!(media.join("Sem vínculo/Anki/Imagens/Imagem 001.webp").is_file());
     assert!(final_pic.is_file());
     Ok(())
 }
@@ -1460,5 +1460,45 @@ fn joined_clip_survives_rollback_replay_and_checks_track() -> Result<()> {
     p["clip"]["end"]=json!(16.9);
     p["fileRevision"]=json!("other");
     assert!(data::capture(&root,&mut c,&p).is_err());
+    Ok(())
+}
+
+#[test]
+fn existing_deck_files_and_covers_migrate_together() -> Result<()> {
+    let root=sandbox()?;
+    let mut db=data::open(&root)?;
+    let row=data::capture(&root,&mut db,&capture())?;
+    let media=root.join("media");
+    let folder=media.join("Cartões/Imersão");
+    let legacy=folder.join("海 (うみ)");
+    std::fs::create_dir_all(&legacy)?;
+    let original=legacy.join("海 (うみ) - Frase 01.m4a");
+    let enhanced=media.join(format!("{}.m4a",uuid::Uuid::new_v4()));
+    let cover=media.join(format!("cover-{}.jpg","e".repeat(64)));
+    let collision=folder.join(original.file_name().unwrap());
+    for (path,data) in [(&original,"original"),(&enhanced,"enhanced"),(&cover,"cover"),(&collision,"other")]{
+        std::fs::write(path,data)?;
+    }
+    db.execute("UPDATE examples SET voice=?",[original.to_string_lossy()])?;
+    db.execute("INSERT INTO voice_variants VALUES(?,?,?)", params![required(&row,"example")?,original.to_string_lossy(),enhanced.to_string_lossy()])?;
+    db.execute("UPDATE works SET cover=?",[cover.to_string_lossy()])?;
+    let old_voice=media.join(format!("native-{}.opus","a".repeat(64)));
+    std::fs::write(&old_voice,"preview")?;
+    std::fs::write(media.join("pessoal.opus"),"untouched")?;
+    card_media::migrate(&root,&mut db)?;
+    card_media::migrate(&root,&mut db)?;
+    assert_eq!(std::fs::read_to_string(media.join("Sem vínculo/Áudio/Pronúncia 001.opus"))?,"preview");
+    assert_eq!(std::fs::read_to_string(media.join("pessoal.opus"))?,"untouched");
+    let (a,b):(String,String)=db.query_row("SELECT original,enhanced FROM voice_variants JOIN examples ON examples.id=example WHERE voice=original",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    assert_eq!(Path::new(&a).parent(),Some(folder.as_path()));
+    assert_eq!(Path::new(&b).parent(),Some(folder.as_path()));
+    assert_eq!(std::fs::read_to_string(a)?,"original");
+    assert_eq!(std::fs::read_to_string(b)?,"enhanced");
+    assert_eq!(std::fs::read_to_string(collision)?,"other");
+    assert!(!legacy.exists() && !enhanced.exists() && !cover.exists());
+    let art:String=db.query_row("SELECT cover FROM works LIMIT 1",[],|r|r.get(0))?;
+    assert_eq!(Path::new(&art).parent(),Some(media.join("Capas").as_path()));
+    assert_eq!(std::fs::read_to_string(art)?,"cover");
+    assert_eq!(card_media::finish(db.transaction()?,None)?,0);
     Ok(())
 }

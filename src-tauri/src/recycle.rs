@@ -92,6 +92,8 @@ fn purge_cards(tx:&Connection)->Result<()> {
         INSERT OR IGNORE INTO purge_paths SELECT word_audio FROM cards WHERE id IN pending;
         INSERT OR IGNORE INTO purge_paths SELECT path FROM anki_media WHERE guid IN (SELECT guid FROM anki_notes WHERE card IN pending);
         INSERT OR IGNORE INTO purge_paths SELECT voice FROM examples WHERE card IN pending;
+        INSERT OR IGNORE INTO purge_paths SELECT v.original FROM voice_variants v JOIN examples e ON v.example=e.id WHERE e.card IN pending;
+        INSERT OR IGNORE INTO purge_paths SELECT v.enhanced FROM voice_variants v JOIN examples e ON v.example=e.id WHERE e.card IN pending;
         INSERT OR IGNORE INTO purge_paths SELECT image FROM examples WHERE card IN pending;
         DELETE FROM anki_media WHERE guid IN (SELECT guid FROM anki_notes WHERE card IN pending);
         DELETE FROM anki_notes WHERE card IN pending;
@@ -178,6 +180,7 @@ pub fn apply(c:&mut Connection,root:&Path,p:&Value)->Result<Value> {
         let mut refs=c.prepare("SELECT 1 FROM cards WHERE word_audio=?1 UNION ALL SELECT 1 FROM examples WHERE voice=?1 OR image=?1
             UNION ALL SELECT 1 FROM works WHERE path=?1 OR cover=?1 OR subtitle=?1 UNION ALL SELECT 1 FROM narration WHERE path=?1
             UNION ALL SELECT 1 FROM anki_media WHERE path=?1 UNION ALL SELECT 1 FROM identifications WHERE cover=?1
+            UNION ALL SELECT 1 FROM voice_variants WHERE original=?1 OR enhanced=?1
             UNION ALL SELECT 1 FROM example_source WHERE file=?1")?;
         for row in paths.as_array().into_iter().flatten(){
             let raw=text(row,"path");

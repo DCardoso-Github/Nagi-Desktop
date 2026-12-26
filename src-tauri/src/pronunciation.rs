@@ -214,6 +214,27 @@ pub fn options(c: &Connection, term: &str, reading: &str) -> Result<Value> {
             .collect(),
     ))
 }
+// Earlier previews were named only by content digest. Recover a label only
+// from an exact match in the current pronunciation bank, never by date.
+pub fn preview_names(c:&Connection,files:&std::collections::HashSet<String>)->Result<std::collections::HashMap<String,String>>{
+    let mut names=std::collections::HashMap::new();
+    if files.is_empty(){return Ok(names)}
+    let Some(bank)=configured(c)? else{return Ok(names)};
+    let mut terms=c.prepare("SELECT term,reading FROM cards ORDER BY created DESC LIMIT 500")?;
+    for pair in terms.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
+        let (term,reading)=pair?;
+        for v in bank.voices(&term,&reading)?.iter().take(8) {
+            let Ok(data)=bank.data(v) else{continue};
+            let file=format!("native-{:x}.{}", Sha256::digest(&data),v.ext);
+            if files.contains(&file) {
+                let title=if reading.is_empty()||reading==term{term.clone()}else{format!("{term} ({reading})")};
+                names.insert(file,format!("{title} - {}",v.source));
+                if names.len()==files.len(){return Ok(names)}
+            }
+        }
+    }
+    Ok(names)
+}
 pub fn resolve(
     root: &Path,
     c: &Connection,
@@ -237,12 +258,7 @@ pub fn resolve(
         if matches!(v.ext.as_str(), "opus" | "ogg") && !data.starts_with(b"OggS") {
             continue;
         }
-        let path = root
-            .join("media")
-            .join(format!("native-{:x}.{}", Sha256::digest(&data), v.ext));
-        if !path.is_file() {
-            fs::write(&path, data)?;
-        }
+        let path=card_media::pronunciation(root,term,reading,&v.source,&v.ext,&data)?;
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
     Ok(None)

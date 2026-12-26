@@ -136,6 +136,7 @@ function preferences(mine,previous,peers,local,initial){
 
 function plan(mine,previous,peers,sources,files){
   const local=new Map(sources.filter(a=>slots.test(a.slot)).map(a=>[keyOf(a),a]))
+  const excluded=new Set(sources.filter(a=>a.slot==='removed').map(a=>'dictionary:'+a.id))
   const remote=new Map(collection([...peers,mine]).map(a=>[keyOf(a),a]))
   const complete=a=>a.parts.every((sha,i)=>files.get('nagi-'+sha+'.bin')?.size===Math.min(chunk,a.size-i*chunk))
   const uploads=[], downloads=[]
@@ -147,7 +148,7 @@ function plan(mine,previous,peers,sources,files){
     if(!record||!complete(record)||(stamp&&old&&old!==stamp))uploads.push(item)
   }
   for(const [key,item] of remote){
-    if(local.has(key))continue
+    if(local.has(key)||excluded.has(key))continue
     if(!['dictionary','bank'].includes(item.slot)){
       const table=item.slot==='word'?'cards':'examples'
       if(![mine,...peers].some(d=>Object.hasOwn(d[table],item.id)))continue

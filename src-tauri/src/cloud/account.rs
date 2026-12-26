@@ -6,7 +6,7 @@ const MS:&str="https://login.microsoftonline.com/common/oauth2/v2.0/";
 const GOOGLE:&str="https://oauth2.googleapis.com/token";
 
 #[cfg(windows)]
-fn protect(bytes:&[u8],encrypt:bool)->Result<Vec<u8>>{
+pub(crate) fn protect(bytes:&[u8],encrypt:bool)->Result<Vec<u8>>{
     use windows_sys::Win32::{Security::Cryptography::*,Foundation::LocalFree};
     let input=CRYPT_INTEGER_BLOB{cbData:bytes.len().try_into()?,pbData:bytes.as_ptr().cast_mut()};
     let mut output=CRYPT_INTEGER_BLOB::default();
@@ -21,7 +21,7 @@ fn protect(bytes:&[u8],encrypt:bool)->Result<Vec<u8>>{
     }
 }
 #[cfg(not(windows))]
-fn protect(_: &[u8],_:bool)->Result<Vec<u8>>{bail!("O cofre da conta requer Windows.")}
+pub(crate) fn protect(_: &[u8],_:bool)->Result<Vec<u8>>{bail!("O cofre da conta requer Windows.")}
 fn read(root:&Path)->Result<Value>{
     let path=root.join("drive-account.dat");
     if !path.try_exists()? {return Ok(json!({}));}

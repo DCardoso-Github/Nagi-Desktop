@@ -264,7 +264,7 @@ export function DictionaryFlow({
                 <Headword term={f.term} reading={read} />
                 {f.kind === 'kanji' && <small>Kanji</small>}
                 {f.kind === 'grammar' && <small>Gramática</small>}
-                {first.level && <span className="lexlevel">{first.level}</span>}
+                {first.level && <span className="lexlevel" title={first.levelEstimated?'Nível estimado':undefined}>{first.levelEstimated?'≈':''}{first.level}</span>}
                 {f.kind !== 'kanji' && audio?.(f)}
               </div>
             )}

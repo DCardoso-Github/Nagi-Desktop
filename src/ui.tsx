@@ -515,7 +515,7 @@ export function Flash({
                 <>
                   <div className="gloss-labels">
                     <span>{vocabulary && (!card.source || card.source==='Anki · Ankidrone Essentials V9') ? 'Nagi · Vocabulário' : card.source || 'Pessoal'}</span>
-                    {card.level && <b>{card.level}</b>}
+                    {card.level && <b title={card.levelEstimated?'Nível estimado':undefined}>{card.levelEstimated?'≈':''}{card.level}</b>}
                     <small>{mastery(card)}</small>
                   </div>
                   {renderRich(card.definitionRich)??<GlossText value={card.definition} />}

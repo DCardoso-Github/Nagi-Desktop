@@ -5,7 +5,7 @@ use rusqlite::OpenFlags;
 use sha2::{Digest, Sha256};
 use std::{fs, io::Read};
 
-fn dest(root: &Path, title: &str, rev: &str) -> PathBuf {
+pub(super) fn dest(root: &Path, title: &str, rev: &str) -> PathBuf {
     let h = Sha256::digest(format!("{title}\0{rev}").as_bytes());
     root.join("articles").join(format!("{h:x}.sqlite"))
 }

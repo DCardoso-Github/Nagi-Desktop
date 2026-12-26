@@ -10,6 +10,7 @@ export const providers: Record<string, string> = {
   'MAL Anime': 'MyAnimeList · Anime',
   'MAL Mangá': 'MyAnimeList · Mangá e novel',
   TMDB: 'TMDB · Cinema e séries',
+  TVmaze: 'TVmaze · Séries',
   Livros: 'NDL · Livros',
 }
 type Result = {
@@ -178,7 +179,7 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
             value={q}
             onChange={(e) => query(e.target.value)}
             placeholder={
-              provider === 'Livros' ? 'Título em japonês' : 'Título em japonês, inglês ou romaji'
+              ['TVmaze','TMDB'].includes(provider) ? 'Título ou ID do IMDb' : provider === 'Livros' ? 'Título em japonês' : 'Título em japonês, inglês ou romaji'
             }
           />
         </div>
@@ -216,7 +217,8 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
           : provider === 'Jiten'
             ? 'Jiten · dificuldade e vocabulário'
             : provider === 'TMDB'
-              ? 'TMDB · requer TMDB_READ_TOKEN no Windows'
+              ? 'TMDB · Título ou ID do IMDb. Configure em Ajustes → Identificação'
+              : provider==='TVmaze' ? 'TVmaze · Séries por título ou ID do IMDb'
               : provider.startsWith('MAL')
                 ? 'MyAnimeList via Jikan'
                 : 'AniList · inclui o identificador MyAnimeList quando disponível'}

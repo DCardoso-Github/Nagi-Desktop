@@ -1,3 +1,4 @@
+import { displayTitle, seriesTitle } from './seasonTitle'
 import { base, type Work } from './core'
 import { identifyName, libraryTitle, type Identity } from './identity'
 
@@ -42,7 +43,7 @@ export function suggestPart(path: string, kind: string): PartPlan {
     season: axis === 'episode' ? info.season ?? null : null }
 }
 export function identityFor(plan: PartPlan, kind: string): Identity {
-  return {title:plan.title.trim(),kind,origin:'Conferência',season:plan.season ?? undefined,
+  return {title:seriesTitle(plan.title.trim(), plan.season),kind,origin:'Conferência',season:plan.season ?? undefined,
     [plan.axis]: plan.number ?? undefined}
 }
 export function plannedTitle(plan: PartPlan, kind: string) {
@@ -88,7 +89,7 @@ export function conflicts(rows: {id:string;kind:string;plan:PartPlan}[]) {
 export function cardCitation(work?: Work): string {
   if (!work) return ''
   const plan = decision(work)
-  const title = work.title.trim()
+  const title = displayTitle(work.title.trim())
   if (plan?.title.trim()) return plannedTitle(plan, work.kind)
   if (work.part == null || work.kind === 'Estudo') return title
   // Legacy titles can already include their number, in Japanese or Latin script.

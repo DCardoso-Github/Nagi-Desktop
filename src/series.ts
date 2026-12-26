@@ -1,3 +1,4 @@
+import { seriesTitle } from './seasonTitle'
 import { decision, identityFor } from './partPlan'
 import { identifyName, localInfo, partCounter, type Candidate } from './identity'
 import type { Work, Data } from './core'
@@ -164,7 +165,7 @@ export function collections(works: Work[], settings: Settings) {
     }
   }
   for (const g of groups.values()) {
-    g.title = titles.get(g.key) || g.title
+    g.title = seriesTitle(titles.get(g.key) || g.title, parts.get(g.items[0])?.season)
     g.items.sort((a, b) => {
       const x = parts.get(a)!,
         y = parts.get(b)!

@@ -155,6 +155,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
                 .optional()?
         );
     }
+    super::level::enrich(d,cards.as_array_mut().unwrap())?;
     let snapshot = json!({
     "drafts":c.query_row("SELECT count(*) FROM import_drafts", [], |r|r.get::<_,i64>(0))?,
     "instant":review::queue(c),
@@ -169,6 +170,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
     "reviews":rows(c,"SELECT r.*,e.example FROM reviews r LEFT JOIN review_examples e ON r.id=e.review WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
     "packages":dict::list(d)?,
+    "removedPackages":rows(d,"SELECT title FROM removed_packages ORDER BY title",[])?,
     "imports":rows(d,"SELECT * FROM import_log ORDER BY stamp DESC",[])?,
     "levels":rows(d,"SELECT level,count(*) total FROM levels GROUP BY level",[])?,
     "settings":dashboard_settings(c)?
@@ -450,9 +452,8 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
         let cover: String =
             c.query_row("SELECT COALESCE(NULLIF(w.cover,''),i.cover,'') FROM works w LEFT JOIN chapter_sets g ON g.listening=w.id LEFT JOIN identifications i ON i.work=COALESCE(g.book,w.id) WHERE w.id=?", [workid], |r| r.get(0))?;
         let f = Path::new(&cover);
-        if f.parent() == Some(root.join("media").as_path())
-            && f.is_file()
-            && f.extension().is_some_and(|x| x == "jpg")
+        if card_media::relative(root,f).is_ok()
+            && matches!(f.extension().and_then(|s|s.to_str()),Some("jpg"|"webp"|"png"|"jpeg"))
         {
             image = cover;
         } else if media_kind == "Escuta" || audio_source.is_some() {
@@ -465,6 +466,10 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
             {
                 image = media::clip(root, source, 0., 0.001, true, 0).unwrap_or_default();
                 if !image.is_empty() {
+                    let title:String=c.query_row("SELECT title FROM works WHERE id=?",[workid],|r|r.get(0))?;
+                    let cover=card_media::cover(root,&title,&std::fs::read(&image)?)?;
+                    card_media::discard(root,Path::new(&image));
+                    image=cover.to_string_lossy().into_owned();
                     c.execute(
                         "UPDATE works SET cover=? WHERE id=?",
                         params![image, workid],

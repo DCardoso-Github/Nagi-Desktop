@@ -161,7 +161,7 @@ export function StoragePanel({ api }: { api: Services }) {
       const result=await call<{count:number;extra?:number}>('storage',{op:action,folder,separate})
       if (action === 'move') { status('Reiniciando o Nagi…');return }
       await api.refresh()
-      api.msg(action === 'cards' ? 'Mídias organizadas · ' + result.count + ' vínculos atualizados · ' + (result.extra || 0) + ' arquivos do Anki separados.' : result.count ? 'Organização concluída · ' + result.count + ' registros atualizados.' : 'A biblioteca já está organizada.')
+      api.msg(action === 'cards' ? 'Mídias organizadas · ' + result.count + ' vínculos atualizados · ' + (result.extra || 0) + ' arquivos sem vínculo separados.' : result.count ? 'Organização concluída · ' + result.count + ' registros atualizados.' : 'A biblioteca já está organizada.')
       choose(undefined)
     } catch (e) { fail(notifyError(e)) }
     finally { setBusy(false) }
@@ -178,7 +178,7 @@ export function StoragePanel({ api }: { api: Services }) {
       </div>
       <div className="card-storage">
         <div className="location"><small>Mídias dos cartões</small><strong>{paths.cardMedia}</strong></div>
-        <p>Baralho e sub-baralhos → Cartão → Pronúncia, frases e imagens</p>
+        <p>Uma pasta por baralho, com pronúncias, frases e imagens lado a lado.</p>
         <button className="secondary" onClick={()=>{fail('');choose('cards')}}><FolderTree/> Organizar mídias dos cartões</button>
       </div>
     </>}
@@ -191,10 +191,10 @@ export function StoragePanel({ api }: { api: Services }) {
           <p>O Nagi criará uma nova pasta com as obras, cartões, históricos, dicionários e componentes. Você precisa de espaço para a cópia completa. A pasta anterior será mantida.</p>
           <small>Após conferir os arquivos, o aplicativo reiniciará na nova pasta. Mantenha a unidade conectada.</small>
         </> : action==='cards' ? <>
-          <b>Um diretório para cada cartão</b>
-          <p>Os anexos salvos receberão nomes por função e número da frase. O Nagi atualizará os vínculos dos cartões, inclusive os da lixeira.</p>
+          <b>Uma pasta por baralho</b>
+          <p>As mídias ficam diretamente na pasta do baralho, com o termo e o tipo de anexo no nome. As capas vão para Capas. Os vínculos são preservados, inclusive na lixeira.</p>
           <label className="extra-files"><input type="checkbox" disabled={busy} checked={separate} onChange={e=>setSeparate(e.target.checked)}/>
-          <span>Separar arquivos antigos do Anki sem vínculo<small>Guardar em Sem vínculo → Anki, por tipo de mídia. Nenhum cartão será recriado.</small></span></label>
+          <span>Separar arquivos antigos sem vínculo<small>Guardar gravações e imagens antigas em Sem vínculo, por tipo de mídia.</small></span></label>
         </> : <>
           <b>Biblioteca → Tipo → Obra → Episódios ou volumes</b>
           <p>Os arquivos já copiados receberão nomes organizados. As legendas e narrações vinculadas acompanham a obra. Seus originais ficam no lugar.</p>

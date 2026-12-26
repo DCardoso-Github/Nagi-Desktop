@@ -6,8 +6,27 @@ const noStart = /^[）〕］｝〉》」』】〗〙〛’”)\]}、。，．！
 const paired = /^[…‥―—]/u
 const entities = { amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:' ', lrm:'', rlm:'' }
 
+// Only consider a label at a dialogue boundary. The inner pair is a
+// speaker's reading, as in （砂藤(さとう)）. Keep inline furigana and asides.
+const label = /(^|[\n\t 　。！？!?」』])(?:[（(]([^()（）\n]{1,24}(?:[（(][ぁ-ゖァ-ヺー]{1,20}[）)][^()（）\n]{0,12})*)[）)]|【([^【】\n]{1,20})】|［([^［］\n]{1,20})］)([ 　\t]*)(?=\S)/gu
+function dialogue(text) {
+  return text.replace(label,(all,sep,round,box,square,space,at)=>{
+    const raw = (round || box || square).trim()
+    const name = raw.replace(/[（(][ぁ-ゖァ-ヺー]+[）)]/gu,'')
+    const tail=text.slice(at+all.length)
+    if (!jp.test(tail.slice(0,100)) || /^(?:声|心の声|回想|字幕|注|例|現在|過去|未来|仮|笑い?|続き|前略|略|中略|拍手|泣|汗|本当|多分|たぶん)$/u.test(name)) return all
+    if(!space && /^(?:は|を|の|が|に|で|と|も|へ|って|です|だと|さん|くん|ちゃん)/u.test(tail))return all
+    const role = /^(?:ナレーション|アナウンス|ナレーター|一同|全員|先生|生徒|男子|女子|男性?|女性?|子供|少年|少女|母|父|店員|客|警官|兵士|通信)[A-ZＡ-Ｚ0-9０-９]?$/u
+    const proper = /^(?:[\p{Script=Han}々]{1,6}|[ァ-ヺー・]{2,14})(?:さん|くん|君|ちゃん|先生)?$/u
+    const explicit = raw!==name || role.test(name) || !!box || !!square
+    if(!explicit && (!proper.test(name) || (!space && !/^[「『]/u.test(tail) && !/^[\p{Script=Han}々]{2,4}$/u.test(name)))) return all
+    if(explicit && !/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々・ーA-ZＡ-Ｚ0-9０-９ 　]{1,20}$/u.test(name)) return all
+    return sep
+  })
+}
+
 export function cleanSubtitle(value) {
-  const raw = value.replace(/<br\s*\/?>|\\[Nn]/gi,'\n')
+  const raw = dialogue(value.replace(/<br\s*\/?>|\\[Nn]/gi,'\n')
     .replace(/\\h/g,' ')
     .replace(/\{\\[^}]*\}/g,'')
     .replace(/<(rt|rp)\b[^>]*>[\s\S]*?<\/\1>/gi,'')
@@ -19,7 +38,7 @@ export function cleanSubtitle(value) {
     })
     .normalize('NFC')
     .replace(/[\uFEFF\u200B\u200E\u200F\u2060\u202A-\u202E]/g,'')
-    .replace(/\s+/gu,' ').trim()
+    ).replace(/\s+/gu,' ').trim()
   if (!jp.test(raw)) return raw
   // Leftovers from stripped speaker labels. Keep meaningful pairs and quotes.
   return raw.replace(/^[)）]+\s*(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}「『])/u,'')
@@ -54,7 +73,7 @@ export function correctCaption(value, word, offset16) {
   const target = cleanSubtitle(word)
   if (!sentence || !target) return null
   const start = offset16 >= 0 && value.startsWith(word,offset16) ? offset16 : value.indexOf(word)
-  const anchor = start < 0 ? 0 : cleanSubtitle(value.slice(0,start)).length
+  const anchor = start < 0 ? 0 : cleanSubtitle(value.slice(0,start) + '語').length - 1
   let best = -1
   for(let i=sentence.indexOf(target);i>=0;i=sentence.indexOf(target,i+1)){
     if(best < 0 || Math.abs(i-anchor) < Math.abs(best-anchor)) best = i

@@ -52,6 +52,12 @@ fn local(root: &Path, wanted: Option<&str>) -> Result<Vec<(Value, PathBuf)>> {
         return Ok(result);
     }
     let lex = dict::db(root)?;
+    if wanted.is_none() {
+        let mut removed = lex.prepare("SELECT title FROM removed_packages")?;
+        for id in removed.query_map([], |r| r.get::<_, String>(0))? {
+            result.push((json!({"slot":"removed","id":id?}), PathBuf::new()));
+        }
+    }
     let dictionaries = dict::list(&lex)?;
     for row in dictionaries
         .as_array()

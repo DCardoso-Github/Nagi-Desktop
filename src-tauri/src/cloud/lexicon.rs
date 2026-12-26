@@ -140,7 +140,7 @@ fn import_rows(db:&mut Connection,mut input:impl BufRead,key:Option<&str>,title:
     for row in meta.as_array().context("Catálogo inválido.")? {
         let title = required(row, "title")?;
         if tx
-            .prepare_cached("SELECT 1 FROM packages WHERE title=?")?
+            .prepare_cached("SELECT 1 FROM packages WHERE title=?1 UNION ALL SELECT 1 FROM removed_packages WHERE title=?1")?
             .exists([title])?
         {
             continue;

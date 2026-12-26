@@ -215,47 +215,51 @@ export function Player({
     onTimeUpdate: (e: SyntheticEvent<HTMLMediaElement>) => update(e.currentTarget),
   }
   const current = sections?.findIndex(s => s.start <= t && t < s.end) ?? -1
+  const chapters = listening ? undefined : sections
+  const length = duration || chapters?.at(-1)?.end || 1
+  const [hover,hoverChapter]=useState<{at:number;pos:number}>()
+  const pointed = hover && chapters?.find(s=>s.start<=hover.pos && hover.pos<s.end)
+  const chapterLabel=(section:Section)=>section.label.replace(/^Chapter\s+0*(\d+)$/i,'Capítulo $1')
   const transport = (
     <div className="transport">
-      {!listening && !!sections?.length && (
-        <div className="chapter-strip">
-          <label title="Ir para um capítulo">
-            <Clapperboard size={16} />
-            <span>{sections[current]?.label || 'Capítulos'}</span>
-            <select aria-label="Ir para capítulo" value={current} onChange={e=>{
-              const section = sections[Number(e.target.value)]
-              if (section) (goToChapter ?? seek)(section.start)
-            }}>
-              <option disabled value={-1}>Capítulos</option>
-              {sections.map((s,i)=><option key={s.start} value={i}>{time(s.start)} – {time(s.end)} · {s.label}{s.source==='estimate'?' (estimativa)':''}</option>)}
-            </select>
-          </label>
-          <div role="group" aria-label="Capítulos do episódio">
-            {sections.map((s,i)=><button key={s.start} type="button" data-kind={s.type}
-              aria-current={current===i} aria-label={s.label+' · '+time(s.start)}
-              title={s.label+' · '+time(s.start)+' – '+time(s.end)+(s.source==='estimate'?' (estimativa)':'')}
-              style={{left:100*s.start/(duration||sections.at(-1)!.end)+'%',width:100*(s.end-s.start)/(duration||sections.at(-1)!.end)+'%'}}
-              onClick={()=>(goToChapter ?? seek)(s.start)}><span>{s.label}</span></button>)}
-          </div>
-        </div>
-      )}
       <div className="line timeline">
         <span>{time(t)}</span>
-        <input
-          aria-label="Posição"
-          type="range"
-          min="0"
-          step="0.05"
-          max={duration || 1}
-          value={t}
-          onChange={(e) => seek(+e.target.value)}
-          style={{
-            background:
-              'linear-gradient(to right,var(--accent) ' +
-              (duration ? (t / duration) * 100 : 0) +
-              '%,var(--line) 0)',
-          }}
-        />
+        <div className="chapter-track" onPointerLeave={()=>hoverChapter(undefined)}
+          onPointerMove={e=>{
+            if(!chapters?.length) return
+            const rect=e.currentTarget.getBoundingClientRect()
+            const at=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))
+            const pos=at*length
+            hoverChapter({at,pos})
+          }}>
+          <input
+            aria-label="Posição"
+            type="range"
+            min="0"
+            step="0.05"
+            max={duration || 1}
+            value={t}
+            onChange={(e) => seek(+e.target.value)}
+            style={{
+              background:
+                'linear-gradient(to right,var(--accent) ' +
+                (duration ? (t / duration) * 100 : 0) +
+                '%,var(--line) 0)',
+            }}
+          />
+            {!!chapters?.length && <>
+            <div className="chapter-ticks" aria-hidden="true">
+              {chapters.map(s=><i key={s.start} data-kind={s.type} style={{
+                left:100*s.start/length+'%', width:100*(s.end-s.start)/length+'%',
+                borderLeftWidth:s.start>0?2:0
+              }}/>)}
+            </div>
+            {hover && <div className="chapter-tip" style={{left:'clamp(76px,'+100*hover.at+'%,100% - 76px)'}}>
+              <b>{time(hover.pos)}</b>
+              {pointed && <span>{chapterLabel(pointed)}{pointed.source==='estimate'?' · estimativa':''}</span>}
+            </div>}
+          </>}
+        </div>
         <span>{time(duration)}</span>
       </div>
       <div className="buttons">
@@ -277,6 +281,19 @@ export function Player({
             value={muted ? 0 : volume}
             onChange={(e) => sound(+e.target.value)}
           />
+          {!listening && !!sections?.length && (
+            <label className="chapter-jump" title={current>=0?'Ir para capítulo · '+chapterLabel(sections[current]):'Ir para capítulo'}>
+              <Clapperboard size={16} />
+              <span>{current>=0?chapterLabel(sections[current]):'Capítulos'}</span>
+              <select aria-label="Ir para capítulo" value={current} onChange={e=>{
+                const section = sections[Number(e.target.value)]
+                if (section) (goToChapter ?? seek)(section.start)
+              }}>
+                <option disabled value={-1}>Capítulos</option>
+                {sections.map((s,i)=><option key={s.start} value={i}>{time(s.start)} – {time(s.end)} · {chapterLabel(s)}{s.source==='estimate'?' (estimativa)':''}</option>)}
+              </select>
+            </label>
+            )}
         </div>
         <div className="line center">
           {previous && (

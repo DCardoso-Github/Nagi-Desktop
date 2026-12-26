@@ -171,3 +171,16 @@ it('ordena volumes japoneses mesmo quando o último foi aberto primeiro', () => 
   expect(identifyName({...books[0], path:'本 (2020).epub'}).volume).toBeUndefined()
   expect(libraryTitle(identifyName(books[0]))).toBe('メダリスト 第5巻')
 })
+
+it('remove só o número de temporada repetido no título japonês', async()=>{
+  const {libraryTitle}=await import('./identity')
+  const {displayTitle}=await import('./seasonTitle')
+  const local={kind:'Vídeo',origin:'Arquivo',title:'僕のヒーローアカデミア',season:6,episode:15}
+  const expected='僕のヒーローアカデミア 第6期 第15話'
+  expect(libraryTitle(local,{title:local.title+'６'})).toBe(expected)
+  expect(displayTitle(local.title+'６ 第6期 第15話')).toBe(expected)
+  expect(displayTitle(expected)).toBe(expected)
+  expect(displayTitle('作品16 第6期 第15話')).toBe('作品16 第6期 第15話')
+  expect(displayTitle('８６ 第6期 第15話')).toBe('８６ 第6期 第15話')
+  expect(libraryTitle({...local,season:undefined},{title:'作品６'})).toBe('作品６ 第15話')
+})

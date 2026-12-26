@@ -1,3 +1,4 @@
+import { seriesTitle } from './seasonTitle'
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { base, call, mediaFiles, notifyError } from './core'
@@ -217,7 +218,7 @@ export function useBatchImport({ api, paths, close }: ImportProps) {
         const result = choices?.get(row.path)
         if (!result || row.plan.customTitle) return row
         const title = libraryTitle({title:row.plan.title,kind:row.kind,origin:'Conferência'},result)
-        const plan = {...row.plan,title}
+        const plan = {...row.plan,title:seriesTitle(title, row.plan.season)}
         return {...row,plan,title:libraryTitle(identityFor(plan,row.kind))}
       }
       const items = review.executable.map(selected)

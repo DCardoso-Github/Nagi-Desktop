@@ -80,3 +80,24 @@ describe('Navegador e opções', () => {
     ).toEqual(['quatro', 'um', 'cinco'])
   })
 })
+
+it('agrupa obras com mais de uma origem e mantém filtros salvos de cada episódio',async()=>{
+  const { sourceGroups } = await import('./browserSearch')
+  const works = [1,2,3,4].map((n)=>({id:'w'+n,kind:'Vídeo',title:'作品６ 第6期 第'+n+'話',path:'',
+    identity:JSON.stringify({season:6,episode:n,title:'作品'}),
+    metadata:JSON.stringify({title:n<3?'作品６':'別の作品',key:n<3?'same':'other'})})) as typeof db.works
+  const examples = cards.slice(0,3).map((c,i)=>({work:works[i].id,card:c.id,sentence:'彼の猫'})) as typeof db.examples
+  const data={...db,works,examples}
+  const groups=sourceGroups(data)
+  expect(groups).toHaveLength(2)
+  const main=groups.find(g=>g.title==='作品')!
+  expect(ids(browserSearch(data,main.key+' 猫',now))).toEqual(['um','dois'])
+  expect(ids(browserSearch(data,'work:w2',now))).toEqual(['dois'])
+  expect(ids(browserSearch(data,'-'+main.key,now))).toEqual(ids(cards.slice(2)))
+})
+it('distingue níveis estimados de referências e termos sem dados',()=>{
+  const data={...db,cards:[{...cards[0],level:'N1',levelEstimated:true},{...cards[1],level:'N1'},cards[2]]}
+  expect(ids(browserSearch(data,'level:estimated',now))).toEqual(['um'])
+  expect(ids(browserSearch(data,'level:N1',now))).toEqual(['um','dois'])
+  expect(ids(browserSearch(data,'level:none',now))).toEqual(['tres'])
+})

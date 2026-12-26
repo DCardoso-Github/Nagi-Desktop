@@ -175,7 +175,7 @@ export function CardFields({
           </strong>
           {Object.entries({
             Modelo: card.anki || (card.kind === 'grammar' ? 'Gramática' : 'Vocabulário'),
-            JLPT: card.level || 'Sem nível',
+            JLPT: card.levelEstimated ? card.level + ' · estimativa' : card.level || 'Sem nível',
             Criado: date(card.created),
             'Última revisão': date(card.last_review),
             'Próxima revisão': card.suspended ? 'Suspenso' : card.reps ? date(card.due) : 'Novo',

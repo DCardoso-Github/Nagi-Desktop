@@ -15,7 +15,7 @@ import {
 import { decision, identityFor } from './partPlan'
 import { books, meta, providers } from './Catalog'
 import { Modal, type Services } from './ui'
-import { BookSearch, Check, CircleCheck, Search } from 'lucide-react'
+import { ExternalLink, BookSearch, Check, CircleCheck, Search } from 'lucide-react'
 import './design/identity.css'
 
 const identify = <T,>(w: Work, op: string, p: object = {}) =>
@@ -51,7 +51,7 @@ function reviewedIdentity(w:Work, detected?:Identity) {
 
 const catalogs = (kind: string) =>
   ['Vídeo','Anime','Série','Filme'].includes(kind)
-    ? ['Anime', 'MAL Anime', 'TMDB', 'Jiten']
+    ? ['Anime', 'MAL Anime', 'TMDB', 'Jiten', 'TVmaze']
     : kind === 'Mangá'
       ? ['MAL Mangá', 'Mangá', 'Jiten']
       : ['MAL Mangá', 'Mangá', 'Jiten', 'Livros']
@@ -160,12 +160,57 @@ export function IdentitySettings({ api }: { api: Services }) {
         ['MyAnimeList','Anime e mangá via Jikan','M'],
         ['Jiten','Obras em japonês','字'],
         ['NDL','Biblioteca Nacional do Japão','本'],
-        ['TMDB','Filmes e séries · Requer TMDB_READ_TOKEN no Windows','T'],
+        ['TVmaze','Séries por título ou ID do IMDb · Sem cadastro','TV'],
       ].map(([name,note,mark])=><div key={name}><i aria-hidden>{mark}</i><span><b>{name}</b><small>{note}</small></span></div>)}</div>
+      <TmdbSettings/>
       <small><LocalIcon/> A consulta é feita nos catálogos online. Os arquivos das obras ficam neste dispositivo.</small>
     </section>
   )
 }
+type TokenStatus = {saved:boolean; configured:boolean}
+function TmdbSettings() {
+  const [status,update]=useState<TokenStatus>()
+  const [token,write]=useState('')
+  const [busy,lock]=useState(false)
+  const [message,say]=useState('')
+  useEffect(()=>{
+    let alive=true
+    call<TokenStatus>('tmdb',{op:'status'}).then(s=>{if(alive)update(s)})
+      .catch(e=>{if(alive)say(notifyError(e))})
+    return ()=>{alive=false}
+  },[])
+  async function run(op:'open'|'save'|'remove') {
+    if(busy)return
+    lock(true)
+    say('')
+    try{
+      const result=await call<TokenStatus>('tmdb',{op,...(op==='save'?{token:token.trim()}:{})})
+      update(result)
+      if(op!=='open'){
+        write('')
+        say(op==='save'?'Acesso verificado. O TMDB já está disponível.':'Token local removido.')
+      }
+    }catch(e){say(notifyError(e))}
+    finally{lock(false)}
+  }
+  return <div className="tmdb-settings">
+    <div className="line">
+      <b>TMDB</b>
+      <small className="tag">{!status?'Verificando…':status.configured?(status.saved?'Conectado':'Configurado pelo Windows'):status.saved?'Revise o token':'Opcional'}</small>
+      <button type="button" className="textbtn" disabled={busy} onClick={()=>run('open')}>Obter token <ExternalLink/></button>
+    </div>
+    <p>Busque filmes e séries por título ou pelo código do IMDb. Copie o <b>API Read Access Token</b> da sua conta TMDB.</p>
+    <form onSubmit={e=>{e.preventDefault();if(token.trim())run('save')}}>
+      <input type="password" autoComplete="off" aria-label="Token de leitura do TMDB" disabled={busy}
+        maxLength={8192} spellCheck={false} value={token} placeholder={status?.saved?'Cole outro token para substituir':'Cole o token de leitura'} onChange={e=>write(e.target.value)}/>
+      <button className="primary" disabled={busy||!token.trim()}><LocalIcon/>{busy?'Aguarde…':'Validar e salvar'}</button>
+      {status?.saved && <button type="button" className="secondary" disabled={busy} onClick={()=>run('remove')}>Remover token</button>}
+    </form>
+    {message && <small role="status">{message}</small>}
+    <small>Protegido pela sua conta do Windows e salvo somente neste computador.</small>
+  </div>
+}
+
 export function identityLabel(w: Work) {
   const i = reviewedIdentity(w,localInfo(w) || undefined)
   if (!i) return ''
@@ -208,7 +253,8 @@ function Poster({item}:{item:Candidate}) {
 
 type Lookup = { choices: Candidate[]; selected?: Candidate }
 export async function searchCatalog(local: Identity, only?: string): Promise<Lookup> {
-  const sources = only ? [only] : catalogs(local.kind)
+  const sources = only ? [only] : /^(?:https:\/\/(?:www\.)?imdb\.com\/title\/)?tt\d{7,10}(?:[/?#]|$)/.test(local.title)
+    ? ['TMDB','TVmaze'] : catalogs(local.kind)
   const suggestions: Candidate[] = []
   let success = false
   for (const provider of sources) {
@@ -259,7 +305,7 @@ export function CatalogPicker({local, enabled, disabled, selected, existing, cha
   return <div className="id-picker">
     <div className="id-search">
       <label><Search/><input value={query} maxLength={100} disabled={disabled}
-        aria-label="Título para identificação" placeholder="Pesquisar título"
+        aria-label="Título para identificação" placeholder={['TMDB','TVmaze'].includes(source)?'Título ou ID do IMDb':'Pesquisar título'}
         onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();refresh()}}}
         onChange={e=>{search(e.target.value);reset()}}/></label>
       <select aria-label="Catálogo" value={source} disabled={disabled} onChange={e=>{pick(e.target.value);reset()}}>

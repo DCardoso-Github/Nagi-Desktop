@@ -161,3 +161,9 @@
 .meaning .accentline {
   justify-content: safe center;
 }
+
+.dictrow .dict-delete { margin-left:5px; color:var(--dim) }
+.dictrow .dict-delete:hover { color:#d64558; background:#e9425915 }
+button.primary.dict-confirm { background:#bd3149; color:white }
+.dict-removed { border-top:1px solid var(--line); padding:16px 0 }
+.dict-removed summary { font-weight:600; cursor:pointer }

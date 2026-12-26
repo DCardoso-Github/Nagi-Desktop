@@ -228,7 +228,8 @@ pub fn variant(root: &Path, db: &rusqlite::Connection, id: &str) -> Result<serde
     let (pcm,log) = decode(&path,0,0.,duration,center_available(&path,0),true,true)?;
     ensure!(pcm.iter().any(|s| s.abs()>0.00001), "Não foi possível realçar esta gravação.");
     let file = encode(root,&pcm,&log,false)?;
-    let saved = db.execute("INSERT INTO voice_variants(example,original,enhanced)
+    let tx=db.unchecked_transaction()?;
+    let saved = tx.execute("INSERT INTO voice_variants(example,original,enhanced)
         SELECT id,voice,?3 FROM examples WHERE id=?1 AND voice=?2
         ON CONFLICT(example) DO UPDATE SET original=excluded.original, enhanced=excluded.enhanced
         WHERE voice_variants.enhanced=?4",params![id,voice,file,cache.map(|(_,f)| f)]);
@@ -237,6 +238,9 @@ pub fn variant(root: &Path, db: &rusqlite::Connection, id: &str) -> Result<serde
         saved?;
         anyhow::bail!("O áudio mudou. Reabra o cartão.");
     }
+    let card:String=tx.query_row("SELECT card FROM examples WHERE id=?",[id],|r|r.get(0))?;
+    super::card_media::finish(tx,Some(&[card]))?;
+    let file:String=db.query_row("SELECT enhanced FROM voice_variants WHERE example=?",[id],|r|r.get(0))?;
     Ok(json!({"mode":"enhanced","file":file}))
 }
 

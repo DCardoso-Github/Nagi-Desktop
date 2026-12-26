@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { ChevronUp, ChevronDown, ChevronsUp, LoaderCircle, Check } from 'lucide-react'
-import { type Services } from './ui'
+import { ChevronUp, ChevronDown, ChevronsUp, Trash2, LoaderCircle, Check } from 'lucide-react'
+import { Modal, type Services } from './ui'
 import { type Data, call, num, notifyError } from './core'
 import { contour, readings, type MetaItem } from './pitch'
 import './dictionary.css'
@@ -87,6 +87,21 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
     [items, change] = useState(original)
   useEffect(() => change(original), [original])
   const locked = pending || busy
+  const [removing, confirmRemove] = useState<Packs[number]>()
+  const removed = api.db.removedPackages ?? []
+  async function remove(title:string, revision?:string) {
+    if (locked) return
+    wait(true)
+    try {
+      const result = await call<{pending?:boolean}>('removeDictionary',{title,revision,restore:revision===undefined})
+      confirmRemove(undefined)
+      await api.refresh()
+      api.msg(revision===undefined ? 'Download liberado na próxima sincronização.' :
+        result?.pending ? 'Dicionário excluído. Um arquivo de índice em uso permaneceu no disco.' : 'Dicionário excluído deste computador.')
+    } catch(e) {
+      api.msg(notifyError(e))
+    } finally { wait(false) }
+  }
   async function commit(list: Packs, reset = false) {
     if (locked) return
     wait(true)
@@ -111,7 +126,7 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
     a.splice(to, 0, x)
     commit(a)
   }
-  if (!items.length) return <p>Importe os seus dicionários Yomitan v3 para começar.</p>
+  if (!items.length && !removed.length) return <p>Importe os seus dicionários Yomitan v3 para começar.</p>
   return (
     <>
       <div className="dictinfo">
@@ -200,9 +215,27 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
             >
               <ChevronDown />
             </button>
+            <button className="icon dict-delete" disabled={locked} title="Excluir deste computador"
+              aria-label={'Excluir dicionário '+p.title} onClick={()=>confirmRemove(p)}><Trash2/></button>
           </div>
         </div>
       ))}
+      {!!removed.length && <details className="dict-removed">
+        <summary>Excluídos neste computador · {removed.length}</summary>
+        <p className="hint">Reimporte o ZIP ou permita o download se houver uma cópia na sua nuvem.</p>
+        {removed.map(({title})=><div key={title} className="row"><span className="grow">{title}</span>
+          <button className="secondary" disabled={locked} onClick={()=>remove(title)}>Permitir download</button></div>)}
+      </details>}
+      {removing && <Modal title="Excluir dicionário?" close={()=>{ if(!busy) confirmRemove(undefined) }}>
+        <div className="stack">
+          <b>{removing.title}</b>
+          <p>Os {num(removing.entries)} registros e o índice local serão removidos. O ZIP original, seus cartões e as cópias na nuvem e em outros dispositivos serão preservados.</p>
+          <small>O download automático deste dicionário ficará bloqueado neste computador até você permitir novamente.</small>
+          <div className="line"><button disabled={locked} className="secondary" onClick={()=>confirmRemove(undefined)}>Cancelar</button>
+            <button disabled={locked} className="primary dict-confirm" onClick={()=>remove(removing.title,removing.revision)}>
+              {busy?<LoaderCircle className="spin"/>:<Trash2/>}{busy?'Excluindo…':'Excluir deste computador'}</button></div>
+        </div>
+      </Modal>}
     </>
   )
 }

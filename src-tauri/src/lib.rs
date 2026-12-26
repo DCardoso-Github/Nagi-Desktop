@@ -4,6 +4,7 @@ mod articles;
 pub use anki::import_deck;
 pub use articles::index as index_articles;
 mod catalog;
+mod film_catalog;
 mod episode_chapters;
 mod components;
 mod updates;
@@ -17,6 +18,7 @@ mod card_media;
 mod desktop;
 mod tray;
 mod dict;
+mod level;
 mod dict_art;
 mod inflection;
 pub use dict_art::supplement as index_illustrations;
@@ -164,7 +166,8 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "installAI" => return Ok(json!(portable::install(Path::new(required(p, "path")?))?)),
         "packQuery" => return packs::query(root, p),
         "article" => return articles::read(root, p),
-        "explore" => return catalog::search(p),
+        "explore" => return catalog::search(root,p),
+        "tmdb" => return film_catalog::settings(root,p),
         "catalogCover" => return Ok(json!(catalog::preview_cover(required(p,"cover")?)?)),
         "extractText" => return study::file_text(p, app),
         "writeSrt" => return study::export(p),
@@ -188,6 +191,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
                 [],
             );
         }
+        "removeDictionary" => return dict::remove(root,p),
         "dictionaryPrefs" => return dict::configure(&mut dict::db(root)?, p),
         "frequencies" => {
             return rows(
@@ -411,6 +415,7 @@ async fn request(
         }
     }
     if let Some(reason) = &app.state::<storage::Profile>().failure { return Err(reason.clone()); }
+    if action=="tmdb" && label!="main" {return Err("Abra os ajustes na janela principal.".into())}
     if action=="cloud" && label!="main" {return Err("Abra a sincronização na janela principal.".into())}
     if action == "storage" {
         if label != "main" { return Err("Use a janela principal.".into()); }
@@ -460,7 +465,7 @@ async fn request(
             }
         }
         let result=execute(&root, &action, &payload, Some(&app)).map_err(|e| format!("{e:#}"))?;
-        if matches!(action.as_str(),"dictionaryPrefs"|"import"|"setAudio"|"capture"|"installPack") {
+        if matches!(action.as_str(),"removeDictionary"|"dictionaryPrefs"|"import"|"setAudio"|"capture"|"installPack") {
             let _ = app.emit("nagi-resources", ());
         }
         if (action=="cloud" && (payload["op"]=="sync" || payload["cmd"]=="commit")) || matches!(action.as_str(),"mobileVotes"|"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
@@ -509,7 +514,12 @@ pub fn run() {
             let blocked = failure.is_some();
             app.manage(storage::Profile { config, failure });
             if !blocked {
-                pronunciation::first_run(&data::open(&root)?)?;
+                let mut db=data::open(&root)?;
+                pronunciation::first_run(&db)?;
+                // A locked or unavailable attachment must not prevent opening the app.
+                if let Err(err)=card_media::migrate(&root,&mut db) {
+                    eprintln!("Organização de mídia pendente: {err}");
+                }
                 dict::db(&root)?;
             }
             app.asset_protocol_scope()

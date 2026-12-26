@@ -738,7 +738,7 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
                 <div className="line">
                   <strong lang="ja">{currentEntry.term}</strong>
                   <span>{currentEntry.reading}</span>
-                  {currentEntry.level && <span className="tag">{currentEntry.level}</span>}
+                  {currentEntry.level && <span className="tag" title={currentEntry.levelEstimated?'Nível estimado':undefined}>{currentEntry.levelEstimated?'≈':''}{currentEntry.level}</span>}
                   <small>
                     {view.forms.length} {view.forms.length === 1 ? 'forma' : 'formas'}
                   </small>
@@ -1446,6 +1446,9 @@ function Settings({ api, seed, update }: {
           </section>)}
       {panel === 5 && (<section className="panel stack credits-nagi">
           <h2>Componentes e atribuição</h2>
+          <img width="96" src={new URL('./tmdb.svg', import.meta.url).href} alt="TMDB"/>
+          <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+          <p>Dados de séries fornecidos por TVmaze (www.tvmaze.com), sob licença CC BY-SA. A apresentação dos campos foi adaptada para o Nagi.</p>
           <p>
             O Nagi é um projeto independente. O motor de revisão inclui uma adaptação baseada no Fushi,
             de hajisensai, W1ght e colaboradores, e no RWKV do Anki. Fushi é software livre e de código

@@ -793,3 +793,74 @@
     padding-top: 6px;
   }
 }
+
+/* Transcript: align timestamps and actions to the first line of dialogue. */
+.reader .reader-cues { container-type:inline-size; gap:14px }
+.reader.video-room .transcript.reader-cues {
+  --float:#161720; --dim:#b9bbce;
+  background:linear-gradient(156deg,#232331f5,#11121bf7 55%);
+  border:1px solid #ffffff24; border-radius:20px;
+  box-shadow:0 16px 55px #07081756, inset 0 1px 0 #ffffff0a;
+}
+.reader .reader-cues .look-title .cue-count {
+  padding:3px 8px; color:var(--dim); background:var(--sheet-surface);
+  border:1px solid var(--sheet-rule); border-radius:999px; white-space:nowrap;
+  font:550 11px/1.45 'Inter Variable',sans-serif; font-variant-numeric:tabular-nums
+}
+.reader .reader-cues .cue-tools { display:flex; align-items:stretch; gap:8px }
+.reader .reader-cues .cue-search { flex:1; min-width:0; background:var(--sheet-surface) }
+.reader .reader-cues .cue-search input { width:100%; font-size:12.5px }
+.reader .reader-cues .cue-search input:focus-visible { outline:0; box-shadow:none }
+.reader .reader-cues .cue-search:focus-within { border-color:var(--accent); box-shadow:0 0 0 2px var(--sheet-emphasis) }
+.reader .reader-cues .cue-tools .train-listening {
+  width:auto; flex:none; gap:7px; padding:0 13px; min-height:38px;
+  background:var(--sheet-emphasis); color:var(--accent); border-color:color-mix(in srgb,var(--accent) 20%,transparent);
+  font-size:13px; font-weight:610; border-radius:10px
+}
+.reader .reader-cues .cue-tools .train-listening:hover { border-color:var(--accent) }
+.reader .reader-cues .scroll { padding:0 4px 0 0; margin-right:-7px; scrollbar-color:var(--sheet-rule) transparent }
+.reader .reader-cues .scroll .cue {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start;
+  column-gap:10px; row-gap:0; border-radius:11px; margin:2px 0; padding:9px 6px;
+  color:var(--ink); transition:background .15s
+}
+.reader .reader-cues .scroll .cue:is(:hover,:focus-within) { background:var(--sheet-surface) }
+.reader .reader-cues .scroll .cue:is(.current,.marked-caption) {
+  background:var(--sheet-emphasis); box-shadow:inset 3px 0 var(--accent)
+}
+.reader .reader-cues .scroll .cue.current { color:var(--accent) }
+.reader .reader-cues .scroll .cue .seek {
+  grid-column:1; grid-row:1; margin:2px 0 0 3px; padding:3px 5px;
+  min-height:22px; height:auto; font:540 11px/1.4 'Inter Variable',sans-serif;
+  font-variant-numeric:tabular-nums; color:var(--dim); background:none; border:0; border-radius:6px
+}
+.reader .reader-cues .scroll .cue.current .seek,.reader .reader-cues .scroll .cue .seek:hover {
+  color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent)
+}
+.reader .reader-cues .scroll .cue .cuebody {
+  grid-column:2; grid-row:1; min-width:0; width:100%; line-height:1.7;
+  padding:0; text-align:left; color:inherit; line-break:strict; overflow-wrap:anywhere;
+  white-space:normal; font-weight:450; text-wrap:pretty
+}
+.reader .reader-cues .scroll .cue .cuebody .jtext { font-size:16px; line-height:1.7; font-weight:inherit }
+.reader .reader-cues .cut-cue {
+  grid-column:3; grid-row:1; position:relative; display:grid; place-items:center;
+  width:28px; height:28px; padding:0; border-radius:8px; color:var(--dim); opacity:.47; cursor:pointer
+}
+.reader .reader-cues .cut-cue svg,.reader .reader-cues .cue-footer svg { width:15px; height:15px; flex:none }
+.reader .reader-cues .cut-cue input.mark-caption {
+  position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer
+}
+.reader .reader-cues .cue:is(:hover,:focus-within,.current) .cut-cue { opacity:1 }
+.reader .reader-cues .cue .cut-cue:is(:hover,:focus-within,:has(:checked)) { background:var(--accent); color:var(--float); opacity:1 }
+.reader .reader-cues .cue-footer {
+  display:flex; align-items:center; gap:8px; justify-content:space-between;
+  border-top:1px solid var(--sheet-rule); padding-top:10px; flex:none
+}
+.reader .reader-cues .cue-footer :is(small,button) { display:flex; align-items:center; gap:7px; font-size:11.5px }
+.reader .reader-cues .cue-footer button { color:var(--accent); padding:6px 8px; font-weight:600; border-radius:8px }
+.reader .reader-cues .cue-footer button:hover { background:var(--sheet-emphasis) }
+@container (max-width:325px) {
+  .reader .reader-cues .train-listening span, .reader .reader-cues .cue-footer button svg { display:none }
+  .reader .reader-cues .scroll .cue { gap:4px; padding-inline:3px }
+}

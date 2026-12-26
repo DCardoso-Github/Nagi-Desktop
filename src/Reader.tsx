@@ -1,3 +1,4 @@
+import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
 import { SkipChapter, useReport } from './ChapterControls'
 import {registerReading} from './WindowBehavior'
 import { SubtitleTiming, useSubtitleTiming } from './SubtitleTiming'
@@ -1668,7 +1669,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             <aside className="transcript stack reader-cues">
               <div className="look-title">
                 <span className="sheet-symbol"><Captions/></span>
-                <h3>Transcrição</h3><small>{visibleCues.length} {visibleCues.length===1?'fala':'falas'}</small>
+                <h3>Transcrição</h3><small className="cue-count" aria-live="polite">{visibleCues.length} {visibleCues.length===1?'fala':'falas'}</small>
                 <button
                   className="icon"
                   aria-label="Fechar transcrição"
@@ -1689,22 +1690,27 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                   create={()=>capture(excerpt.cue.body,0,excerpt.first,excerpt.cue)}>
                   {clickable(excerpt.cue.body, excerpt.first, excerpt.cue)}
                 </ClipSelection>
-              ) : cues.length > 0 && (
-                <button
-                  className="train-listening"
-                  onClick={() =>
-                    startRound(
-                      0,
-                      index >= 0
-                        ? index
-                        : cues.findIndex((c) => c.s + delay >= t) >= 0
-                          ? cues.findIndex((c) => c.s + delay >= t)
-                          : 0,
-                    )
-                  }
-                >
-                  <AudioLines/> Treinar escuta <small>4 etapas</small>
-                </button>
+              ) : !drill && cues.length > 0 && (
+                <div className="cue-tools">
+                  {cues.length>1 && <div className="cue-search"><Search/>
+                    <input aria-label="Filtrar falas" type="search" placeholder="Buscar na transcrição" value={captionQuery} onChange={e=>findCaption(e.target.value)}/>
+                  </div>}
+                  <button
+                    className="train-listening" title="Treinar escuta em 4 etapas" aria-label="Treinar escuta em 4 etapas"
+                    onClick={() =>
+                      startRound(
+                        0,
+                        index >= 0
+                          ? index
+                          : cues.findIndex((c) => c.s + delay >= t) >= 0
+                            ? cues.findIndex((c) => c.s + delay >= t)
+                            : 0,
+                      )
+                    }
+                  >
+                    <AudioLines/><span>Treinar</span>
+                  </button>
+                  </div>
               )}
               {(cues.length === 0 || cropped) && (
                 <>
@@ -1715,23 +1721,22 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                   {textButton}
                 </>
               )}
-              {!drill && !excerpt && cues.length > 1 && (
-                <div className="cue-search"><Search/><input aria-label="Filtrar falas" type="search" placeholder="Filtrar falas" value={captionQuery} onChange={e=>findCaption(e.target.value)}/></div>
-              )}
               <div className="scroll">
                 {!visibleCues.length && !!cues.length && <small>Nenhuma fala encontrada.</small>}
                 {visibleCues.map(({a,n}) => (
-                  <div className={'cue ' + (n === index ? 'current' : '') +
+                  <div aria-current={n===index?'time':undefined} className={'cue ' + (n === index ? 'current' : '') +
                     (excerpt && n >= excerpt.first && n <= excerpt.last ? ' marked-caption' : '')}
                     id={'cue-' + n} key={n}>
                     {!drill && cues.length > 1 && (
-                      <input className="mark-caption" type="checkbox"
-                        aria-label={'Marcar fala ' + (n + 1) + ' para o cartão'}
-                        title={excerpt ? 'Definir outro limite do trecho' : 'Começar seleção aqui'}
-                        checked={!!excerpt && n >= excerpt.first && n <= excerpt.last}
-                        onChange={() => markCaption(n)} />
+                      <label className="cut-cue" title={excerpt?'Definir outro limite do trecho':'Começar seleção aqui'}>
+                        <input className="mark-caption" type="checkbox"
+                          aria-label={'Marcar fala ' + (n + 1) + ' para o cartão'}
+                          checked={!!excerpt && n >= excerpt.first && n <= excerpt.last}
+                          onChange={() => markCaption(n)} />
+                          {excerpt && n >= excerpt.first && n <= excerpt.last ? <CueCheck/> : <Scissors/>}
+                      </label>
                     )}
-                    <button className="seek" onClick={() => seek(a.s)}>
+                    <button className="seek" title={'Ir para '+time(a.s)} onClick={() => seek(a.s)}>
                       {time(a.s)}
                     </button>
                     <button
@@ -1746,7 +1751,14 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                   </div>
                 ))}
               </div>
-              {!drill&&!excerpt&&cues.length>1&&<small className="sheet-tip">Marque a primeira e a última fala para criar um recorte.</small>}
+              {!drill&&!excerpt&&cues.length>1&&<footer className="cue-footer">
+                <small><Scissors/> Marque o início e o fim do recorte.</small>
+                <button type="button" aria-label="Localizar fala atual" title="Localizar fala atual" onClick={()=>{
+                  const row=index>=0?index:cues.findIndex(c=>c.s+delay>=t)
+                  findCaption('')
+                  requestAnimationFrame(()=>document.getElementById('cue-'+(row<0?cues.length-1:row))?.scrollIntoView({block:'center'}))
+                }}><Crosshair/> Agora</button>
+              </footer>}
             </aside>
           )}
         </div>

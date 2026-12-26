@@ -1,3 +1,4 @@
+import { displayTitle } from './seasonTitle'
 import { invoke, convertFileSrc } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 export type Work = {
@@ -65,6 +66,7 @@ export type Card = {
   word_synth: number
   mastery: string
   level?: string
+  levelEstimated?: boolean
   due: number
   reps: number
   stability: number
@@ -113,6 +115,7 @@ export type Entry = {
   ref: string
   surface?: string
   level?: string
+  levelEstimated?: boolean
 }
 export type Session = {
   title?: string
@@ -142,6 +145,7 @@ export type Data = {
   examples: Example[]
   captures?: { example: string; session: string }[]
   sessions: Session[]
+  removedPackages?: { title:string }[]
   imports?: { file: string; result: string; total: number | null }[]
   packages: { title: string; entries: number; revision: string; enabled: number }[]
   reviews: { id?: string; example?: string; card: string; stamp: number; grade: number }[]
@@ -192,6 +196,14 @@ const captures = new Set<Promise<unknown>>()
 export const finishCaptures = () => Promise.allSettled([...captures])
 export const call = <T = unknown>(action: string, payload: object = {}) => {
   const pending = invoke<T>('request', { action, payload })
+  if (action === 'snapshot' || action === 'homeSummary') return pending.then(data => {
+    // Normalize the visible labels without touching originals or stored provider records.
+    const view = data as Partial<Data>
+    for (const row of [...(view.works ?? []), ...(view.trash ?? []), ...(view.sessions ?? [])]) {
+      if ('title' in row && typeof row.title === 'string') row.title = displayTitle(row.title)
+    }
+    return data
+  })
   if (action === 'capture') {
     captures.add(pending)
     const drop = () => captures.delete(pending)
@@ -252,13 +264,13 @@ export function parseSubs(raw: string): Cue[] {
       phrase = fields
         .slice(9)
         .join(',')
-        .replace(/\\[Nn]/g, ' ')
+        .replace(/\\[Nn]/g, '\n')
     } else if (line.includes('-->')) {
       const a = line.split('-->')
       begin = a[0]
       finish = a[1].trim().split(/\s/)[0]
       while (lines[i + 1]?.trim() && !lines[i + 1].includes('-->'))
-        phrase += (phrase ? ' ' : '') + lines[++i].trim()
+        phrase += (phrase ? '\n' : '') + lines[++i].trim()
     } else continue
     const body = cleanSubtitle(phrase)
     if (!body || !begin || !finish) continue

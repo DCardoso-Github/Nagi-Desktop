@@ -170,7 +170,7 @@ pub fn run(app:&tauri::AppHandle,p:&Value) -> Result<Value> {
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let count=card_media::finish(tx,None)?;
         let extra=if p["separate"]==true {
-            let _=app.emit_to("main","storage-progress","Separando arquivos antigos do Anki sem vínculo");
+            let _=app.emit_to("main","storage-progress","Separando arquivos antigos sem vínculo");
             card_media::separate_unused(&root,&mut db)?
         } else {0};
         return Ok(json!({"count":count,"extra":extra}));

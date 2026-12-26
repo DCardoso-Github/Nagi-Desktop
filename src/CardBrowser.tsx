@@ -1,3 +1,4 @@
+import { BrowserDivider } from './BrowserDivider'
 import { cardCitation } from './partPlan'
 import { AudioBatch } from './AudioBatch'
 import { AudioLines } from 'lucide-react'
@@ -33,7 +34,7 @@ import { usePreference } from './preferences'
 import { deckGroups } from './deckGroups'
 import { groupTerms } from './cardWeb'
 import { tags } from './StudyTools'
-import { browserSearch, deckPaths } from './browserSearch'
+import { browserSearch, deckPaths, sourceGroups } from './browserSearch'
 import { openMenu } from './ContextMenu'
 import { eligible } from './reviewQueue'
 
@@ -80,7 +81,8 @@ export function CardBrowser({
 }) {
   const { db, refresh, msg } = api
   const groups = deckGroups(db)
-  const workFilters = useMemo(() => groups.works.map(work => [cardCitation(work), 'work:' + work.id]), [groups])
+  const workFilters = useMemo(() => sourceGroups(db).map(g => [g.title, g.key]), [db])
+  const citations = useMemo(() => [...workFilters, ...groups.works.map(w => [cardCitation(w), 'work:' + w.id])], [groups, workFilters])
   const deckFilters = useMemo(
     () =>
       deckPaths(groups.names).map((name) => [
@@ -94,7 +96,7 @@ export function CardBrowser({
   useEffect(() => {
     if (seed) set(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
   }, [seed])
-  const source = workFilters.find(([,key]) => query===key || query.startsWith(key+' '))
+  const source = citations.find(([,key]) => query===key || query.startsWith(key+' '))
   const text = source ? query.slice(source[1].length).trimStart() : query
   const q = useDeferredValue(query)
   const [saved, save] = usePreference<string[]>(db, 'explorer.search', [])
@@ -370,7 +372,7 @@ export function CardBrowser({
               filters(
                 'Pesquisas salvas',
                 saved.map((s) => {
-                  const work = workFilters.find(([,key])=>s===key || s.startsWith(key+' '))
+                  const work = citations.find(([,key])=>s===key || s.startsWith(key+' '))
                   return [work ? work[0]+s.slice(work[1].length) : s, s]
                 }),
                 true,
@@ -402,7 +404,7 @@ export function CardBrowser({
             ])}
             {filters(
               'JLPT',
-              ['N5', 'N4', 'N3', 'N2', 'N1'].map((n) => [n, 'level:' + n]),
+              [...['N5', 'N4', 'N3', 'N2', 'N1'].map((n) => [n, 'level:' + n]), ['Nível estimado', 'level:estimated'], ['Sem nível', 'level:none']],
             )}
             {!!tagList.length &&
               filters(
@@ -412,6 +414,7 @@ export function CardBrowser({
             {!!workFilters.length && filters('Obras', workFilters)}
           </aside>
         )}
+        {sidebar && <BrowserDivider side="filters"/>}
         <section className="browser-results">
           <div className="browser-summary">
             {selected.length ? (
@@ -552,7 +555,7 @@ export function CardBrowser({
                         >
                           {k === 'term' && drafts[c.id] ? '• ' : ''}
                           {k==='due'?<span className="card-status" data-state={status(c)}>{display(c,k)}</span>:display(c,k)}
-                          {k==='term' && c.level && <small className="jlpt-pill">{c.level}</small>}
+                          {k==='term' && c.level && <small className="jlpt-pill" title={c.levelEstimated?'Dificuldade estimada pela frequência ou pelos kanji':'Referência de estudo JLPT'}>{c.levelEstimated?'≈':''}{c.level}</small>}
                           {k === 'term' && g.length > 1 && <small> ×{g.length}</small>}
                         </td>
                       ))}
@@ -585,6 +588,7 @@ export function CardBrowser({
             </button>
           </footer>
         </section>
+        {right && card && !expandedEditor && <BrowserDivider side="editor"/>}
         {right && card && (
           <form
             className={'browser-editor'+(expandedEditor?' expanded':'')}

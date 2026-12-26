@@ -123,3 +123,11 @@
 .n-settings .schedule-card .plan-banner strong{color:var(--accent)}
 .n-settings .panel.schedule-card>.line.filters{margin-bottom:0}
 .n-settings .settings-content .panel .answer-count select{background:var(--panel)}
+
+.tmdb-settings { display:grid; gap:12px; padding:18px; border:1px solid var(--line); border-radius:16px;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 5%,var(--panel)),var(--panel)) }
+.tmdb-settings .line,.tmdb-settings form { display:flex; gap:10px; flex-wrap:wrap; align-items:center }
+.tmdb-settings .textbtn { margin-left:auto }
+.tmdb-settings form input { flex:1 1 200px; min-width:0; width:auto }
+.tmdb-settings [role=status] { color:var(--ink); font-weight:600 }
+.credits-nagi img[alt=TMDB] { height:auto; width:96px }

@@ -4,6 +4,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
 const SCHEMA:&str="
+CREATE TABLE IF NOT EXISTS removed_packages(title TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS level_owner(title TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS packages(title TEXT PRIMARY KEY, revision TEXT, entries INTEGER, imported INTEGER);
 CREATE TABLE IF NOT EXISTS preferences(title TEXT PRIMARY KEY,priority INTEGER NOT NULL,enabled INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS terms(term TEXT,reading TEXT,definition TEXT,dict TEXT,refid TEXT,score INTEGER,kind TEXT);
@@ -262,8 +264,11 @@ pub fn import(c: &mut Connection, path: &Path) -> Result<Value> {
             tx.execute(&format!("DELETE FROM {table} WHERE dict=?"), [title])?;
         }
     }
+    tx.execute("DELETE FROM removed_packages WHERE title=?", [title])?;
     if is_level {
         tx.execute("DELETE FROM levels", [])?;
+        tx.execute("DELETE FROM level_owner", [])?;
+        tx.execute("INSERT INTO level_owner VALUES(?)", [title])?;
     }
     let mut n = 0;
     let mut skipped = 0u64;
@@ -396,6 +401,42 @@ pub fn import(c: &mut Connection, path: &Path) -> Result<Value> {
         json!({"title":title,"count":n,"skipped":skipped,"recovered":recovered,"images":figures["images"],"missingImages":figures["missing"]}),
     )
 }
+pub fn remove(root: &Path, p: &Value) -> Result<Value> {
+    let _guard = super::components::DICTIONARIES.try_lock()
+        .map_err(|_| anyhow::anyhow!("Aguarde a instalação dos dicionários."))?;
+    let mut c = db(root)?;
+    let title = super::required(p, "title")?;
+    if p["restore"] == true {
+        c.execute("DELETE FROM removed_packages WHERE title=?", [title])?;
+        return Ok(json!(true));
+    }
+    let revision = p["revision"].as_str().context("Revisão ausente.")?;
+    remove_index(&mut c, title, revision)?;
+    let article = super::articles::dest(root, title, revision);
+    let pending = std::fs::remove_file(&article).is_err_and(|e| e.kind()!=std::io::ErrorKind::NotFound);
+    Ok(json!({"pending":pending}))
+}
+
+fn remove_index(c: &mut Connection, title: &str, revision: &str) -> Result<()> {
+    let tx = c.transaction()?;
+    ensure!(tx.execute("DELETE FROM packages WHERE title=? AND revision=?", [title, revision])? == 1,
+        "O dicionário mudou. Atualize a lista antes de excluir.");
+    tx.execute("DELETE FROM lex_figures WHERE art IN (SELECT id FROM lex_art WHERE dict=?)", [title])?;
+    for table in ["lex_art", "term_details", "terms", "meta"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE dict=?"), [title])?;
+    }
+    tx.execute("DELETE FROM preferences WHERE title=?", [title])?;
+    tx.execute("DELETE FROM import_log WHERE total IS NOT NULL AND (result=?1 OR substr(result,1,length(?1)+3)=?1||' · ')", [title])?;
+    if title=="JLPT" || tx.prepare("SELECT 1 FROM level_owner WHERE title=?")?.exists([title])? {
+        tx.execute("DELETE FROM levels", [])?;
+        tx.execute("DELETE FROM level_owner", [])?;
+    }
+    // Local opt-out, never an instruction for a peer to erase its own data.
+    tx.execute("INSERT OR IGNORE INTO removed_packages VALUES(?)", [title])?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn list(c: &Connection) -> Result<Value> {
     rows(
         c,
@@ -553,11 +594,36 @@ pub fn search(c: &Connection, q: &str, prefix: bool) -> Result<Value> {
             entry["details"] = serde_json::from_str(&data)?;
         }
     }
+    super::level::enrich(c, &mut all)?;
     Ok(Value::Array(all))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delete_only_the_confirmed_dictionary() -> Result<()> {
+        let mut c = Connection::open_in_memory()?;
+        create_schema(&c)?;
+        c.execute_batch("INSERT INTO packages VALUES ('A','v',1,0),('B','v',1,0);
+            INSERT INTO preferences VALUES ('A',1,0),('B',2,1);
+            INSERT INTO terms(dict,term) VALUES('A','猫'),('B','猫');
+            INSERT INTO meta(dict) VALUES('A');
+            INSERT INTO term_details VALUES('ref','A','{}');
+            INSERT INTO lex_art VALUES(1,'A','cat','image/png',x'00');
+            INSERT INTO lex_figures VALUES('ref',1,'',0);
+            INSERT INTO import_log VALUES('a.zip','A · teste',1,0);")?;
+        assert!(remove_index(&mut c, "A", "old").is_err());
+        assert_eq!(list(&c)?.as_array().unwrap().len(), 2);
+        remove_index(&mut c, "A", "v")?;
+        for table in ["meta","term_details","lex_figures","lex_art","import_log"] {
+            assert!(!c.prepare(&format!("SELECT 1 FROM {table}"))?.exists([])?);
+        }
+        assert!(c.prepare("SELECT 1 FROM removed_packages WHERE title='A'")?.exists([])?);
+        assert!(!c.prepare("SELECT 1 FROM terms WHERE dict='A'")?.exists([])?);
+        assert!(c.prepare("SELECT 1 FROM terms WHERE dict='B'")?.exists([])?);
+        assert_eq!(list(&c)?[0]["title"], "B");
+        Ok(())
+    }
     #[test]
     fn personal_order_and_activation() -> Result<()> {
         let c = Connection::open_in_memory()?;

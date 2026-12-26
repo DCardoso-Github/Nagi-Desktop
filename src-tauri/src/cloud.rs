@@ -12,6 +12,7 @@ use std::{
 };
 use uuid::Uuid;
 mod account;
+pub(super) use account::protect;
 mod activity;
 mod online;
 mod bank;
@@ -105,7 +106,7 @@ fn folder(root: &Path, name: &str) -> Result<PathBuf> {
     ensure!(path.is_dir(), "Pasta de sincronização inválida.");
     Ok(path.canonicalize()?)
 }
-fn atomic<F: FnOnce(&mut fs::File) -> Result<()>>(path: &Path, write: F) -> Result<()> {
+pub(super) fn atomic<F: FnOnce(&mut fs::File) -> Result<()>>(path: &Path, write: F) -> Result<()> {
     let temp = path.with_file_name(format!(".{}.part", Uuid::new_v4()));
     let mut file = fs::File::create_new(&temp)?;
     let result = write(&mut file).and_then(|_| Ok(file.sync_all()?));

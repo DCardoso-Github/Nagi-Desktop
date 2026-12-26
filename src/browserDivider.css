@@ -1,0 +1,17 @@
+.browser-divider {
+  position:absolute; inset-block:0; width:10px; margin-inline:-5px; z-index:2;
+  touch-action:none; cursor:col-resize; user-select:none; outline:none;
+  display:grid; place-items:center;
+}
+.browser-divider.filters { z-index:3 }
+.browser-divider::before, .browser-divider::after {
+  content:''; position:absolute; border-radius:4px; transition:background .14s;
+}
+.browser-divider::before { height:100%; width:2px }
+.browser-divider::after { height:36px; width:4px; background:color-mix(in srgb,var(--dim) 32%,var(--panel)) }
+.browser-divider:is(:hover,:focus-visible,[data-dragging])::before,
+.browser-divider:is(:hover,:focus-visible,[data-dragging])::after { background:var(--accent) }
+.browser-body:has([data-dragging]) { user-select:none; cursor:col-resize }
+.browser-body .browser-side { min-width:155px }
+.browser-body .browser-editor:not(.expanded) { min-width:min(300px,90%) }
+@media(min-width:811px){ .browser-body .browser-results { min-width:320px } }

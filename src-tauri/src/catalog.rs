@@ -34,25 +34,13 @@ pub(super) fn request_bytes(
     if url.starts_with("https://api.aniskip.com/v2/skip-times/") {
         child.arg("--no-fail");
     }
-    let mut auth = header;
+    let auth = header;
     if auth.is_some() {
         ensure!(
             url.starts_with("https://jimaku.cc/api/entries/") && post.is_none(),
             "Destino inválido"
         );
         child.args(["--header", "@-"]).stdin(Stdio::piped());
-    }
-    if url.starts_with("https://api.themoviedb.org/3/") {
-        let token = std::env::var("TMDB_READ_TOKEN")
-            .or_else(|_| std::env::var("TMDB_TOKEN"))
-            .context("Para usar o TMDB, defina TMDB_READ_TOKEN no Windows e reabra o Nagi.")?;
-        ensure!(
-            !token.trim().is_empty() && !token.contains(['\r', '\n']),
-            "Token do TMDB inválido"
-        );
-        // Read the header on stdin so the credential never appears in the process list.
-        child.args(["--header", "@-"]).stdin(Stdio::piped());
-        auth = Some(format!("Authorization: Bearer {}\n", token.trim()));
     }
     if post.is_some() {
         child
@@ -143,7 +131,7 @@ pub fn identify(
             if let Some(result) = old[0]["matches"].as_str() {
                 return Ok(serde_json::from_str(result)?);
             }
-            let found = search(p)?;
+            let found = search(root,p)?;
             c.execute(
                 "INSERT OR REPLACE INTO title_cache VALUES(?,?,?)",
                 params![cache, found.to_string(), stamp()],
@@ -172,7 +160,7 @@ pub fn identify(
                     "O formato da obra mudou. Confira a edição selecionada.");
             }
             let cover = chosen
-                .and_then(|item| cache_cover(root, text(item, "cover")).ok())
+                .and_then(|item| cache_cover(root, c, text(item, "cover"), text(item, "title")).ok())
                 .unwrap_or_default();
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             if let Some(expected) = p.get("expectedState") {
@@ -246,7 +234,7 @@ pub fn identify(
 fn number(v: &Value) -> Option<i64> {
     v.as_i64().filter(|x| *x > 0)
 }
-pub fn search(p: &Value) -> Result<Value> {
+pub fn search(root:&Path,p: &Value) -> Result<Value> {
     let q = required(p, "query")?.trim();
     ensure!(
         q.chars().count() <= 100,
@@ -266,7 +254,7 @@ pub fn search(p: &Value) -> Result<Value> {
                 Ok(bytes) => bytes,
                 Err(_) => {
                     let found =
-                        search(&json!({"query":q,"provider":if anime{"Anime"}else{"Mangá"}}))?;
+                        search(root,&json!({"query":q,"provider":if anime{"Anime"}else{"Mangá"}}))?;
                     let linked: Vec<_> = found
                         .as_array()
                         .context("AniList indisponível")?
@@ -311,15 +299,8 @@ pub fn search(p: &Value) -> Result<Value> {
                 results.push(json!({"provider":"MyAnimeList","author":item["authors"][0]["name"],"studios":item["studios"],"key":format!("mal:{collection}:{id}"),"mal":id,"kind":kind,"year":year,"title":title,"alt":item["title"],"english":item["title_english"],"synonyms":item["title_synonyms"],"format":item["type"],"score":item["score"],"genres":genres,"synopsis":item["synopsis"],"cover":item["images"]["jpg"]["large_image_url"],"total":item[if anime{"episodes"}else{"volumes"}],"chapters":item["chapters"]}));
             }
         }
-        "TMDB" => {
-            let mut url = Url::parse("https://api.themoviedb.org/3/search/multi")?;
-            url.query_pairs_mut()
-                .append_pair("query", q)
-                .append_pair("language", "pt-BR")
-                .append_pair("include_adult", "false");
-            let doc: Value = serde_json::from_slice(&fetch(url.as_str(), None)?)?;
-            return tmdb_items(&doc);
-        }
+        "TMDB" => return tmdb_items(&film_catalog::tmdb(root,q)?),
+        "TVmaze" => return film_catalog::tvmaze(q),
         "Jiten" => {
             let mut endpoint = Url::parse("https://api.jiten.moe/api/media-deck/get-media-decks")?;
             endpoint.query_pairs_mut().append_pair("titleFilter", q);
@@ -406,6 +387,7 @@ fn cover_url(src: &str) -> Result<Url> {
                         | "cdn.jiten.moe"
                         | "cdn.myanimelist.net"
                         | "image.tmdb.org"
+                        | "static.tvmaze.com"
                 )
             ),
         "Fonte não reconhecida"
@@ -426,23 +408,21 @@ pub(super) fn preview_cover(src: &str) -> Result<String> {
     let (mime,data) = cover_data(&cover_url(src)?)?;
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(data)))
 }
-pub(super) fn cache_cover(root: &Path, src: &str) -> Result<String> {
-    use sha2::{Digest, Sha256};
-    let url = cover_url(src)?;
-    std::fs::create_dir_all(root.join("media"))?;
-    let file = root
-        .join("media")
-        .join(format!("cover-{:x}.jpg", Sha256::digest(src)));
-    if !file.exists() {
-        let (_, data) = cover_data(&url)?;
-        std::fs::write(&file, data)?;
+fn cache_cover(root:&Path, db:&Connection, src:&str, title:&str)->Result<String>{
+    let url=cover_url(src)?;
+    // A batch can share the same cover across dozens of episodes.
+    let prior=db.query_row("SELECT cover FROM identifications WHERE cover<>'' AND json_valid(result)
+        AND json_extract(result,'$.cover')=? LIMIT 1",[src],|r|r.get::<_,String>(0));
+    if let Ok(path)=prior {
+        if card_media::relative(root,Path::new(&path)).is_ok(){return Ok(path)}
     }
-    Ok(file.to_string_lossy().into_owned())
+    let (_,data)=cover_data(&url)?;
+    Ok(card_media::cover(root,title,&data)?.to_string_lossy().into_owned())
 }
 pub fn register(root: &Path, conn: &mut Connection, p: &Value) -> Result<Value> {
     let key = required(p, "key")?;
     let alias = text(p, "alias");
-    let cover = cache_cover(root, text(p, "cover")).unwrap_or_default();
+    let cover = cache_cover(root, conn, text(p, "cover"), text(p, "title")).unwrap_or_default();
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let old = rows(
         &tx,
@@ -505,7 +485,7 @@ fn tmdb_items(doc: &Value) -> Result<Value> {
         .context("Resposta TMDB inválida")?
     {
         let ty = text(t, "media_type");
-        if !matches!(ty, "movie" | "tv") {
+        if t["adult"]==true || !matches!(ty, "movie" | "tv") {
             continue;
         }
         let Some(id) = number(&t["id"]) else { continue };
@@ -520,14 +500,8 @@ fn tmdb_items(doc: &Value) -> Result<Value> {
 
 fn epub_cover(root: &Path, path: &Path) -> Result<String> {
     use quick_xml::{Reader, events::Event};
-    use sha2::{Digest, Sha256};
     use std::io::Read;
     let file = media::verify_file(path.to_str().context("Arquivo ausente")?, &["epub"])?;
-    let code = Sha256::digest(format!("{}:{}", file.display(), library::signature(&file)?));
-    let out = root.join("media").join(format!("epub-{code:x}.jpg"));
-    if out.is_file() {
-        return Ok(out.to_string_lossy().into_owned());
-    }
     let mut zip = zip::ZipArchive::new(std::fs::File::open(file)?)?;
     let opf = zip
         .file_names()
@@ -583,9 +557,8 @@ fn epub_cover(root: &Path, path: &Path) -> Result<String> {
                 || bytes.get(8..12) == Some(b"WEBP")),
         "Formato de capa inválido"
     );
-    std::fs::create_dir_all(root.join("media"))?;
-    std::fs::write(&out, bytes)?;
-    Ok(out.to_string_lossy().into_owned())
+    let name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Livro");
+    Ok(card_media::cover(root,name,&bytes)?.to_string_lossy().into_owned())
 }
 #[cfg(test)]
 mod catalog_tests {
