@@ -106,6 +106,7 @@ export function project(works,sessions,source){
     if(op.kind==='edit')edits.set(op.target,op)
     if((op.kind==='evidence'||op.session) && op.resume && (!w.resumeAt||w.resumeAt<=op.at)) {
       w.resumeAt=op.at
+      w.playback=op.resume.playback
       if(w.generation||op.at>=w.changed){
         w.position=op.resume.position??w.position
         w.progress=op.resume.progress

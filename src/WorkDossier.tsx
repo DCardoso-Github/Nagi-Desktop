@@ -7,7 +7,9 @@ import { Exchange } from './Exchange'
 import { online } from './Identification'
 import { batch, mountDossier } from './dossierView.js'
 import './dossier.css'
+import './episodeShelf.css'
 
+export const stillOf = (w:Work,time:number) => call<string>('mpv',{ op:'frame',preview:true, tile:true,id:w.id,time })
 function catalogApi(api: Services) {
   return {
     works: api.db.works,
@@ -39,6 +41,7 @@ export function WorkDossier({
         ...catalogApi(api),
         work: w,
         cover: coverOf,
+        frame: stillOf,
         transfer: () => show(true),
         play: (item) => actions.current.play(item),
         choose: (item) => actions.current.choose(item),

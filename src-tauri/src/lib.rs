@@ -290,6 +290,11 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "bookmark" => online::bookmark(&mut c, p)?,
         "deck" => learning::deck(&mut c, p)?,
         "snapshot" => data::snapshot(&c, &dict::db(root)?)?,
+
+        "playQueue" => json!({
+            "works": data::dashboard_works(&c)?,
+            "ops": rows(&c,"SELECT json_remove(value,'$.parts') op FROM settings WHERE key GLOB 'v02:*' AND json_extract(value,'$.kind') IN ('personal','evidence','reset','archive')",[])?,
+        }),
         "readerBegin" => reader::begin(&mut c, p)?,
         "readerTerms" => reader::terms(&c, p)?,
         "readerStudyIndex" if p["withSettings"] == true => json!({

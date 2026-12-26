@@ -15,7 +15,7 @@ export class Mpv implements Transport {
   private level = 1
   private silent = false
   private rate = 1
-  private ended = false
+  ended = false
   private disposed = false
   private off?: () => void
   private queue: Promise<unknown> = Promise.resolve()

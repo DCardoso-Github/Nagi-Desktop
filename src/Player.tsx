@@ -42,6 +42,10 @@ type Props = {
   cycle: (audio: boolean) => void
   hold: boolean
   resume: RefObject<boolean>
+  onEnd:()=>void
+  onPlaying:()=>void
+  initialSpeed?:number
+  cover?:string
   failed: () => void
 }
 export function Player({
@@ -66,6 +70,7 @@ export function Player({
   cycle,
   hold,
   resume,
+  onEnd,onPlaying,cover,initialSpeed,
   failed,
 }: Props) {
   const [duration, d] = useState(0),
@@ -74,7 +79,7 @@ export function Player({
       const n = Number(localStorage.getItem('nagi.volume') ?? '1')
       return n > 0 && n <= 1 ? n : 1
     }),
-    [speed, speedTo] = useState(1)
+    [speed, speedTo] = useState(initialSpeed && initialSpeed>=.5 && initialSpeed<=2 ? initialSpeed:1)
   const [muted, mute] = useState(false)
   const [idle, hide] = useState(false)
   const timer = useRef<number>(0)
@@ -129,7 +134,7 @@ export function Player({
     const handle = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented || e.isComposing ||
-        document.querySelector('[role=dialog],.minipop,[role=menu]') ||
+        document.querySelector('[role=dialog],dialog[open],.minipop,[role=menu]') ||
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||
@@ -168,18 +173,28 @@ export function Player({
   const native = src.startsWith('mpv:')
   const latest = useRef(update)
   latest.current = update
+  const events=useRef({onEnd,onPlaying})
+  events.current={onEnd,onPlaying}
   useEffect(() => {
     if (!native) return
+    let armed=false
     const player = new Mpv(src.slice(4), nativeError, (v) => {
       d(v.duration)
       play(!v.paused)
       speedTo(v.playbackRate)
       if (v.duration) latest.current(v)
+      if(!v.paused && !v.ended && !armed){armed=true;events.current.onPlaying()}
+      if(v.ended && armed){armed=false;events.current.onEnd()}
     })
     screen.current = player
     document.documentElement.classList.add('native-video')
     player
       .start(track, start, volume, localStorage.getItem('nagi.filter') || 'off')
+      .then(async()=>{
+        if(screen.current!==player)return
+        player.playbackRate=speed
+        if(resume.current){resume.current=false;await playMedia(player)}
+      })
       .catch((e) => nativeError(String(e)))
     return () => {
       pauseMedia(player)
@@ -195,7 +210,8 @@ export function Player({
       screen.current = node
     },
     onRateChange: (e: SyntheticEvent<HTMLMediaElement>) => speedTo(e.currentTarget.playbackRate),
-    onPlay: () => play(true),
+    onPlay: () => {play(true);onPlaying()},
+    onEnded: onEnd,
     onPause: () => play(false),
     onLoadedMetadata: (e: SyntheticEvent<HTMLMediaElement>) => {
       const v = e.currentTarget
@@ -378,8 +394,10 @@ export function Player({
       <section className="listening">
         <audio {...attrs} />
         <div className="audio-cover" data-playing={running}>
+          {cover?<img className="pq-cover-art" alt="" src={cover}/>:<>
           <Headphones/>
           <div aria-hidden="true">{[10,19,13,26,35,18,28,11,20,32,25,13,9].map((h,n)=><i key={n} style={{height:h,animationDelay:-n*.17+'s'}}/>)}</div>
+          </>}
         </div>
         <h2>{title}</h2>
         {children}

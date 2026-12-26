@@ -49,14 +49,16 @@ pub fn open(app: &tauri::AppHandle, p: &Value) -> Result<Value> {
     )?;
     use sha2::{Digest, Sha256};
     let label = format!("reader-{:x}", Sha256::digest(id.as_bytes()));
+    let play = p["play"] == true;
     if let Some(win) = app.get_webview_window(&label) {
         win.unminimize()?;
         win.set_focus()?;
+        if play { win.emit_to(label.as_str(), "nagi-play", ())?; }
         if let Some(pos) = p["position"].as_f64() {
             win.emit_to(label.as_str(), "nagi-position", pos)?;
         }
     } else {
-        let opts = json!({"id":id, "position":p["position"].as_f64()});
+        let opts = json!({"id":id, "position":p["position"].as_f64(), "play":play});
         let hidden = cfg!(debug_assertions) && std::env::var_os("NAGI_TEST_HIDDEN").is_some();
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()))
             .title(format!("{title} · Nagi"))

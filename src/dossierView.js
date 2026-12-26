@@ -1,3 +1,4 @@
+import {episode, family as episodeFamily, stamp, paintStills} from './episodes.js'
 import {
   sources,
   fields,
@@ -392,18 +393,18 @@ function provenance(w, api, snap) {
 
 function partsView(w, api, d, season, episodes, reveal, hasMore) {
   const m = identify(w),
-    family = api.works.filter((a) => sameFamily(w, a))
+    family = api.works.filter((a) => m.video ? episodeFamily(w,a) : sameFamily(w, a))
   const seasons = [
     ...new Set(
       [
         ...list(d.seasons).map((s) => s.n),
-        ...family.map((a) => identify(a).season),
+        ...family.map((a) => m.video ? episode(a).season : identify(a).season),
         ...episodes.map((e) => e.season),
       ].filter((n) => Number.isInteger(n) && n > 0 && n <= 500),
     ),
   ].sort((a, b) => a - b)
   const label = m.video ? 'Episódios' : w.kind === 'Escuta' ? 'Capítulos' : 'Volumes'
-  const items = buildParts(w, family, d, episodes, season)
+  const items = buildParts(w, family, d, episodes, season, m.video ? episode : undefined)
   const known = items.filter((r) => r.w)
   const select = seasons.length
     ? '<select aria-label="Temporada">' +
@@ -421,70 +422,48 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
         .join('') +
       '</select>'
     : ''
+
+  const count = known.length+' na coleção'+(items.length>known.length?' · '+(items.length-known.length)+' ausentes':'')
+  const index = new Map(api.works.map((item,i)=>[item.id,i]))
   return (
-    heading(
-      label,
-      known.length +
-        ' na coleção' +
-        (items.length > known.length ? ' · ' + (items.length - known.length) + ' ausentes' : ''),
-      select,
-    ) +
-    '<div class="ds-line">' +
-    (m.video ? btn('spoilers', reveal ? 'Ocultar spoilers' : 'Mostrar títulos futuros') : '') +
-    (!m.key ? btn('edit', 'Vincular ao catálogo') : '') +
-    '</div>' +
-    '<div class="ds-parts">' +
+    '<div class="ep-tools"><span>'+esc(count)+'</span>'+select+
+    (m.video && items.findIndex(x=>x.w?.id===w.id)>3 ? btn('now','Ir ao atual'):'')+
+    (m.video ? btn('spoilers', reveal ? 'Ocultar spoilers' : 'Mostrar títulos futuros') : '')+
+    (!m.key ? btn('edit','Vincular ao catálogo'):'')+'</div>'+
+    '<div class="ds-parts ep-grid">' +
     items
       .map(({ w: a, n, abs, detail: e }) => {
-        const i = a ? api.works.indexOf(a) : -1,
-          active = a?.id === w.id
-        const safe = reveal || !m.video || a?.status === 'Concluída'
-        const title = safe ? e?.title || a?.title || '' : ''
-        const local = a?.path && a.fileOnline !== 0
-        const image = safe && a && api.cover(a)
-        const name = n
-          ? '第' + n + (m.video ? '話' : w.kind === 'Escuta' ? '章' : '巻')
-          : e?.extra
-            ? 'Especial'
-            : a?.title || 'Extra'
-        return (
-          '<article class="ds-item ' +
-          (active ? 'is-current' : '') +
-          '" ' +
-          (active ? 'aria-current="true"' : '') +
-          '>' +
-          (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : '') +
-          '<div><b>' +
-          esc([name, abs ? 'Nº ' + abs : '', e?.extra ? 'Extra' : ''].filter(Boolean).join(' · ')) +
-          '</b>' +
-          (title && title !== name ? '<span lang="ja">' + esc(title) + '</span>' : '') +
-          '<small>' +
-          esc(
-            [
-              safe && e?.alt !== e?.title ? e?.alt : '',
-              e?.date,
-              e?.duration || d.duration,
-              a ? (local ? 'Neste aparelho' : 'Sem cópia local') : 'Fora da coleção',
-              a?.status,
-              a?.progress,
-              a?.subtitle ? 'Legenda' : a?.ocr ? 'OCR' : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          ) +
-          '</small></div>' +
-          (a
-            ? '<div class="ds-line">' +
-              (!active ? btn('choose-' + i, 'Ficha') : '') +
-              (local
-                ? btn('play-' + i, a.position ? 'Continuar' : 'Abrir', active ? 'strong' : '')
-                : api.transfer
-                  ? btn('transfer', 'Obter')
-                  : '') +
-              '</div>'
-            : '') +
+
+        const i=a?index.get(a.id):-1
+        const active=a?.id===w.id
+        const done=a?.status==='Concluída'
+        const local=a?.path && !a.remote && a.fileOnline!==0
+        const safe=reveal || !m.video || done
+        const pos=Number(a?.position)||0
+        const duration=e?.duration||d.duration||''
+        const seconds=Number(a?.playback?.duration)||Number(String(duration).match(/(\d+)\s*min/)?.[1]||0)*60
+        const pct=done?100:seconds?Math.min(100,pos*100/seconds):0
+        const name=n?'第'+n+(m.video?'話':w.kind==='Escuta'?'章':'巻'):e?.extra?'Especial':safe?a?.title||'Extra':'Extra'
+        const image=(safe && a && api.cover(a)) || api.cover(w)
+        const still=local && m.video && (safe||pos>2)
+        const time=pos>2?Math.min(75,Math.floor(pos/2)):Math.min(75,Math.floor((seconds||120)*.2))
+        const action=local?(done?'Rever':pos?'Continuar':'Abrir'):a?'Obter':'Fora da coleção'
+        const attr=local?'data-ds="play-'+i+'"':a&&api.transfer?'data-ds="transfer"':'disabled'
+        const caption=safe && e?.title && e.title!==name?e.title:''
+        const detail=[abs?'Nº '+abs:'', !a?'Fora da coleção':!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
+        return '<article class="ep-card'+(active?' is-current':'')+'" '+(active?'aria-current="true"':'')+'>'+
+          '<button type="button" class="ep-main" '+attr+' aria-label="'+esc(action+' · '+name)+'">'+
+          '<span class="ep-art" style="--ep-tone:'+((n||0)*29%70+213)+'">'+
+          (image?'<img class="ep-cover" loading="lazy" src="'+esc(image)+'" alt="">':'')+
+          '<span class="ep-type" aria-hidden="true">'+esc(n?String(n).padStart(2,'0'):'SP')+'</span>'+
+          (still?'<img alt="" data-still="'+i+'" data-time="'+time+'">':'')+
+          (active||done?'<span class="ep-badge">'+(active?'Em foco':'✓')+'</span>':'')+
+          '<span class="ep-play" aria-hidden="true">'+(local?'▶':a?'↓':'–')+'</span>'+
+          (duration?'<time>'+esc(duration)+'</time>':'')+
+          (pct>0?'<i style="width:'+pct+'%"></i>':'')+'</span>'+
+          '<span class="ep-copy"><b lang="ja">'+esc(name)+(caption?' · '+esc(caption):'')+'</b><small>'+esc(detail.join(' · '))+'</small></span></button>'+
+          (a&&!active?'<button class="ep-details" data-ds="choose-'+i+'" aria-label="Ficha · '+esc(name)+'" title="Ver ficha">•••</button>':'')+
           '</article>'
-        )
       })
       .join('') +
     '</div>' +
@@ -499,10 +478,11 @@ export function mountDossier(root, api, tab = 'overview') {
   const w = api.work,
     m = identify(w),
     key = m.key
+  let disposeStills = () => {}
   let alive = true,
     serial = 0,
     reveal = false,
-    season = Number(pref(w, 'season')) || m.season || 1
+    season = Number(pref(w, 'season')) || episode(w).season || 1
   let snapshot,
     episodes = [],
     extra,
@@ -514,7 +494,9 @@ export function mountDossier(root, api, tab = 'overview') {
   function draw() {
     if (!active()) return
     const { data } = pack(w, snapshot)
+    disposeStills()
     root.classList.add('ds')
+    root.classList.toggle('ds-grid-mode',tab==='parts')
     const content =
       tab === 'credits'
         ? creditView({ ...data, ...extra })
@@ -536,6 +518,8 @@ export function mountDossier(root, api, tab = 'overview') {
       '</small>' +
       (key && tab !== 'sources' ? btn('refresh', 'Atualizar') : '') +
       '</footer></section>'
+    if(tab==='parts') disposeStills=paintStills(root,api.works,api.frame)
+    button(root, 'now', ()=>root.querySelector('.ep-card.is-current')?.scrollIntoView({block:'center'}))
     button(root, 'spoilers', () => {
       reveal = !reveal
       draw()
@@ -561,7 +545,7 @@ export function mountDossier(root, api, tab = 'overview') {
       more = false
       void load(false, nextPage)
     })
-    button(root, 'transfer', () => api.transfer?.())
+    for(const node of root.querySelectorAll('[data-ds="transfer"]'))node.onclick=()=>api.transfer?.()
     const select = root.querySelector('select')
     if (select)
       select.onchange = () => {
@@ -668,6 +652,7 @@ export function mountDossier(root, api, tab = 'overview') {
   draw()
   void load()
   return () => {
+    disposeStills()
     alive = false
     serial++
   }

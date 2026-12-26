@@ -1,3 +1,4 @@
+import {Playlists} from './Playlists'
 import { observeVideos } from './ChapterControls'
 import {CloudSync,useCloudSync} from './CloudSync'
 import { cardCitation } from './partPlan'
@@ -2020,7 +2021,7 @@ function App() {
               </button>
             </div>
           )}
-          {!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)} update={<RefreshDossiers api={api}/>}/>}
+          {!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)} update={<><Playlists api={api}/><RefreshDossiers api={api}/></>}/>}
           {scope==='history' ? <Collection api={api} open={openDetail}/> :
           <HybridLibrary key={seed} api={folder||seed.startsWith('franchise:')?api:{...api,db:{...db,works:immersion}}} query={libraryQuery} change={setLibraryQuery} folder={folder}
             organize={ids=>editFolder({ids})}

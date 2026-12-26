@@ -1,7 +1,7 @@
 import { ChapterActions } from './ChapterControls'
 import { WorkCoverage } from './StudyFit'
 import {MonitorSmartphone} from 'lucide-react'
-import { WorkDossier } from './WorkDossier'
+import { WorkDossier, stillOf } from './WorkDossier'
 import { identify as dossierOf } from './dossier.js'
 import { pref, remember } from './dossierView.js'
 import { WorkInfo, PartCards } from './WorkInfo'
@@ -9,7 +9,7 @@ import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
 import { Picker } from './design/Picker'
 import { relatedImports } from './importIdentity'
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { deckGroups } from './deckGroups'
 import { Ellipsis, ListOrdered, ScanText } from 'lucide-react'
 import { decision, plannedTitle } from './partPlan'
@@ -194,11 +194,23 @@ export function WorkPage({
           ? 'Filme'
           : 'Volumes'
   const binding=dossierOf(w)
-  const pages=['Visão geral',parts,'Meu japonês','Créditos e edições','Cartões','Histórico','Arquivos e fontes']
+
+  const pages=[parts,'Visão geral','Meu japonês','Cartões','Histórico','Créditos e edições','Arquivos e fontes',...(w.kind==='Vídeo'?['Capítulos do episódio']:[])]
+  const [still,setStill]=useState({id:'',src:''})
+  const [expanded,expand]=useState(false)
+  useEffect(()=>{
+    let active=true
+    expand(false)
+    if(w.kind==='Vídeo' && w.path && w.fileOnline!==0 && w.position>2)
+      void stillOf(w,Math.min(85,Math.floor(w.position/2))).then(src=>{if(active)setStill({id:w.id,src})}).catch(()=>{})
+    return ()=>{active=false}
+  },[w.id,w.fileRevision])
+  const backdrop=(still.id===w.id && still.src)||coverOf(w)
+
   const [active,activate]=useState({id:'',page:''})
-  const saved=active.id===w.id?active.page:pref(w,'tab')
-  const page=pages.includes(saved)?saved:binding.key?'Visão geral':parts
-  const set=(name:string)=>{remember(w,'tab',name);activate({id:w.id,page:name})}
+  const saved=active.id===w.id?active.page:(binding.video ? '' : pref(w,'tab'))
+  const page=pages.includes(saved)?saved:binding.video||grouped?parts:'Visão geral'
+  const set=(name:string)=>{expand(false);remember(w,'tab',name);activate({id:w.id,page:name})}
   const dossier=(tab:string)=><WorkDossier w={w} tab={tab} api={api} play={stage} choose={a=>go('Biblioteca','id:'+a.id)}/>
   const [web, browse] = useState<CardLocation>()
   const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
@@ -207,33 +219,38 @@ export function WorkPage({
   const pct = progress(w)
   return (
     <>
-      <div className="section">
-        <button className="textbtn" onClick={back}>
-          <ArrowLeft />
-          Voltar
-        </button>
-        <div className="line">
-          {!!w.path&&<button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
-          <IdentityButton w={w} api={api} labeled />
-          <button className="secondary" onClick={() => log()}>
-            <NotebookPen />
-            Registrar progresso
-          </button>
-          <button className="icon" title="Opções da obra" onClick={menu}>
-            <Ellipsis />
-          </button>
+
+      <section data-work-id={w.id} className="ep-hero">
+        {backdrop && <img className="ep-scene" alt="" src={backdrop}/>}
+        <div className="ep-top">
+          <button className="icon" aria-label="Voltar" onClick={back}><ArrowLeft/></button>
+          <button className="icon" aria-label="Opções da obra" onClick={menu}><Ellipsis/></button>
         </div>
-      </div>
-      <section data-work-id={w.id} className={'work-banner panel'+(binding.key?' ds-identified':'')}>
-        <div className="detail-poster">
-          <Artwork work={w} />
+        <div className="ep-lead">
+          <div className="ep-poster"><Artwork work={w}/></div>
+          <div className="ep-info">
+            <div className="ep-eyebrow"><Icon/>{[mediaLabel(w),info.year,binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
+            <h1 lang="ja">{binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
+            <div className="ep-facts">{[binding.part?'第'+binding.part+(binding.video?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
+            <div className="ep-actions">
+              {available ? <button className="ep-resume" onClick={()=>stage(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
+              : <button className="ep-resume" onClick={()=>log()}><PenLine/>Registrar progresso</button>}
+              <button aria-label="Gerenciar obra" className="ep-manage" onClick={()=>expand(!expanded)} aria-expanded={expanded}><Settings2/>Gerenciar</button>
+            </div>
+          </div>
         </div>
-        <div className="grow">
-          <span className="over">
-            <Icon />
-            {mediaLabel(w)} · {w.status}
-          </span>
-          <h1>{binding.known?binding.display:adaptation && (adaptation.items.length > 1 || w.adaptationId) ? adaptation.title : titleOf(w)}</h1>
+      </section>
+      {expanded && <div className="ep-admin panel line wrap">
+        {!!w.path && <button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
+        <IdentityButton w={w} api={api} labeled/>
+        <button className="secondary" onClick={()=>log()}><NotebookPen/>Registrar progresso</button>
+        {cards.length>0 && <button className="secondary" onClick={()=>go('Revisão','work:'+w.id)}><Layers3/>Revisar cartões</button>}
+        {w.kind==='Vídeo' && <button className="secondary" onClick={()=>set('Capítulos do episódio')}>Capítulos do episódio</button>}
+            {!!related.length&&<button className="secondary" onClick={()=>reviewFranchise(related)}>
+              <Layers3/>Conferir possível franquia</button>}
+            {available && w.kind==='Mangá' && w.fileOnline!==0 && (
+              <button className="secondary" onClick={()=>processMedia(w)}><ScanText/>Processar OCR</button>
+            )}
           {editions.length > 1 && <div className="hy-edition">
             <Picker label="Edição" value={activeEdition?.value ?? ''}
               items={[{value:'',label:'Todas as edições'}, ...editions.map(({value,label})=>({value,label}))]}
@@ -244,55 +261,10 @@ export function WorkPage({
                 if(chosen&&!chosen.items.some(item=>item.id===w.id))go('Biblioteca','id:'+chosen.resume.id)
               }}/>
           </div>}
-          {editions.length===1 && w.edition && <p className="part-caption">{w.edition}</p>}
-          {(info.alt || info.english) && (
-            <p className="part-caption">
-              {[...new Set([info.alt, info.english].filter((x) => x && x !== info.title))].join(' · ')}
-            </p>
-          )}
-          {binding.key ? <div className="ds-headline">{[binding.known?'':binding.season?'Temporada '+binding.season:'',binding.absolute?'Nº absoluto '+binding.absolute:'',info.year,w.progress,w.personal?.favorite?'Favorita':''].filter(Boolean).join(' · ')}</div> : <WorkInfo
-            work={w}
-            count={group?.items.length || 1}
-            seconds={seen(
-              db.sessions.filter((s) => group?.items.some((x) => x.id === s.work) || s.work === w.id),
-            )}
-          />}
-          <div className="line wrap">
-            {!!related.length&&<button className="secondary" onClick={()=>reviewFranchise(related)}>
-              <Layers3/>Conferir possível franquia</button>}
-            {available && w.kind==='Mangá' && w.fileOnline!==0 && (
-              <button className="secondary" onClick={()=>processMedia(w)}><ScanText/>Processar OCR</button>
-            )}
-            {available && (
-              <button className="primary" onClick={() => stage(w)}>
-                <Play fill="currentColor" />
-                {w.fileOnline===0?'Reconectar':w.position ? 'Continuar' : 'Abrir obra'}
-              </button>
-            )}
-            {available && w.fileOnline!==0 && <button className="secondary" onClick={()=>set('Meu japonês')}>
-              Antes de começar
-            </button>}
-            {db.examples.some((e) => e.work === w.id) && (
-              <button
-                className={available ? 'secondary' : 'primary'}
-                onClick={() => go('Revisão', 'work:' + w.id)}
-              >
-                <Layers3 />
-                Revisar cartões
-              </button>
-            )}
-            {!available && !db.examples.some((e) => e.work === w.id) && (
-              <button className="primary" onClick={() => log()}>
-                <PenLine />
-                Atualizar ficha
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-      {w.kind==='Vídeo' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
+
+      </div>}
       <div className="subtabs ds-navigation">
-        {pages.map((name) => (
+        {pages.slice(0,3).map((name) => (
           <button
             key={name}
             aria-pressed={name === page}
@@ -302,11 +274,16 @@ export function WorkPage({
             }}
           >
             {name}
-            {name === parts && <em>{group?.items.length ?? 1}</em>}
+            {name === parts && !binding.video && <em>{group?.items.length ?? 1}</em>}
             {name === 'Cartões' && <em>{cards.length}</em>}
             {name === 'Histórico' && <em>{sessions.length}</em>}
           </button>
         ))}
+
+        <select aria-label="Mais seções" value={pages.slice(3).includes(page)?page:''} onChange={e=>{if(e.target.value){set(e.target.value);scope('')}}}>
+          <option value="" disabled>Mais</option>
+          {pages.slice(3).map(name=><option key={name} value={name}>{name}{name==='Cartões'?' · '+cards.length:name==='Histórico'?' · '+sessions.length:''}</option>)}
+        </select>
         {grouped && ['Cartões', 'Histórico'].includes(page) && (
           <select aria-label="Parte da obra" value={part} onChange={(e) => scope(e.target.value)}>
             <option value="">Obra completa</option>
@@ -318,10 +295,11 @@ export function WorkPage({
           </select>
         )}
       </div>
+      {page==='Capítulos do episódio' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
       {page === 'Créditos e edições' && dossier('credits')}
       {page === 'Arquivos e fontes' && dossier('sources')}
       {page === 'Meu japonês' && <WorkCoverage key={w.id} db={db} w={w}/>}
-      {page===parts && binding.key && parts!=='Livro e áudio' && parts!=='Capítulos' ? dossier('parts') : page === parts && (
+      {page===parts && (binding.key||binding.video) && parts!=='Livro e áudio' && parts!=='Capítulos' ? dossier('parts') : page === parts && (
         <PartCards
           key={w.id}
           items={group?.items || [w]}

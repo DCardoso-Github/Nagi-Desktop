@@ -6,7 +6,7 @@ import { Reader } from './Reader'
 import { WindowBar } from './Window'
 
 export const readerOptions = (
-  window as Window & { __NAGI_READER__?: { id: string; position: number | null } }
+  window as Window & { __NAGI_READER__?: { id: string; position: number | null; play?:boolean } }
 ).__NAGI_READER__
 export function ReaderWindow() {
   const win = getCurrentWindow()
@@ -99,6 +99,7 @@ export function ReaderWindow() {
             work={work}
             api={{ db, refresh, msg }}
             exit={close}
+            autoPlay={readerOptions!.play}
             initialPosition={readerOptions!.position}
           />
         ) : (

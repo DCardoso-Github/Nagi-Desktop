@@ -3,6 +3,7 @@ import { displayTitle } from './seasonTitle'
 import { invoke, convertFileSrc } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 export type Work = {
+  playback?: {duration?:number; speed?:number; selection?:number[]}
   generation?:string
   archived?:boolean
   personal?:{favorite?:boolean; lists?:string; notes?:string}

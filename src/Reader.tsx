@@ -1,3 +1,9 @@
+import {Timer} from 'lucide-react'
+import {desktopQueue} from './Playlists'
+import {Exchange} from './Exchange'
+import {playerQueue,type Controller} from './queueView.js'
+import {checkpoint,restoreRange} from './playQueue.js'
+import {coverOf} from './Artwork'
 import { Evidence } from './collectionV2.js'
 import {SavedLines,NextPart,keepDraft} from './SavedLines'
 import {Companion} from './Companion'
@@ -92,7 +98,7 @@ type Opened = {
 }
 import { ReadingMeter } from './immersionStats'
 type Page = { src: string; text: string[]; bubbles?: import('./book').Bubble[] }
-export function Reader({ work: w, api, exit, initialPosition }: { work: Work; api: Services; exit: () => void; initialPosition?: number|null }) {
+export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { autoPlay?:boolean;work: Work; api: Services; exit: () => void; initialPosition?: number|null }) {
   const chapterReport = useReport(w, api.db, true)
   const startAt = initialPosition != null && initialPosition >= 0 ? initialPosition : Math.max(0,w.position)
   const [preview, setPreview] = useState<Preview>()
@@ -122,7 +128,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     }
   }, [timed, w.id])
   const [changingSub, loadingSub] = useState(false)
-  const resume = useRef(false)
+  const resume = useRef(!!autoPlay)
   const forced = useRef(false)
   const automaticCues = useRef<Cue[]>([])
   const [ready, load] = useState(false),
@@ -200,7 +206,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     function onKey(e: KeyboardEvent) {
       if (
         e.defaultPrevented || e.isComposing ||
-        document.querySelector('[role=dialog],.minipop') ||
+        document.querySelector('dialog[open],[role=dialog],.minipop') ||
         document.querySelector('select:open')
       )
         return
@@ -440,7 +446,14 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   const shown=useMemo(()=>captionAt(caption,cues,index,t-delay,showLine,vocab),
     [caption,cues,index,caption==='after'?t:0,delay,showLine,vocab])
   const [bounds, markLines] = useState<Bounds>()
-  useEffect(() => { markLines(undefined) }, [cues, panel, w.id])
+
+  const initialMark=useRef(w.playback?.selection)
+  useEffect(()=>{
+    if(!cues.length)return
+    const range=restoreRange(cues,initialMark.current)
+    if(range)initialMark.current=undefined
+    markLines(range)
+  },[cues,w.id])
   const excerpt = useMemo(() => panel ? joinedCues(cues, bounds) : undefined,[panel, cues, bounds])
   useEffect(()=>{if(!panel||bounds)findCaption('')},[panel,bounds])
   const clip = excerpt && padded(excerpt.cue)
@@ -536,7 +549,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       id: key.current,
       seconds: Math.round(active.current),
       ...meter.current.snapshot(),
-      evidence: {...evidence.snapshot(key.current), resume:{position:pos,progress:timed ? time(pos) : comic ? 'Página '+(pos+1) : 'Trecho '+(pos+1)}},
+      evidence: {...evidence.snapshot(key.current), resume:{position:pos,playback:timed?checkpoint(screen.current,bounds&&cues[bounds.anchor]&&cues[bounds.edge]?[cues[Math.min(bounds.anchor,bounds.edge)].s,cues[Math.max(bounds.anchor,bounds.edge)].s]:undefined):undefined,progress:timed ? time(pos) : comic ? 'Página '+(pos+1) : 'Trecho '+(pos+1)}},
       position: pos,
       progress: timed ? time(pos) : comic ? 'Página ' + (pos + 1) : 'Trecho ' + (pos + 1),
       note: 'Imersão no aplicativo',
@@ -770,7 +783,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     fromPanel=false,
   ) {
     clearTimeout(hovering.current)
-    if (document.querySelector('[role=dialog],.minipop')) return
+    if (document.querySelector('dialog[open],[role=dialog],.minipop')) return
     stopClip()
     const s = screen.current
     pauseMedia(s)
@@ -935,7 +948,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         event.ctrlKey ||
         event.altKey ||
         event.metaKey ||
-        document.querySelector('[role=dialog],.minipop')
+        document.querySelector('dialog[open],[role=dialog],.minipop')
       )
         return
       const anchor = document.querySelector<HTMLElement>('.reader [data-character]:hover')
@@ -990,7 +1003,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                 data-occurrence={marked && match.start!=null && start>=match.start && start<match.end! ? 'selected' : undefined}
                 onPointerEnter={(e) => {
                   clearTimeout(hovering.current)
-                  if (!e.shiftKey || e.buttons || e.ctrlKey || e.metaKey || e.altKey || !char.trim() || document.querySelector('[role=dialog],.minipop')) return
+                  if (!e.shiftKey || e.buttons || e.ctrlKey || e.metaKey || e.altKey || !char.trim() || document.querySelector('dialog[open],[role=dialog],.minipop')) return
                   const anchor = e.currentTarget
                   hovering.current = setTimeout(() => {
                     if (
@@ -1113,7 +1126,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   useEffect(()=>{
     if(!preview)return
     const escape=(event:KeyboardEvent)=>{
-      if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||dialog||tool||drawer||document.querySelector('[role=dialog],.minipop,.manga-options'))return
+      if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||dialog||tool||drawer||document.querySelector('dialog[open],[role=dialog],.minipop,.manga-options'))return
       event.preventDefault()
       endPreview(false)
     }
@@ -1186,6 +1199,45 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   useEffect(() => {
     if (drill) endRound()
   }, [cues])
+
+  const queue=useRef<Controller|null>(null)
+  const [network,showNetwork]=useState<Work[]>()
+  const preventNext=useRef(false)
+  preventNext.current=!!(repeating || drill || preview || bounds || listeningClip || dialog || tool || switching || pauseOnEnd || drawer)
+  const chaptersRef=useRef(info.chapters)
+  chaptersRef.current=info.chapters
+  useEffect(()=>{
+    if(!timed || !ready)return
+    const storage=desktopQueue()
+    const pause=()=>pauseMedia(screen.current)
+    const control=playerQueue({
+      ...storage, work:w, message:api.msg, pause,
+      seconds:()=>screen.current?.currentTime||0,
+      chapterEnd:()=>chaptersRef.current?.find(c=>c.end>(screen.current?.currentTime||0))?.end||screen.current?.duration||0,
+      blocked:()=>preventNext.current||!!(busy.current||audition.current||boundary.current||document.hidden||document.querySelector('dialog[open],[role=dialog],.minipop')),
+      transfer:()=>{pause();void storage.read().then(s=>showNetwork(s.works)).catch(e=>api.msg(notifyError(e)))},
+      play:async item=>{
+        if(busy.current)return
+        if(item.id===w.id){
+          const media=screen.current
+          if(media){media.currentTime=0;await playMedia(media)}
+          return
+        }
+        busy.current=true
+        pause()
+        try{
+          await finishCaptures()
+          await saveState.current()
+          await call('readerWindow',{id:item.id,play:true,position:item.position>=((item.playback?.duration||Infinity)-1)?0:undefined})
+          clearInterval(handler.current!)
+          exit()
+        }catch(e){busy.current=false;throw e}
+      }
+    })
+    queue.current=control
+    const focus=listen('nagi-play',()=>{if(screen.current)void playMedia(screen.current).catch(e=>api.msg(notifyError(e)))})
+    return ()=>{control.dispose();queue.current=null;void focus.then(off=>off())}
+  },[w.id,ready,timed])
   const update = (el: Transport) => {
     const previewing=audition.current
     if(previewing) {
@@ -1450,6 +1502,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       onWheel={() => (last.current = Date.now())}
       onKeyDownCapture={e=>{if(!e.nativeEvent.isComposing)last.current=Date.now()}}
     >
+      {network&&<Exchange api={{...api,db:{...api.db,works:network}}} network initial="" close={()=>showNetwork(undefined)}/>}
       {novel&&pinned&&<aside ref={dock}/>}
       {preview && <ReaderPreview preview={preview} location={timed?time(t):(comic?'Página ':'Trecho ')+(i+1)}
         restore={()=>endPreview(false)} keep={()=>endPreview(true)} lookup={consultHit}/>}
@@ -1495,7 +1548,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
               save:()=>keepDraft(w.id,draftAt(w,at,cues,delay,audio,selected,duration),api.msg)}
           }}/>
         </>}
-        {ready&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
+        {ready&&timed&&!drill&&<button className="icon" aria-label="Fila de reprodução" title="Playlist · Page Up / Page Down" onClick={()=>{closeDrawer();transcribe(false);queue.current?.open()}}><ListMusic/></button>}
+        {ready&&!timed&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
         {ready&&timed&&!drill&&<SavedLines key={w.id} w={w} msg={api.msg} show={!dialog&&!tool}
           pause={()=>pauseMedia(screen.current)}
           make={()=>draftAt(w,screen.current?.currentTime??t,cues,delay,audio,selected,screen.current?.duration)}
@@ -1700,6 +1754,10 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         <div className={'watch ' + (panel ? '' : 'solo')}>
           <div className="videozone">
             <Player
+              cover={coverOf(w)}
+              initialSpeed={w.playback?.speed}
+              onEnd={()=>queue.current?.ended()}
+              onPlaying={()=>queue.current?.resumed()}
               sections={chapterReport?.sections}
               goToChapter={moveTo}
               listening={listening}
@@ -1726,6 +1784,9 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
               previous={cues.length ? () => sibling(-1) : undefined}
               next={cues.length ? () => sibling(1) : undefined}
             >
+              {listening&&<label className="pq-sleep"><Timer size={16}/><select aria-label="Timer de descanso" onChange={e=>queue.current?.sleep(+e.target.value)}>
+                <option value="0">Sem timer</option>{[5,15,30,60].map(n=><option key={n} value={n}>{n} min</option>)}<option value="-1">Fim do capítulo</option>
+              </select></label>}
               {mask&&!listening&&<div className="caption-mask" aria-hidden="true"/>}
               <div
                 className={'subline' + (subLook.backdrop ? ' backed' : '')}

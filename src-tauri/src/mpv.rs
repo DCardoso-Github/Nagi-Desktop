@@ -242,7 +242,9 @@ pub fn handle(app: &tauri::AppHandle, label: &str, p: &Value) -> Result<Value> {
                 "-i",
             ])
             .arg(path);
-        if p["preview"] == true {
+        if p["tile"] == true {
+            extract.args(["-map", "0:v:0", "-vf", "scale=min(544\\,iw):-2", "-threads", "1"]);
+        } else if p["preview"] == true {
             extract.args(["-map", "0:v:0", "-vf", "scale=min(960\\,iw):-2"]);
         }
         let out = extract.args([

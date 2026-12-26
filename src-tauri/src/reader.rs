@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::TransactionBehavior;
+use rusqlite::{OptionalExtension,TransactionBehavior};
 
 // One writer per work. The opaque session id changes only when a new reader
 // opens. Source changes and out-of-order saves must not overwrite the bookmark.
@@ -29,6 +29,18 @@ pub fn begin(c: &mut Connection, p: &Value) -> Result<Value> {
         ON CONFLICT(work) DO UPDATE SET owner=excluded.owner,sequence=0,digest=excluded.digest
         WHERE reader_checkpoint.owner<>excluded.owner",
         params![key,owner,text(&works[0],"fileRevision")])?;
+
+    let mut works=works;
+    if let Some(resume) = tx.query_row(
+        "SELECT json_extract(value,'$.resume.playback') FROM settings
+         WHERE key GLOB 'v02:*' AND json_extract(value,'$.work')=?1
+         AND coalesce(json_extract(value,'$.gen'),'')=?2
+         AND json_type(value,'$.resume')='object'
+         ORDER BY json_extract(value,'$.at') DESC, key DESC LIMIT 1",
+        params![key,text(&works[0],"generation")],|row|row.get::<_, Option<String>>(0)
+    ).optional()?.flatten(){
+        works[0]["playback"]=serde_json::from_str(&resume)?;
+    }
     tx.commit()?;
     Ok(json!({"works":works,"settings":[]}))
 }

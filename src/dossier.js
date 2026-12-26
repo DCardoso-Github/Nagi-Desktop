@@ -511,17 +511,17 @@ export function episodeKey(w, data) {
     return binding('mal:anime:' + data.mal)
   return /^(mal-anime|tvmaze|tmdb-tv):/.test(key) ? key : ''
 }
-export function buildParts(w, works, data, episodes, season) {
+export function buildParts(w, works, data, episodes, season, resolve) {
   const m = identify(w)
   const list = works.filter(
     (x) =>
-      sameFamily(w, x) &&
-      (!season || identify(x).season === season || (!identify(x).season && season === 1)),
+      (resolve || sameFamily(w, x)) &&
+      (!season || (resolve ? resolve(x).season : identify(x).season || 1) === season),
   )
   const ep = episodes.filter((e) => !e.season || !season || e.season === season)
   const rows = list.map((a) => {
     const i = identify(a)
-    const n = i.part || (list.length === 1 && +data.total === 1 ? 1 : 0)
+    const n = (resolve ? resolve(a).part : i.part) || (list.length === 1 && +data.total === 1 ? 1 : 0)
     return { w: a, n, abs: i.absolute, detail: ep.find((e) => n && n === e.n) }
   })
   const used = new Set(rows.map((r) => r.n))

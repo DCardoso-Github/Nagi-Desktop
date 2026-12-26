@@ -9,6 +9,7 @@ export function mountDossier(
     work: Work
     play: (w: Work) => void
     choose: (w: Work) => void
+    frame?: (w:Work,time:number)=>Promise<string>
     cover: (w: Work) => string | undefined
     transfer: () => void
     save: (op: object) => Promise<void>
