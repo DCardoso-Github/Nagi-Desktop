@@ -388,6 +388,29 @@ fn organize_one(c:&Connection, key:&str, title:&str, old:&mut BTreeSet<PathBuf>)
 }
 
 // Only after commit, and only for obsolete managed paths. Keep anything shared.
+pub(crate) fn release(c:&mut Connection, key:&str) -> Result<Value> {
+    let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (name,digest):(String,String)=tx.query_row("SELECT w.path,f.digest FROM works w
+        JOIN files f ON f.work=w.id JOIN media_origins m ON m.work=w.id
+        WHERE w.id=? AND w.path<>'' AND m.source<>'' AND w.path<>m.source COLLATE NOCASE
+        AND NOT EXISTS(SELECT 1 FROM library_decisions WHERE work=w.id AND external=1)",
+        [key],|r|Ok((r.get(0)?,r.get(1)?))).context("Apenas cópias gerenciadas podem ser removidas.")?;
+    let path=PathBuf::from(&name);
+    ensure!(owned(&root(&tx)?,&path)? && fingerprint(&path)?==digest,"Arquivo alterado ou externo. A cópia foi preservada.");
+    tx.execute("UPDATE works SET path='' WHERE id=?",[key])?;
+    tx.execute("UPDATE files SET online=0 WHERE work=?",[key])?;
+    tx.commit()?;
+    cleanup(c,BTreeSet::from([path.clone()]));
+    if path.try_exists()? {
+        let tx=c.transaction()?;
+        tx.execute("UPDATE works SET path=? WHERE id=? AND path=''",params![name,key])?;
+        tx.execute("UPDATE files SET online=1 WHERE work=?",[key])?;
+        tx.commit()?;
+        bail!("Esta cópia está em uso ou é compartilhada. O arquivo foi mantido.");
+    }
+    Ok(json!(true))
+}
+
 pub(crate) fn cleanup(c: &Connection, old: BTreeSet<PathBuf>) {
     let Ok(library) = root(c) else { return };
     for path in old {

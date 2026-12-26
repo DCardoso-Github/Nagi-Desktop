@@ -218,7 +218,10 @@ try {
   }
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+7')
+  await page.locator('.v1-modes').waitFor()
   await page.keyboard.press('Control+8')
+  await page.getByRole('heading', { level: 1, name: 'Descobrir' }).waitFor()
+  await page.keyboard.press('Control+1')
   await page.getByRole('heading', { level: 1, name: 'Início' }).waitFor()
   await click('Imersão')
   await page.getByRole('heading', { level: 1, name: 'Biblioteca' }).waitFor()
@@ -307,7 +310,8 @@ try {
     await page.keyboard.press('Escape')
   }
   await click('Revisar')
-  await click('Importar')
+  await click('Gerenciar')
+  await click('Importar e exportar')
   await click('Baralhos prontos')
   await page.locator('.deck-options-grid').waitFor()
   assert.equal(await page.locator('.deck-options-grid button.primary').count(), 2)

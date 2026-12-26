@@ -1,3 +1,4 @@
+import { Evidence } from './collectionV2.js'
 import {SavedLines,NextPart,keepDraft} from './SavedLines'
 import {Companion} from './Companion'
 import {PanelRightOpen,ScanLine} from 'lucide-react'
@@ -491,6 +492,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     markLines((range) => selectLine(range, row))
   }
   const meter = useRef(new ReadingMeter())
+  const evidence = useMemo(()=>new Evidence(w),[w.id])
   const seenWords=useMemo(()=>observer(()=>wordKnowledge(api.db),()=>course(api.db)),[w.id,api.db.cards])
   useEffect(()=>()=>seenWords.flush(),[seenWords])
   const trackPage = useRef(() => {})
@@ -500,6 +502,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         info.ocr?.[i] ??
         (pages[i]?.text.join('') || boxes?.bubbles.map((b) => b.text).join('') || currentAuto || '')
       meter.current.visit(i, text, true)
+      evidence.visit(i,info.ocr?.[i] ?? pages[i]?.text.join('') ?? '',true)
       seenWords.visit(i,text)
     } else if (novel) {
       const pane = document.querySelector('.novel-view .readingtext')
@@ -516,6 +519,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
           lines[n]
         ){
           meter.current.visit(n, lines[n], false)
+          evidence.visit(n,lines[n])
           seenWords.visit(n,lines[n])
         }
       }
@@ -532,6 +536,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       id: key.current,
       seconds: Math.round(active.current),
       ...meter.current.snapshot(),
+      evidence: {...evidence.snapshot(key.current), resume:{position:pos,progress:timed ? time(pos) : comic ? 'Página '+(pos+1) : 'Trecho '+(pos+1)}},
       position: pos,
       progress: timed ? time(pos) : comic ? 'Página ' + (pos + 1) : 'Trecho ' + (pos + 1),
       note: 'Imersão no aplicativo',
@@ -593,7 +598,9 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         !screen.current.paused &&
         (!(screen.current instanceof HTMLMediaElement) ||
           (!screen.current.ended && screen.current.readyState >= 2))
-      if (!previewRef.current && !dialog && !tool && (reading || playing)) {
+      const eligible=!previewRef.current && !audition.current && !dialog && !tool
+      evidence.tick(eligible && playing ? screen.current?.currentTime ?? null : null, elapsed,screen.current?.playbackRate)
+      if (eligible && (reading || playing)) {
         void creditedTime(reading,elapsed)
           .then((count) => {
             if (count && !busy.current) {

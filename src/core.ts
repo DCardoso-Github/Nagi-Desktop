@@ -1,7 +1,12 @@
+import { collectionSettings, project } from './collectionV2.js'
 import { displayTitle } from './seasonTitle'
 import { invoke, convertFileSrc } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 export type Work = {
+  generation?:string
+  archived?:boolean
+  personal?:{favorite?:boolean; lists?:string; notes?:string}
+  lastDay?:string
   fileRevision?: string | null
   processingRevision?: number | null
   narrated?: number
@@ -120,6 +125,8 @@ export type Entry = {
   levelEstimated?: boolean
 }
 export type Session = {
+  legacy?:boolean
+  day?:string
   title?: string
   kind?: string
   chars?: number | null
@@ -201,6 +208,7 @@ export const call = <T = unknown>(action: string, payload: object = {}) => {
   if (action === 'snapshot' || action === 'homeSummary') return pending.then(data => {
     // Normalize the visible labels without touching originals or stored provider records.
     const view = data as Partial<Data>
+    if(view.works && view.sessions) Object.assign(view,project(view.works,view.sessions,collectionSettings(view.settings||[])))
     for (const row of [...(view.works ?? []), ...(view.trash ?? []), ...(view.sessions ?? [])]) {
       if ('title' in row && typeof row.title === 'string') row.title = displayTitle(row.title)
     }

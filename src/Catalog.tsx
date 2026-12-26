@@ -2,7 +2,7 @@ import { libraryTitle, identifyName, localInfo } from './identity'
 import { useState } from 'react'
 import { Search, Plus, BookOpen, Check, Globe2, Star, Clock3, LibraryBig } from 'lucide-react'
 import { call, num, notifyError, statuses, time, seen, type Work, type Data } from './core'
-import { Modal, type Services, iconOf } from './ui'
+import { type Services, iconOf } from './ui'
 export const providers: Record<string, string> = {
   Jiten: 'Jiten',
   Anime: 'AniList · Anime',
@@ -139,13 +139,7 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
     }
   }
   return (
-    <Modal
-      wide
-      title="Explorar obras"
-      close={() => {
-        if (!busy) close()
-      }}
-    >
+    <section className="panel stack v1-catalog">
       <label>
         Catálogo
         <select
@@ -273,7 +267,7 @@ export function Explorer({ api, close }: { api: Services; close: () => void }) {
           )
         })}
       </div>
-    </Modal>
+    </section>
   )
 }
 export function WorkDetails({ work: w, db }: { work: Work; db: Data }) {

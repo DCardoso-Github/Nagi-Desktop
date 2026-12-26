@@ -160,8 +160,9 @@ export function activity(db: Data, date = new Date()) {
   let until = 0
   for (const s of [...db.sessions].sort((a, b) => a.stamp - b.stamp)) {
     if (!s.seconds) continue
-    if (s.manual) {
-      get(new Date(s.stamp).toDateString()).seconds += s.seconds
+    if (s.manual || (s.day && !s.legacy)) {
+      // A measured clip is already a union on the media timeline, not a wall-clock interval.
+      get(new Date(s.day ? s.day+'T12:00:00':s.stamp).toDateString()).seconds += s.seconds
       continue
     }
     let start = Math.max(until, s.stamp)

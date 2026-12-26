@@ -3,6 +3,7 @@ import { Eye, EyeOff, Headphones, Pause, Play, Repeat1, SkipBack, SkipForward } 
 import { type Data, type Card, type Example, url } from './core'
 import { canDictate, checkDictation, pauseLength, type Difference } from './practice'
 import { High, Modal } from './ui'
+import { lastPractice, remember, sampleError, type Mode } from './practiceSession'
 import { playMedia, pauseMedia } from './audioFocus'
 import { prepareSpeech } from './leveling'
 import { listeningQueue } from './studyQueue'
@@ -14,7 +15,8 @@ import './listeningPractice.css'
 import { mountShadow } from './shadow'
 import './readerLab.css'
 
-function Dictation({ex,card}:{ex:Example;card:Card}) {
+type Prompt = Pick<Example, 'sentence'|'target'|'offset16'>
+function Dictation({ex,card}:{ex:Prompt;card:Pick<Card, 'term'|'reading'>}) {
   const [answer,write]=useState('')
   const [result,compare]=useState<Difference|null>()
   if (!canDictate(ex.sentence)) return <small>Escolha uma frase de até 400 caracteres para o ditado.</small>
@@ -39,14 +41,18 @@ function Dictation({ex,card}:{ex:Example;card:Card}) {
   </form>
 }
 
-export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
+export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforce'>}) {
+  const [initial]=useState(lastPractice)
+  const [input,showInput]=useState(false)
+  const [problem,setProblem]=useState('')
+  const [sample,setSample]=useState<{sentence:string;src:string}>()
+  useEffect(()=>()=>{ if(sample)URL.revokeObjectURL(sample.src) },[sample])
   const [deck,choose] = useState('')
   const [errors,filter] = useState(false)
-  const [index,move] = useState(0)
+  const [index,move] = useState(-1)
   const [repeat,loop] = useState(false)
-  const [continuous,advance] = useState(false)
+  const [continuous,advance] = useState(mode==='shadow')
   const [speed,rate] = useState(1)
-  const [mode,changeMode] = useState('listen')
   const [gap,rest] = useState(0)
   const [visible,reveal] = useState(false)
   const [playing,update] = useState(false)
@@ -94,13 +100,17 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   const queue = useMemo(()=>filterClips(candidates,topic,count,later,only,lex),
     [candidates,topic,count,later,only,lex])
   const decks = useMemo(()=>[...new Set(db.cards.map(c=>c.deck))].sort(),[db.cards])
-  const current = Math.min(index,queue.length-1)
-  const item = queue[current]
+  const resumed = index < 0 && initial?.mode===mode ? queue.findIndex(row=>row.ex.id===initial.clip) : -1
+  const current = sample?0:Math.min(index<0?Math.max(0,resumed):index,queue.length-1)
+  const item = sample ? {ex:{sentence:sample.sentence, target:'',offset16:0,id:sample.src,voice:sample.src,work:''},
+    card:{term:'',reading:'',deck:'Frase avulsa'},missed:false} : queue[current]
   const id = item?.ex.id
+  const src = sample?.src || (item && url(item.ex.voice))
+  useEffect(()=>{ if (!sample) remember(mode,id || '') },[id,mode,sample])
   const shadow=useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    if(mode==='shadow'&&item&&shadow.current){
-      return mountShadow(shadow.current,url(item.ex.voice),()=>{
+    if(mode==='shadow'&&src&&shadow.current){
+      return mountShadow(shadow.current,src,()=>{
         serial.current++
         pauseMedia(media.current)
         rest(0)
@@ -110,6 +120,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
   },[mode,id])
 
   async function play(audio:HTMLAudioElement) {
+    if(mode==='shadow') window.dispatchEvent(new Event('nagi-stop-record'))
     rest(0)
     const token = ++serial.current
     fail(false)
@@ -122,6 +133,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
     }
   }
   function go(i:number, start=false) {
+    if(mode==='shadow') window.dispatchEvent(new Event('nagi-stop-record'))
     rest(0)
     serial.current++
     pauseMedia(media.current)
@@ -144,25 +156,36 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
     if (repeat && media.current) {
       media.current.currentTime=0
       void play(media.current)
-    } else if (continuous && current+1<queue.length) go(current+1,true)
+    } else if (!sample && continuous && current+1<queue.length) go(current+1,true)
   }
   useEffect(()=>{
     if (!gap) return
     const timer=window.setTimeout(()=>{rest(0);afterClip()},gap*1000)
     return ()=>window.clearTimeout(timer)
   },[gap,id,repeat,continuous])
-  return <Modal title="Treinar escuta" close={close}>
-    <section ref={root} className="listening-practice">
-      <div className="ear-mode" role="group" aria-label="Modo de treino">
-        {[['listen','Escuta'],['shadow','Ouvir e repetir'],['write','Ditado']].map(([key,label])=>
-          <button key={key} aria-pressed={mode===key} onClick={()=>{
-            if (mode===key) return
-            serial.current++
-            pauseMedia(media.current)
-            if (media.current) media.current.currentTime=0
-            changeMode(key);reveal(false);rest(0);loop(false);advance(key==='shadow')
-          }}>{label}</button>)}
+  return <section ref={root} className="listening-practice">
+      {input && <Modal title="Frase avulsa" close={()=>showInput(false)}>
+        <form className="v1-sample" onSubmit={e=>{
+          e.preventDefault()
+          const fields=new FormData(e.currentTarget)
+          const sentence=String(fields.get('sentence')||'').trim(), file=fields.get('audio') as File
+          const reason=sampleError(sentence,file)
+          if(reason)return setProblem(reason)
+          go(0);setSample({sentence,src:URL.createObjectURL(file)});showInput(false)
+        }}>
+          <label>Frase em japonês<textarea name="sentence" lang="ja" maxLength={400} required rows={3}/></label>
+          <label>Áudio da frase<input type="file" name="audio" accept="audio/*" required/></label>
+          <small>Até 32 MB. A frase e o áudio ficam apenas nesta sessão, sem criar cartão.</small>
+          {problem && <small role="alert">{problem}</small>}
+          <button className="primary">Usar no treino</button>
+        </form>
+      </Modal>}
+      <div className="v1-row">
+        {sample ? <button onClick={()=>{go(0);setSample(undefined)}}>Voltar aos cartões</button> :
+          <button className="secondary" onClick={()=>{go(current);showInput(true);setProblem('')}}>Frase avulsa</button>}
+        {!sample && <small>{queue.length} {queue.length===1?'frase':'frases'} na seleção</small>}
       </div>
+      {!sample && <details className="v1-filters"><summary>Filtrar frases {deck||errors||only||count||topic?'· filtros ativos':''}</summary>
       <div className="line wrap">
         <select aria-label="Baralho de escuta" value={deck} onChange={e=>{go(0);choose(e.target.value)}}>
           <option value="">Todos os baralhos</option>
@@ -179,11 +202,12 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
         </select>
         <button aria-pressed={only} onClick={()=>{go(0);saved(!only)}}>Só salvas</button>
       </div>
+      </details>}
       {item ? <>
         <div className="line spread">
-          <small>Frase {current+1} de {queue.length}</small>
-          <button aria-pressed={later.has(item.ex.id)} onClick={()=>mark(toggleMark(localStorage,item.ex.id))}>
-            {later.has(item.ex.id)?'✓ Salva para depois':'Ouvir depois'}</button>
+          <small>{sample?'Frase avulsa':'Frase '+(current+1)+' de '+queue.length}</small>
+          {!sample && <button aria-pressed={later.has(item.ex.id)} onClick={()=>mark(toggleMark(localStorage,item.ex.id))}>
+            {later.has(item.ex.id)?'✓ Salva para depois':'Ouvir depois'}</button>}
           {item.missed && <span className="tag">Errou na última revisão</span>}
         </div>
         <div className="ear-prompt">
@@ -195,7 +219,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
             <p lang="ja"><b>{item.card.term}</b>　{item.card.reading}</p>
             <small>{db.works.find(w=>w.id===item.ex.work)?.title || item.card.deck}</small>
           </div> : mode==='write' ? null :
-            <><Headphones/><strong>{gap?'Sua vez · repita em voz alta':'Ouça e repita em voz alta'}</strong></>}
+            <><Headphones/><strong>{mode!=='shadow'?'Ouça a frase':gap?'Sua vez · repita em voz alta':'Ouça e repita em voz alta'}</strong></>}
           {mode==='shadow' && <small role="status">{gap?'Pausa de '+gap.toFixed(1).replace('.',',')+' s':
             'Após o áudio, você terá uma pausa para repetir a fala.'}</small>}
           <button className="textbtn" onClick={()=>reveal(!visible)}>
@@ -203,7 +227,7 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
           </button>
         </div>
         {mode==='shadow'&&<div ref={shadow}/>}
-        <audio key={id} ref={media} src={url(item.ex.voice)} loop={repeat && mode!=='shadow'} crossOrigin="anonymous"
+        <audio key={id} ref={media} src={src} loop={repeat && mode!=='shadow'} crossOrigin="anonymous"
           preload="metadata" onPlay={()=>update(true)} onPause={()=>update(false)}
           onError={()=>fail(true)} onEnded={e=>{
             update(false)
@@ -218,24 +242,24 @@ export function ListeningPractice({db,close}:{db:Data;close:()=>void}) {
             if (playing) {serial.current++; pauseMedia(audio)}
             else void play(audio)
           }}>{playing||gap?<Pause/>:<Play/>}</button>
-          <button aria-label="Próxima frase" disabled={current+1>=queue.length} onClick={()=>go(current+1,playing)}><SkipForward/></button>
+          <button aria-label="Próxima frase" disabled={!!sample || current+1>=queue.length} onClick={()=>go(current+1,playing)}><SkipForward/></button>
         </div>
-        {failed && <small role="alert">Áudio indisponível. Sincronize as mídias ou passe à próxima frase.</small>}
+        {failed && <small role="alert">{sample?'Não foi possível reproduzir este áudio. Escolha outro arquivo.':
+          'Áudio indisponível. Sincronize as mídias ou passe à próxima frase.'}</small>}
         <div className="ear-controls">
           <button aria-pressed={repeat} onClick={()=>{loop(!repeat);advance(false)}}><Repeat1/> Repetir</button>
-          {mode!=='write' && <button aria-pressed={continuous} onClick={()=>{advance(!continuous);loop(false)}}>Avançar ao fim</button>}
+          {!sample && mode!=='write' && <button aria-pressed={continuous} onClick={()=>{advance(!continuous);loop(false)}}>Avançar ao fim</button>}
           <select aria-label="Velocidade da escuta" value={speed}
             onChange={e=>{rate(+e.target.value);media.current!.playbackRate=+e.target.value}}>
             {[0.75,0.9,1,1.25,1.5].map(v=><option key={v} value={v}>{v}×</option>)}
           </select>
         </div>
       </> : <p role="status">{only||topic||count?'Nenhuma frase local com esses filtros.':errors?'Nenhum erro recente com áudio nesta seleção.':
-        'Crie um cartão com áudio da frase ou sincronize as gravações para começar.'}</p>}
+        'Use uma frase avulsa ou sincronize cartões com áudio da sentença.'}</p>}
       <div className="ear-extra">
         <button aria-pressed={global} onClick={()=>{enable(!global);warn('')}}>Atalhos globais {global?'ativos':''}</button>
         <small>{warning||'Ctrl + Alt + ← / Espaço / → enquanto o treino estiver aberto.'}</small>
       </div>
       <small>Os cartões com erro na última revisão aparecem primeiro. Este treino preserva os intervalos e o histórico de consumo.</small>
     </section>
-  </Modal>
 }

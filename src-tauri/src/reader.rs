@@ -15,7 +15,7 @@ pub fn begin(c: &mut Connection, p: &Value) -> Result<Value> {
     let owner = required(p, "session")?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let works = rows(&tx,
-        "SELECT w.*,l.plan partPlan,pt.number part,f.digest fileRevision,j.revision processingRevision,
+        "SELECT w.*,(SELECT json_extract(value,'$.id') FROM settings WHERE key='v2gen:'||w.id) generation,l.plan partPlan,pt.number part,f.digest fileRevision,j.revision processingRevision,
          CASE WHEN w.kind='Vídeo' THEN i.local END identity,
          CASE WHEN w.kind='Vídeo' THEN COALESCE(CASE WHEN i.state='manual' THEN i.result END, a.metadata, i.result) END metadata
          FROM works w LEFT JOIN library_decisions l ON l.work=w.id

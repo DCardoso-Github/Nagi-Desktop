@@ -485,6 +485,32 @@ pub fn manual(c: &mut Connection, p: &Value) -> Result<Value> {
     if p["checkpoint"].is_number() {
         plan::check_checkpoint(&tx, p)?;
     }
+    // Relink a reinstalled device only by a verified content digest, never a display title.
+    let remote=tx.prepare("SELECT w.id FROM works w JOIN settings s ON s.key='v2file:'||w.id
+        WHERE w.path='' AND w.kind=? AND s.value=? AND NOT EXISTS(SELECT 1 FROM files WHERE work=w.id)
+        AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)")?
+        .query_map(params![required(p,"kind")?,hash],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    ensure!(remote.len()<2,"Mais de uma ficha corresponde ao arquivo. Revise os vínculos antes de importar.");
+    if let Some(key)=remote.first().filter(|_|p["external"]!=true){
+        let k=required(p,"kind")?;
+        register(&tx,key,path,k,&hash,&sig,false)?;
+        managed::adopt(&tx,key,path,&hash)?;
+        ensure!(tx.prepare("SELECT 1 FROM works WHERE id=? AND path<>''")?.exists([key])?,"Selecione o arquivo original.");
+        if !text(p,"subtitle").is_empty(){attach(&tx,key,k,text(p,"subtitle"),true)?;}
+        tx.commit()?;
+        return Ok(json!(key));
+    }
+    let mut released=tx.prepare("SELECT w.id FROM works w JOIN files f ON f.work=w.id
+        JOIN media_origins m ON m.work=w.id WHERE w.path='' AND f.digest=? AND f.online=0
+        AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)")?
+        .query_map([&hash],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    ensure!(released.len()<2,"Mais de uma edição corresponde ao arquivo.");
+    if let Some(key)=released.pop() {
+        managed::adopt(&tx,&key,path,&hash)?;
+        ensure!(tx.prepare("SELECT 1 FROM works WHERE id=? AND path<>''")?.exists([&key])?, "Selecione o arquivo original.");
+        tx.commit()?;
+        return Ok(json!(key));
+    }
     let found = existing(&tx, raw)?;
     if p["skipExisting"] == true {
         // A batch must never revive a trashed item or replace a user's previous import.

@@ -236,7 +236,7 @@ export function AttachExample({card,api}:{card:Card;api:Services}) {
   </>
 }
 
-export function Reinforce({api,close}:{api:Services;close:()=>void}) {
+export function Reinforce({api}:{api:Services}) {
   const [deck,choose]=useState('')
   const [hard,include]=useState(false)
   const [limit,more]=useState(24)
@@ -250,8 +250,7 @@ export function Reinforce({api,close}:{api:Services;close:()=>void}) {
     return map
   },[examples])
   if (selected) return <Search card={selected} entry={{...selected,ref:''}} api={api} close={()=>select(undefined)}/>
-  return <Modal title="Reforçar vocabulário" close={close}>
-    <section className="sentence-choices">
+  return <section className="sentence-choices">
       <div className="line">
         <select aria-label="Baralho para reforçar" value={deck} onChange={e=>choose(e.target.value)}>
           <option value="">Todos os baralhos</option>
@@ -272,5 +271,4 @@ export function Reinforce({api,close}:{api:Services;close:()=>void}) {
       })}
       {items.length>limit && <button onClick={()=>more(limit+24)}>Mostrar mais</button>}
     </section>
-  </Modal>
 }

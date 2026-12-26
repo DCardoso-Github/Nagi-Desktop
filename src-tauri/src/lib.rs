@@ -10,6 +10,7 @@ mod components;
 mod updates;
 mod storage;
 mod data;
+mod collection_v2;
 mod card_care;
 #[cfg(windows)]
 mod listen_keys;
@@ -297,6 +298,8 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "homeSummary" => data::home_summary(&c)?,
         "instant" => review::queue(&c),
         "addWork" => data::add_work(&mut c, p)?,
+        "collectionV2" => collection_v2::save(&mut c, p)?,
+        "releaseCopy" => library::managed::release(&mut c, required(p,"work")?)?,
         "session" => data::session(&mut c, p)?,
         "correctSession" => {
             let id = required(p, "id")?;

@@ -72,6 +72,9 @@ function FilterIcon({name}:{name:string}) {
   return <Icon aria-hidden />
 }
 const size = 80
+import { CardSources } from './CardSources'
+import { FolderInput as ManageIcon } from 'lucide-react'
+
 export function CardBrowser({
   api,
   seed,
@@ -82,6 +85,7 @@ export function CardBrowser({
   review: (id: string) => void
 }) {
   const { db, refresh, msg } = api
+  const [sourcesOpen, sources] = useState(false)
   const [health,openHealth]=useState(false),[undoCare,rememberCare]=useState<Repair[]>([])
   const groups = deckGroups(db)
   const workFilters = useMemo(() => sourceGroups(db).map(g => [g.title, g.key]), [db])
@@ -280,7 +284,9 @@ export function CardBrowser({
   return (
     <section className="browser-shell">
       {modal}
+      {sourcesOpen && <CardSources api={api} close={()=>sources(false)}/>}
       <div className="browser-toolbar">
+        <button className="icon" aria-label="Gerenciar cartões" title="Importar e exportar cartões" onClick={()=>sources(true)}><ManageIcon/></button>
         <button
           className="icon"
           aria-label="Filtros"

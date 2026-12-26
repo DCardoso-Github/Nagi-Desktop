@@ -166,6 +166,8 @@ import { Navigation, NavigationToggle, useNavigationSize } from './design/Naviga
 import './design/navigation.css'
 import './design/home.css'
 import { libraryDefaults } from './libraryIndex'
+import { Collection, CollectionNav } from './Collection'
+import { available } from './collectionV2.js'
 import { HybridLibrary } from './HybridLibrary'
 import './design/library.css'
 import './design/study.css'
@@ -182,15 +184,20 @@ import { SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './Contro
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
 import { Trash2 } from 'lucide-react'
-// Keep keyboard shortcuts stable even when a section is put on hold.
+import { Compass, Headphones } from 'lucide-react'
+import { Training } from './Training'
+import './design/v1.css'
+// Stable route names keep existing pins and shortcuts working.
 const primary = [
   ['Início', House, 'Ctrl 1'],
   ['Biblioteca', LibraryBig, 'Ctrl 2'],
+  ['Descobrir', Compass, 'Ctrl 8'],
   ['Revisão', BookMarked, 'Ctrl 6'],
+  ['Treinar', Headphones, 'Ctrl 7'],
   ['Cartões', Layers3, 'Ctrl 5'],
   ['Progresso', TrendingUp, 'Ctrl 9'],
   ['Dicionários', BookOpenText, 'Ctrl 4'],
-  ['Ferramentas', Wrench, 'Ctrl 3'],
+  ['Ferramentas', ListChecks, 'Ctrl 3'],
   ['Configurações', Gear, 'Ctrl ,'],
 ] as const
 const nav = [
@@ -199,7 +206,7 @@ const nav = [
   ['Buscar frases', SearchIcon, ''],
 ] as const
 type Nav = (typeof nav)[number][0]
-const labelOf = (n: Nav) => (n === 'Revisão' ? 'Revisar' : n)
+const labelOf = (n: Nav) => n === 'Revisão' ? 'Revisar' : n === 'Ferramentas' ? 'Tarefas' : n
 const availablePin = (p: Pin) => nav.some(([tab]) => tab === p.tab)
 const tools: Nav[] = ['Biblioteca', 'Pastas', 'Buscar frases']
 const areaOf = (page: Nav) => (tools.includes(page) ? 'Biblioteca' : page)
@@ -486,6 +493,7 @@ function Log({ w, api, close }: { w: Work; api: Services; close: () => void }) {
       await manageLibrary('shelves', { work: w.id, names: shelves })
       await call('session', {
         work: w.id,
+        generation: w.generation||'',
         units,
         total,
         rating,
@@ -1554,7 +1562,7 @@ function App() {
     [moving, setMoving] = useState(false),
     [help, shortcuts] = useState(false)
   const scroll = useRef<number[]>([])
-  const [explore, discover] = useState(false)
+
   const [focus, enter] = useState(false)
   const [finder, showFinder] = useState(false),
     [seed, setSeed] = useState(''),
@@ -1634,6 +1642,7 @@ function App() {
   const [capture, toggleCapture] = usePreference(db, 'capture-visible', false)
   const origins = useRef<string[]>([])
   const originRows = useRef<number[]>([])
+  const explore = tab === 'Descobrir'
   const area = areaOf(tab)
   const PageIcon = nav.find(([name])=>name===tab)?.[1] ?? House
   const peers = area === 'Biblioteca' ? tools : []
@@ -1648,6 +1657,8 @@ function App() {
   const [index, point] = useState(0)
   // Home and collection browsing use the same read-only projection. Detail
   // pages, editors and exports must receive the full collection.
+  const scope=seed.startsWith('collection:')?seed.slice(11):'ready'
+  const immersion=React.useMemo(()=>db.works.filter(w=>available(w,scope)),[db.works,scope])
   const overview = tab === 'Início' || (tab === 'Biblioteca' && !detail)
   const waitingForCollection = !!db.homeTotals && !!(!overview || explore || w || add || bin || preparation ||
     capture || finder || shortcutsOpen || log || moving || arranging || removal)
@@ -1664,6 +1675,10 @@ function App() {
   }, [])
   const go = (n: Nav, query = '', at?: number) => {
     if (!nav.some(([name]) => name === n)) return
+    if (n === 'Revisão' && ['listening-practice', 'reinforce', 'shadow', 'write'].includes(query)) {
+      n = 'Treinar'
+      if (query === 'listening-practice') query = 'listen'
+    }
     if (isTauri() && (n==='Dicionários' || (n==='Cartões' && !['packs','anki','web'].includes(query)))) {
       showFinder(false)
       void call('toolWindow',{page:n,seed:query}).catch(e=>msg(notifyError(e)))
@@ -2004,13 +2019,15 @@ function App() {
               </button>
             </div>
           )}
-          <HybridLibrary key={seed} api={api} query={libraryQuery} change={setLibraryQuery} folder={folder}
+          {!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)}/>}
+          {scope==='history' ? <Collection api={api} open={openDetail}/> :
+          <HybridLibrary key={seed} api={folder||seed.startsWith('franchise:')?api:{...api,db:{...db,works:immersion}}} query={libraryQuery} change={setLibraryQuery} folder={folder}
             organize={ids=>editFolder({ids})}
             family={seed.startsWith('franchise:')?seed.slice(10):''}
             visit={id=>go('Biblioteca','franchise:'+id)}
             back={()=>index?jump(index-1):go('Biblioteca')}
             menu={options} detail={openDetail} stage={stage} group={editGroup}
-            trash={()=>showBin('work')} add={adding} log={item=>record({w:item})}/>
+            trash={()=>showBin('work')} add={adding} log={item=>record({w:item})}/>}
         </>
       )}
     </>
@@ -2084,7 +2101,7 @@ function App() {
                         {n === 'Biblioteca' ? 'Coleção' : n}
                       </button>
                     ))}
-                    <button onClick={() => discover(true)} title="Explorar obras"><Globe2 /> Catálogos</button>
+                    <button onClick={() => go('Descobrir')} title="Explorar obras"><Globe2 /> Catálogos</button>
                   </div>
                 )}
                 {(tab === 'Cartões' || (area === 'Revisão' && !!seed)) && (
@@ -2101,8 +2118,10 @@ function App() {
                 )}
               </header>
             )}
+            {tab === 'Descobrir' && <Explorer api={api} close={() => go('Biblioteca')} />}
+            {tab === 'Treinar' && <Training api={api} mode={seed} go={mode => go('Treinar',mode)} />}
             {tab === 'Ferramentas' && (
-              <Studio api={api} section={seed || 'mangas'} go={(id) => go('Ferramentas', id)}
+              <Studio api={api} section={seed || 'fila'} go={(id) => go('Ferramentas', id)}
                 detail={openDetail} openWork={stage} />
             )}
             {!focus && update.release?.downloaded && tab !== 'Configurações' && (
@@ -2140,7 +2159,8 @@ function App() {
             )}
             {tab === 'Cartões' && seed === 'web' && <WebCards api={api} />}
             {tab === 'Cartões' && seed === 'anki' && <Anki api={api} view={() => go('Cartões', '')} />}
-            {tab === 'Revisão' && !seed && <ReviewHub api={api} go={go} now={clock} />}
+            {tab === 'Revisão' && !seed && !focus && <ReviewHub api={api} go={go} now={clock}
+              start={() => enter(true)} />}
             {tab === 'Cartões' && !['packs', 'web', 'anki'].includes(seed) && (
               <CardBrowser
                 key={seed}
@@ -2149,13 +2169,13 @@ function App() {
                 review={(id) => go('Revisão', 'card:' + id)}
               />
             )}
-            {tab === 'Revisão' && !!seed && (
+            {tab === 'Revisão' && (!!seed || focus) && (
               <Browse
                 applyGrade={applyGrade}
                 api={api}
                 focus={focus}
                 enter={enter}
-                seed={seed}
+                seed={seed || 'all'}
                 key={tab}
                 review={tab === 'Revisão'}
               />
@@ -2283,7 +2303,6 @@ function App() {
           </div>
         </Modal>
       )}
-      {explore && <Explorer api={api} close={() => discover(false)} />}
       {finder && (
         <Finder
           db={db}
@@ -2306,7 +2325,7 @@ function App() {
         />
       )}
       {log && (log.old
-        ? <SessionCorrection w={log.w} old={log.old} api={api} close={() => record(null)} />
+        ? !log.old.legacy ? <Collection api={api} edit={log.old} close={()=>record(null)}/> : <SessionCorrection w={log.w} old={log.old} api={api} close={() => record(null)} />
         : <Log w={log.w} api={api} close={() => record(null)} />)}
       </>}
       {toast && (

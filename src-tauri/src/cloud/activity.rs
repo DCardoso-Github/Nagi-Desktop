@@ -138,6 +138,14 @@ pub(super) fn publish(db: &Connection, mine: &mut Value) -> Result<()> {
         }
     }
     mine["works"] = works;
+    mine["collectionV2"]=crate::collection_v2::publish(db)?;
+    let mut keys=json!({});
+    for item in rows(db,"SELECT w.id,coalesce(f.digest,s.value) digest FROM works w
+            LEFT JOIN files f ON f.work=w.id LEFT JOIN settings s ON s.key='v2file:'||w.id
+            WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)",[])?.as_array().unwrap() {
+        if text(item,"digest").len()==64 {keys[required(item,"id")?]=item["digest"].clone();}
+    }
+    mine["collectionFiles"]=keys;
     mine["sessions"]=rows(db,"SELECT s.id,s.work,s.stamp,s.seconds,s.note,s.manual,m.chars,m.pages,m.listening FROM sessions s
         LEFT JOIN session_metrics m ON m.session=s.id WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||s.work) ORDER BY s.stamp,s.id",[])?;
     Ok(())
@@ -201,6 +209,14 @@ pub(super) fn receive(db: &mut Connection, v: &Value) -> Result<()> {
                     metric("listening")
                 ])?;
         }
+    }
+    for (id,digest) in v["collectionFiles"].as_object().into_iter().flat_map(|m|m.iter()){
+        if let Some(hash)=digest.as_str().filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())){
+            tx.execute("INSERT OR IGNORE INTO settings(key,value) SELECT 'v2file:'||?1,?2 WHERE EXISTS(SELECT 1 FROM works WHERE id=?1)",params![id,hash])?;
+        }
+    }
+    for op in v["collectionV2"].as_object().into_iter().flat_map(|m|m.values()) {
+        if op["v"]==2 {crate::collection_v2::apply(&tx,op)?;}
     }
     tx.commit()?;
     Ok(())

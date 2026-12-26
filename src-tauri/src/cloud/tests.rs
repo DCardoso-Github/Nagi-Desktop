@@ -409,3 +409,55 @@ fn drive_packs_recordings_from_local_audio_for_a_clean_install() -> Result<()> {
     assert_eq!(restored,vec![42;120]);
     Ok(())
 }
+
+#[test]
+fn v02_transfer_reset_and_replay() -> Result<()> {
+    let open=||data::open(&std::env::temp_dir().join(Uuid::new_v4().to_string()));
+    let mut a=open()?;
+    let mut b=open()?;
+    let request=json!({"create":[{"id":"book","title":"空","kind":"Novel"}],
+        "ops":[{"v":2,"kind":"entry","at":10,"id":"m","work":"book","stamp":1},
+            {"v":2,"kind":"personal","at":11,"id":"p","work":"book","data":{"effort":"Adequado","score":"9"}}]});
+    crate::collection_v2::save(&mut a,&request)?;
+    let mut first=json!({});
+    activity::publish(&a,&mut first)?;
+    b.execute("INSERT INTO works(id,title,kind,changed) VALUES ('book','空','Novel',0)",[])?;
+    activity::receive(&mut b,&first)?;
+    crate::collection_v2::save(&mut b,&json!({"ops":[{"v":2,"kind":"reset","id":"again","work":"book","ids":["book"],"at":80}]}))?;
+    let mut next=json!({});
+    activity::publish(&b,&mut next)?;
+    for doc in [&next,&first,&next]{ activity::receive(&mut a,doc)?; }
+    assert_eq!(crate::collection_v2::publish(&a)?,next["collectionV2"]);
+    assert_eq!(crate::collection_v2::generation(&a,"book")?,"again");
+    let event=json!({"id":"late","work":"book","seconds":44,"position":44,"evidence":{"gen":""}});
+    assert_eq!(data::session(&mut a,&event)?["ignored"],true);
+    Ok(())
+}
+
+#[test]
+fn v02_reinstall_matches_only_verified_bytes_without_sharing_paths() -> Result<()> {
+    let source=std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let replica=std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut original=data::open(&source)?;
+    let mut restored=data::open(&replica)?;
+    let file=source.join("episode.mkv");
+    std::fs::write(&file,"test clip")?;
+    let key=data::add_work(&mut original,&json!({"kind":"Vídeo","title":"空","path":file}))?;
+    let id=key.as_str().unwrap();
+    let mut doc=json!({});
+    activity::publish(&original,&mut doc)?;
+    assert!(!doc.to_string().contains("episode.mkv"));
+    restored.execute("INSERT INTO works(id,title,kind,changed) VALUES (?,'空','Vídeo',0)",[id])?;
+    activity::receive(&mut restored,&doc)?;
+    assert!(data::work(&restored,id)?.0.is_empty());
+    let different=replica.join("other.mkv");
+    std::fs::write(&different,"different clip")?;
+    let other=data::add_work(&mut restored,&json!({"kind":"Vídeo","title":"空","path":different}))?;
+    assert_ne!(key,other);
+    let moved=replica.join("new-name.mkv");
+    std::fs::copy(&file,&moved)?;
+    let same=data::add_work(&mut restored,&json!({"kind":"Vídeo","title":"別名","path":moved,"skipExisting":true}))?;
+    assert_eq!(key,same);
+    assert!(std::path::Path::new(&data::work(&restored,id)?.0).exists());
+    Ok(())
+}

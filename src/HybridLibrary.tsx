@@ -21,6 +21,7 @@ import {
   Unplug,
   X,
 } from 'lucide-react'
+import { studyReady } from './collectionV2.js'
 import { Artwork } from './Artwork'
 import { Routes, useProfiles } from './StudyFit'
 import { percent } from './immersion'
@@ -125,10 +126,10 @@ function Result({
       ? w.kind + ' · ' + groupSummary(series.items)
       : w.kind
   const Icon = family ? Layers3 : iconOf(w.kind)
-  const unavailable = w.fileOnline === 0
+  const unavailable = !w.path || w.fileOnline === 0
   const cover = w.cover || w.autoCover ? w : series.items.find((x) => x.cover || x.autoCover) || w
   const open = () => (family ? actions.visit(row.franchise!) : actions.detail(w))
-  const quick = () => (family ? open() : actions.stage(w))
+  const quick = () => (family || unavailable ? open() : actions.stage(w))
   const context = () => (family ? actions.group({ work: w, scope: 'franchise' }) : actions.menu(w))
   const Action = family ? ChevronRight : unavailable ? Unplug : Play
   return (
@@ -184,7 +185,7 @@ function Result({
               ))}
             </span>
           ) : (
-            <small>{place}</small>
+            <small>{[place,studyReady(w)?'Pronta para estudar':w.processingState==='running'?'Preparando':''].filter(Boolean).join(' · ')}</small>
           )}
           {!familyTile && !family && credit && <small className="hy-credit">{credit}</small>}
           {!grid && !family && (

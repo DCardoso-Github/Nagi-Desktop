@@ -88,6 +88,7 @@ pub fn open(root: &Path) -> Result<Connection> {
           UPDATE examples SET voice='',synth=0 WHERE id=NEW.id;
           DELETE FROM generated_voice WHERE example=NEW.id;
         END;")?;
+    collection_v2::activate(&c, root, version==8)?;
     Ok(c)
 }
 fn dashboard_works(c: &Connection) -> Result<Value> {
@@ -132,7 +133,7 @@ pub fn home_summary(c: &Connection) -> Result<Value> {
          WHERE card NOT IN (SELECT card FROM card_trash)
          GROUP BY date(stamp / 1000.0, 'unixepoch', 'localtime')", [])?;
     let sessions = rows(&tx,
-        "SELECT id,work,stamp,seconds,manual,'' note FROM sessions ORDER BY stamp DESC", [])?;
+        "SELECT s.*,w.kind,w.title,m.chars,m.pages,m.listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC", [])?;
     let drafts: i64 = tx.query_row("SELECT count(*) FROM import_drafts", [], |r| r.get(0))?;
     let summary = json!({
         "works":dashboard_works(&tx)?, "settings":dashboard_settings(&tx)?,
@@ -297,6 +298,9 @@ pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
         .map(str::to_owned)
         .unwrap_or_else(id);
     let tx = conn.transaction()?;
+    if p["evidence"].is_object() && text(&p["evidence"],"gen")!=collection_v2::generation(&tx,key)? {
+        return Ok(json!({"ignored":true}));
+    }
     if p.get("readerSequence").is_some() && !reader::advance(&tx, p)? {
         return Ok(json!({"ignored":true}));
     }
@@ -330,7 +334,21 @@ pub fn session(conn: &mut Connection, p: &Value) -> Result<Value> {
             params![sid,metric("chars"),metric("pages"),metric("listening").min(secs.unwrap_or(0))])?;
         }
     }
-    event(&tx, "session", &sid, p)?;
+    if manual && p["generation"].is_string() {
+        let generation=collection_v2::generation(&tx,key)?;
+        ensure!(text(p,"generation")==generation,"O progresso mudou. Reabra a obra.");
+        collection_v2::apply(&tx,&json!({"id":format!("manual-{sid}"),"kind":"personal","v":2,
+            "work":key,"session":sid,"at":now,"gen":generation,"status":p["status"],
+            "resume":{"position":p["position"],"progress":p["progress"]},
+            "data":{"notes":p["notes"],"score":p["rating"]}}))?;
+    }
+    if p["evidence"].is_object() && secs.unwrap_or(0)>0 {
+        ensure!(p["evidence"]["session"]==sid && p["evidence"]["work"]==key,"Sessão incompatível.");
+        collection_v2::apply(&tx,&p["evidence"])?;
+        event(&tx,"session",&sid,&json!({"work":key,"seconds":secs}))?;
+    } else {
+        event(&tx, "session", &sid, p)?;
+    }
     tx.commit()?;
     Ok(json!(sid))
 }

@@ -1,0 +1,300 @@
+// Run after npm run build. Uses a temporary browser profile and an in-memory bridge.
+import { chromium } from '@playwright/test'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+const browser = await chromium.launch({ executablePath: process.env.NAGI_CHROMIUM_PATH, headless: true })
+const out = '.test-output/v01'
+await mkdir(out, { recursive: true })
+const page = await browser.newPage({ viewport: { width: 1366, height: 860 } })
+page.setDefaultTimeout(5500)
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+const demo = {
+  cards: ['日本語', '日本語::N2', 'イマージョン'].map((deck, i) => ({
+    id: 'c' + i,
+    deck,
+    kind: 'term',
+    term: '強い',
+    reading: 'つよい',
+    definition: 'forte',
+    due: 0,
+    created: 1,
+    reps: i,
+    stability: i,
+    mastery: '',
+    source: 'Teste',
+    word_audio: '',
+    word_synth: 0,
+  })),
+  examples: [
+    {
+      id: 'e0',
+      work: 'sandbox',
+      card: 'c0',
+      target: '強い',
+      offset16: 2,
+      sentence: '風が強い。',
+      voice: 'clip.wav',
+      created: 1,
+      image: '',
+    },
+  ],
+  audio: {
+    'clip.wav': 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==',
+  },
+}
+await page.addInitScript((fixture) => {
+  const db = {
+    sources: [],
+    works: [
+      {
+        id: 'sandbox',
+        kind: 'Novel',
+        added: Date.now(),
+        metadata: '{}',
+        cover: '',
+        subtitle: '',
+        progress: '',
+        title: 'Teste de leitura',
+        path: 'local.txt',
+        status: 'Em andamento',
+        position: 0,
+        changed: Date.now(),
+        lastRead: Date.now(),
+      },
+    ],
+    cards: fixture?.cards ?? [],
+    examples: fixture?.examples ?? [],
+    sessions: [{ id: 's', work: 'sandbox', stamp: Date.now(), seconds: 60, manual: 0, note: '' }],
+    packages: [],
+    reviews: [],
+    levels: [],
+    settings: [],
+  }
+  const setting = (key, value) => {
+    db.settings = db.settings.filter((s) => s.key !== key)
+    db.settings.push({ key, value })
+  }
+
+  window.db = db
+  window.actions = []
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    unregisterCallback: () => {},
+    invoke: async (cmd, { action, payload: p } = {}) => {
+      if (cmd === 'plugin:event|listen') return 1
+      window.actions.push(action)
+      if (action === 'snapshot') return structuredClone(db)
+      if (action === 'homeSummary') return structuredClone({ ...db, due: 2, fresh: 1, answers: [] })
+      if (action === 'collectionV2') {
+        for(const row of p.create)db.works.push({...row,path:'',status:'Planejada',progress:'',position:0,changed:Date.now()})
+        for(const op of p.ops)setting('v02:'+op.id, JSON.stringify(op))
+      }
+      if (action === 'setting') setting(p.key, p.value)
+      if (action === 'preview')
+        return (window.grades || [1, 3]).map((grade) => ({ grade, delay: 60 * grade }))
+      if (action === 'openWork') return { path: 'local.txt', content: '強い風が吹く。\n今日は晴れ。' }
+      if (action === 'capture') {
+        db.examples.push({ ...p, id: 'captured' })
+        return { card: p.card, example: 'captured' }
+      }
+      if (action === 'library') return { folders: [], jobs: [], proposals: [], problems: [] }
+      if (action === 'jlpt') return { grammar: [], words: [] }
+      if (action === 'frequencies')
+        return [
+          {
+            dict: 'Teste',
+            kind: 'pitch',
+            info: JSON.stringify({ reading: 'つよい', pitches: [{ position: 2 }] }),
+          },
+        ]
+      if (action === 'lookup')
+        return [
+          {
+            term: '強い',
+            reading: 'つよい',
+            kind: 'term',
+            definition: 'つよ・い【強い】\n① 力がある。「風が強い」\n② 丈夫だ。',
+            source: 'Teste',
+            ref: '1',
+          },
+        ]
+
+      return []
+    },
+    convertFileSrc: (s) => fixture.audio[s] || s,
+  }
+}, demo)
+const timings = {}
+const time = async (name, task) => {
+  const start = performance.now()
+  await task()
+  timings[name] = Math.round(performance.now() - start)
+}
+const shot = async (name) => {
+  await page.waitForTimeout(220)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
+  return page.screenshot({ path: out + '/' + name + '.png' })
+}
+const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
+const key = (key) => page.keyboard.press(key)
+const stable = () =>
+  page.evaluate(() => JSON.stringify([db.cards, db.reviews, db.examples, db.sessions]))
+try {
+  await page.route('https://nagi.invalid/**', async (route) => {
+    const name = new URL(route.request().url()).pathname.slice(1) || 'index.html'
+    if (!/^(?:assets\/[-.A-Za-z0-9_]+|index\.html)$/.test(name)) return route.abort()
+    return route.fulfill({ path: 'dist/' + name })
+  })
+  await page.goto('https://nagi.invalid/')
+
+  await page.locator('[data-origin=playsandbox]').first().waitFor()
+  await click('Biblioteca')
+  await click('Meu histórico')
+  await page.locator('[data-cv=new]').click()
+  await page.locator('dialog [name=title]').fill('青空テスト')
+  await page.locator('dialog [name=unit]').selectOption('Episódio')
+  await page.locator('dialog [name=numbers]').fill('1-2')
+  await page.locator('dialog [name=complete]').check()
+  await page.locator('dialog [name=to]').fill('600')
+  await page.locator('.cv-dialog button[type=submit]').click()
+  await page.locator('.cv-card').filter({hasText:'青空テスト 第1話'}).waitFor()
+  await shot('collection')
+  await page.locator('.cv-filterbar [name=search]').fill('青空テスト')
+  await click('Diário')
+  await page.locator('[data-log]').first().click()
+  await page.locator('dialog [name=to]').fill('450')
+  await click('Salvar registro')
+  await page.locator('.cv-summary').filter({hasText:'17 min 30 s'}).waitFor()
+  await click('Calendário')
+  await page.locator('[data-day]').first().click()
+  await click('Estante')
+  await page.locator('.cv-card').filter({hasText:'青空テスト'}).first().click()
+  await page.getByText('Gerenciar obra',{exact:true}).click()
+  await page.locator('[data-cv=all]').click()
+  await click('Zerar progresso')
+  await page.locator('.cv-summary').filter({hasText:'0 registros'}).waitFor()
+  await click('Início')
+  const before = await stable()
+  await click('Revisar')
+  await shot('review')
+  await page.locator('.titlebar button[aria-label*=Tema]').first().click()
+  await shot('review-theme')
+  assert.equal(await page.locator('#review-plan,.v1-modes').count(), 0)
+  for (const grades of [
+    [1, 3],
+    [1, 2, 3, 4],
+  ]) {
+    await page.evaluate((g) => (window.grades = g), grades)
+    await time('revisar-' + grades.length, async () => {
+      await click('Começar revisão')
+      await page.locator('.review-focus').waitFor()
+    })
+    await key('Space')
+    await page
+      .locator('.grades button')
+      .nth(grades.length - 1)
+      .waitFor()
+    assert.equal(await page.locator('.grades button').count(), grades.length)
+    await key('Escape')
+    await page.getByRole('button', { name: 'Começar revisão' }).waitFor()
+  }
+  await time('treinar', async () => {
+    await key('Control+7')
+    await page.locator('.v1-modes').waitFor()
+  })
+  await shot('train')
+  await page.locator('.titlebar button[aria-label*=Tema]').first().click()
+  await shot('train-alt')
+  await page.locator('.titlebar button[aria-label*=Tema]').first().click()
+
+  await click('Shadowing')
+  await page.locator('.n-voice').waitFor()
+  await shot('desk-shadow')
+  await page.evaluate(() => {
+    const context = (window.mic = new AudioContext())
+    const stream = context.createMediaStreamDestination().stream
+    window.track = stream.getAudioTracks()[0]
+    navigator.mediaDevices.getUserMedia = async () => stream
+  })
+  await page.locator('.n-voice summary').click()
+  await page.locator('.n-voice').getByText('Gravar tentativa').click()
+  await page.locator('.n-voice').getByText('Parar gravação').waitFor()
+  await click('Todos os treinos')
+  await page.waitForFunction(() => track.readyState === 'ended')
+  await page.evaluate(() => mic.close())
+  await click('Retomar shadowing')
+  await click('Todos os treinos')
+  await click('Ditado')
+  await page.locator('.dictation textarea').fill('風が強い')
+  await click('Conferir escrita')
+  await page.getByText('A escrita confere.').waitFor()
+  await click('Frase avulsa')
+  await page.locator('textarea[name=sentence]').fill('星が見える。')
+  await page
+    .locator('[name=audio]')
+    .setInputFiles({
+      name: 'test.wav',
+      mimeType: 'audio/wav',
+      buffer: Buffer.from(demo.audio['clip.wav'].split(',')[1], 'base64'),
+    })
+  await click('Usar no treino')
+  await page.waitForFunction(() =>
+    document.querySelector('.listening-practice audio')?.src.startsWith('blob:'),
+  )
+  await click('Revelar frase')
+  await page.getByText('星が見える。').first().waitFor()
+  await click('Todos os treinos')
+  assert.ok(
+    !(await page.evaluate(() => localStorage.getItem('nagi.practice.last.v1')?.includes('blob:'))),
+  )
+  await click('Reforço')
+  await click('Todos os treinos')
+  await click('Escuta')
+  await click('Todos os treinos')
+  assert.equal(await stable(), before)
+  await page.keyboard.press('Control+8')
+  await shot('desk-catalog')
+  await page.keyboard.press('Control+3')
+  await shot('desk-tasks')
+  await page.keyboard.press('Control+5')
+  await click('Gerenciar cartões')
+  await shot('desk-manage')
+  await key('Escape')
+
+  assert.equal(await page.evaluate(() => actions.includes('grade')), false)
+  await time('ajustes', async () => {
+    await click('Ajustes')
+    await page.getByRole('searchbox', { name: 'Filtrar ajustes' }).fill('Revisão')
+    await page.locator('.n-rail button').filter({ hasText: 'Memória e intervalos' }).first().waitFor()
+  })
+  await click('Início')
+  await page.locator('[data-origin=playsandbox]').first().waitFor()
+  await time('retomar', async () => {
+    await page.locator('[data-origin=playsandbox]').first().click()
+    await page.locator('.reader [data-character]').first().waitFor()
+  })
+  await time('consultar', async () => {
+    await page.locator('.reader [data-character]').first().hover()
+    await key('Shift')
+    await page.locator('.minipop').waitFor()
+  })
+  await time('criar', async () => {
+    await click('Adicionar cartão')
+    await page.waitForFunction(() => actions.includes('capture'))
+  })
+  assert.deepEqual(errors, [])
+  console.log('V01 · duração em ms com ponte simulada', timings)
+} catch (e) {
+  console.error(
+    (await page.locator('body').innerText()).slice(0, 450),
+    await page.evaluate(() => [db.works, actions.slice(-8)]),
+    timings,
+    errors,
+  )
+  throw e
+} finally {
+  await browser.close()
+}

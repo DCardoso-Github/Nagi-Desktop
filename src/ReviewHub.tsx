@@ -1,7 +1,7 @@
-import { Exchange, ExchangeButton } from './Exchange'
-import { ListeningPractice } from './ListeningPractice'
-import { Reinforce } from './LibraryExamples'
-import { Headphones } from 'lucide-react'
+import { Exchange } from './Exchange'
+import { CardSources } from './CardSources'
+import { Play } from 'lucide-react'
+import { sessionEstimate } from './practiceSession'
 import { useCardTrash } from './CardTrash'
 import {
   Plus,
@@ -20,9 +20,7 @@ import {
   Save,
   RotateCcw,
 } from 'lucide-react'
-import { reviewPanel } from './plannerPanels'
-import { url as clipUrl } from './core'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import {
   Archive,
   ArrowDownToLine,
@@ -320,18 +318,10 @@ function Options({
     </Modal>
   )
 }
-export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Nav }) {
+export function ReviewHub({ api, now, go, start }: { api: Services; now: number; go: Nav; start: () => void }) {
   const { db } = api
   const [importing, showImport] = useState(false)
-  const [practice, listen] = useState(false)
-  const [reinforce, openReinforcement] = useState(false)
-  const planner=useRef<HTMLDivElement>(null)
-  useEffect(()=>{
-    if(planner.current)reviewPanel(planner.current,{
-      cards:db.cards,examples:db.examples,reviews:db.reviews,now,
-      eligible:c=>eligible(c,db.instant,now),audio:ex=>clipUrl(ex.voice)
-    })
-  },[db])
+  const [manage, tools] = useState(false)
   const [outgoing, exportDeck] = useState<string>()
   const { openTrash, removeDeck, modal } = useCardTrash(api)
   const [rename, setRename] = useState<string>()
@@ -372,6 +362,9 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
   const pending = total.reduce((a, b) => a + b, 0)
   const midnight = new Date(now).setHours(0, 0, 0, 0)
   const answers = db.reviews.filter((r) => r.stamp >= midnight && r.stamp <= now).length
+  const limit = optionsFor(db, '').limit
+  const count = limit ? Math.min(limit, pending) : pending
+  const estimate = useMemo(() => sessionEstimate(db.reviews, now, count), [db.reviews, now, count])
   const folders = new Map<string, typeof visible>()
   for (const row of visible) {
     const root = row.name.split('::')[0]
@@ -381,49 +374,17 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
   return (
     <section className="deck-home">
       {modal}
-      {practice && <ListeningPractice db={db} close={()=>listen(false)}/>}
-      {reinforce && <Reinforce api={api} close={()=>openReinforcement(false)}/>}
       {outgoing && <Exchange api={api} initial={outgoing} close={() => exportDeck(undefined)} />}
-      {importing && (
-        <Modal title="Importar cartões" close={() => showImport(false)}>
-          <div className="deck-sources">
-            {(
-              [
-                [
-                  'anki',
-                  ArrowDownToLine,
-                  'Importar do Anki',
-                  'Abra um arquivo .apkg e confira os campos e as mídias.',
-                ],
-                [
-                  'packs',
-                  Archive,
-                  'Baralhos prontos',
-                  'Escolha um conjunto de vocabulário ou gramática.',
-                ],
-                ['web', Search, 'Buscar cartões', 'Encontre cartões para complementar o baralho.'],
-              ] as const
-            ).map(([id, Icon, title, description]) => (
-              <button
-                key={id}
-                aria-label={title}
-                onClick={() => {
-                  showImport(false)
-                  go('Cartões', id)
-                }}
-              >
-                <Icon />
-                <span>
-                  <b>{title}</b>
-                  <small>{description}</small>
-                </span>
-                <ChevronRight />
-              </button>
-            ))}
-            <ExchangeButton api={api} />
-          </div>
-        </Modal>
-      )}
+      {importing && <CardSources api={api} close={()=>showImport(false)} navigate={id=>go('Cartões',id)}/>}
+      {manage && <Modal title="Gerenciar baralhos" close={()=>tools(false)}>
+        <div className="v1-menu">
+          <button onClick={()=>{tools(false);changeName('')}}><Plus/> Criar baralho</button>
+          <button onClick={()=>{tools(false);edit('')}}><Settings2/> Opções gerais</button>
+          <button onClick={()=>{tools(false);showImport(true)}}><ArrowDownToLine/> Importar e exportar</button>
+          <button onClick={()=>{tools(false);go('Cartões')}}><SquareStack/> Explorar cartões</button>
+          <button onClick={()=>{tools(false);openTrash()}}><Trash2/> Lixeira dos cartões</button>
+        </div>
+      </Modal>}
       <div className="review-day">
         <section>
           <div className="review-today">
@@ -436,25 +397,15 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
                 ? 'Revisão em dia'
                 : 'Comece seu primeiro baralho'}
           </h2>
+          {count > 0 && (estimate || count < pending) && <p>{[count < pending && num(count)+' nesta sessão',estimate].filter(Boolean).join(' · ')}</p>}
           <div className="line wrap">
+            {count > 0 && <button className="primary" onClick={start}><Play/> Começar revisão</button>}
             {db.cards.length ? (
-              <button className="primary" onClick={() => go('Revisão', 'all')}>
-                <ListFilter /> Revisão personalizada
+              <button className={count?'textbtn':'secondary'} onClick={() => go('Revisão', 'all')}>
+                <ListFilter /> Personalizar
               </button>
-            ) : (
-              <button className="primary" onClick={() => showImport(true)}>
-                <ArrowDownToLine />
-                Importar cartões
-              </button>
-            )}
-            <button className="secondary" onClick={() => go('Cartões')}>
-              <SquareStack /> Explorar cartões
-            </button>
-            {!!db.cards.length && <button className="secondary" onClick={()=>listen(true)}>
-              <Headphones/> Treinar escuta
-            </button>}
-            {!!db.cards.length && <button className="secondary" onClick={()=>openReinforcement(true)}>
-              <Brain/> Reforçar vocabulário
+            ) : <button className="primary" onClick={()=>showImport(true)}>
+              <ArrowDownToLine/> Importar cartões
             </button>}
           </div>
         </section>
@@ -468,28 +419,11 @@ export function ReviewHub({ api, now, go }: { api: Services; now: number; go: Na
           <QueueSummary total={total} />
         </section>
       </div>
-      <div ref={planner}/>
       <div className="line wrap deck-caption">
         <h2>
           Baralhos <small>{names.length}</small>
         </h2>
-        <button className="textbtn" onClick={() => changeName('')}>
-          <Plus /> Criar baralho
-        </button>
-        <button className="textbtn" onClick={() => showImport(true)}>
-          <ArrowDownToLine /> Importar
-        </button>
-        <button className="textbtn" onClick={() => edit('')}>
-          <Settings2 /> Opções
-        </button>
-        <button
-          onClick={openTrash}
-          className="icon"
-          aria-label="Lixeira dos cartões"
-          title="Lixeira dos cartões"
-        >
-          <Trash2 />
-        </button>
+        <button className="textbtn" onClick={()=>tools(true)}><Settings2/> Gerenciar</button>
         <label className="deck-search">
           <Search />
           <input

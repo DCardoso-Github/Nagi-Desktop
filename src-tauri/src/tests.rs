@@ -1575,3 +1575,49 @@ fn existing_deck_files_and_covers_migrate_together() -> Result<()> {
     assert_eq!(card_media::finish(db.transaction()?,None)?,0);
     Ok(())
 }
+
+#[test]
+fn collection_v2_release_reconnect_and_protect_external_files() -> Result<()> {
+    let root=sandbox()?;
+    let mut c=data::open(&root)?;
+    let src=root.join("episode.mkv");
+    std::fs::write(&src,b"sample")?;
+    let p=json!({"title":"空 第1話","kind":"Vídeo","path":src,"skipExisting":true});
+    let id=data::add_work(&mut c,&p)?;
+    let key=id.as_str().unwrap();
+    let copy=data::work(&c,key)?.0;
+    assert_ne!(Path::new(&copy),src);
+    data::session(&mut c,&json!({"id":"first","work":key,"position":60,"seconds":60}))?;
+    library::managed::release(&mut c,key)?;
+    assert!(src.exists() && !Path::new(&copy).exists());
+    assert_eq!(data::add_work(&mut c,&p)?,id);
+    assert!(Path::new(&data::work(&c,key)?.0).exists());
+    assert_eq!(c.query_row("SELECT position FROM works WHERE id=?",[key],|r|r.get::<_,f64>(0))?,60.);
+    c.execute("UPDATE works SET path=? WHERE id=?",params![src.to_string_lossy(),key])?;
+    assert!(library::managed::release(&mut c,key).is_err());
+    assert!(src.exists());
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires a read-only SQLite snapshot provided by the operator"]
+fn v02_projection_rehearsal() -> Result<()> {
+    let source=PathBuf::from(std::env::var("NAGI_REHEARSAL_SNAPSHOT")?);
+    let dst=std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dst)?;
+    let original=Connection::open_with_flags(&source,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    original.backup(rusqlite::MAIN_DB,dst.join("study.sqlite"),None::<fn(rusqlite::backup::Progress)>)?;
+    for _ in 0..2 {
+        let copy=data::open(&dst)?;
+        for table in ["works","cards","examples","reviews","sessions","tracking","files"]{
+            let sql=format!("SELECT * FROM {table} ORDER BY rowid");
+            let old=rows(&original,&sql,[])?;
+            let new=rows(&copy,&sql,[])?;
+            ensure!(old==new,"Alterações inesperadas em {table}");
+            println!("{table}: {}",new.as_array().unwrap().len());
+        }
+        let _=data::home_summary(&copy)?;
+    }
+    assert_eq!(std::fs::read_dir(&dst)?.flatten().filter(|f|f.file_name().to_string_lossy().starts_with("study-antes-da-colecao-") && f.path().extension().is_some_and(|e|e=="sqlite")).count(),1);
+    Ok(())
+}
