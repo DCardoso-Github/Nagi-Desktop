@@ -7,6 +7,7 @@ export function identify(w: Work): {
   known: boolean
   absolute: number
   part: number
+  chapter: boolean
   video: boolean
   name: string
 }

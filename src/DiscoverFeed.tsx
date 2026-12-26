@@ -5,7 +5,7 @@ import { identifyName, libraryTitle } from './identity'
 import { identify } from './dossier.js'
 import { type Services } from './ui'
 import { wake } from './processing'
-import { finishTransfer, downloads, mountDiscover, type Hub, type Item } from './mediaHub.js'
+import { mangaFile, finishTransfer, downloads, mountDiscover, type Hub, type Item } from './mediaHub.js'
 
 export const enabled = (api: Services) =>
   !api.db.settings.some((s) => s.key === 'identifyOnline' && s.value === 'no')
@@ -32,21 +32,33 @@ export function hub(api: Services, visit: (w: Work) => void): Hub {
       await api.refresh()
     },
     importFiles: async (item, n, season, subtitle) => {
+      const manga = item.kind === 'Mangá' || item.format === 'MANGA'
+      const kind = manga ? 'Mangá' : 'Vídeo'
       const files = await open({
         multiple: !n,
-        filters: [{ name: 'Vídeos concluídos', extensions: ['mkv', 'mp4', 'webm'] }],
+        filters: manga ? [{name:'Mangás', extensions:['zip','cbz','pdf']}] : [{ name: 'Vídeos concluídos', extensions: ['mkv', 'mp4', 'webm'] }],
       })
       if (!files) return ''
       const selected = Array.isArray(files) ? files : [files]
+      const parts = selected.map(path=>manga?mangaFile(base(path),item.mangaUnit || 'volume',n):null)
+      if (manga && n && !parts[0]) throw Error('A numeração do arquivo não confere. Confira a parte escolhida ou use Coleção.')
       let count = 0
       try {
-        for (const path of selected) {
-          const local = identifyName({ path, kind: 'Vídeo', title: base(path) })
-          if (n) local.episode = n
-          if (season) local.season = season
-          const title = libraryTitle(local, item)
+        for (const [index,path] of selected.entries()) {
+          const local = identifyName({ path, kind, title: base(path) })
+          const part=parts[index]
+          if (manga) {
+            delete local.episode
+            delete local.chapter
+            delete local.volume
+            if(part)local[part.unit]=part.number
+          } else {
+            if (n) local.episode = n
+            if (season) local.season = season
+          }
+          const title = manga && !part ? base(path) : libraryTitle(local, item)
           const id = await call<string>('addWork', {
-            kind: 'Vídeo',
+            kind,
             path,
             title,
             status: 'Em andamento',
@@ -54,7 +66,7 @@ export function hub(api: Services, visit: (w: Work) => void): Hub {
             subtitle: n ? subtitle : '',
           })
           count++
-          if (item.key && !api.db.works.some((w) => w.id === id && w.identity)) {
+          if ((!manga || part) && item.key && !api.db.works.some((w) => w.id === id && w.identity)) {
             await call('identify', {
               op: 'save',
               work: id,
@@ -73,6 +85,11 @@ export function hub(api: Services, visit: (w: Work) => void): Hub {
         }
       }
       if (count) finishTransfer(item, n, season)
+      if(manga) {
+        const unknown=parts.filter(part=>!part).length
+        return (count===1?'Mangá importado.':count+' arquivos importados.')+
+          (unknown?' Sem numeração única, confira na biblioteca ('+unknown+').':'')
+      }
       return count === 1 ? 'Episódio na biblioteca.' : count + ' vídeos na biblioteca.'
     },
   }
@@ -84,6 +101,7 @@ export function getEpisodes(api: Services, w: Work, n: number, season: number) {
     key: m.key,
     title: m.name,
     kind: w.kind,
+    mangaUnit: m.chapter ? 'chapter':'volume',
     provider: m.base?.provider || 'Local',
   }
   downloads(

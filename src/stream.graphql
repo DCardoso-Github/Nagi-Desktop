@@ -15,7 +15,7 @@ fragment Work on Media {
   id idMal isAdult type format status countryOfOrigin
   title { native romaji english }
   coverImage { large color } bannerImage
-  genres startDate { year month day } duration episodes chapters volumes
+  genres tags { name rank isMediaSpoiler isGeneralSpoiler } startDate { year month day } duration episodes chapters volumes
   studios(isMain:true) { nodes { name } }
   averageScore description(asHtml:false)
 }

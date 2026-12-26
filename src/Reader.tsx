@@ -7,9 +7,8 @@ import {coverOf} from './Artwork'
 import { Evidence } from './collectionV2.js'
 import {SavedLines,NextPart,keepDraft} from './SavedLines'
 import {Companion} from './Companion'
-import {PanelRightOpen,ScanLine} from 'lucide-react'
+import {PanelRightOpen} from 'lucide-react'
 import {pinPanel,adaptiveNotes,type Pinned} from './sidePanel'
-import {visualText} from './visualText'
 import './readerLab.css'
 import {bubbleIssue,draftAt,sequence as seriesSequence} from './preparation'
 import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
@@ -171,9 +170,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
   const [adaptive,adapt]=useState(true)
   const dock=useRef<HTMLElement>(null)
   const pane=useRef<Pinned|null>(null)
-  const closeText=useRef<(()=>void)|null>(null)
   const lex=useMemo(()=>pinned?wordKnowledge(api.db):undefined,[pinned,api.db.cards,api.db.settings])
-  useEffect(()=>()=>closeText.current?.(),[w.id])
   const [pages, setPages] = useState<Page[]>([]),
     [i, page] = useState(Math.floor(startAt)),
     [t, seconds] = useState(startAt),
@@ -1092,7 +1089,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       progress.current=timed ? screen.current?.currentTime ?? t : i
       void saveState.current().catch(e=>api.msg(notifyError(e)))
     }
-    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.reader [aria-label="Buscar na obra"]')?.focus({preventScroll:true}))
+    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.reader [aria-label="Buscar na obra"], .reader .study-open')?.focus({preventScroll:true}))
   }
   function consultHit(){
     const hit=preview?.hit
@@ -1460,24 +1457,13 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       api.msg(notifyError(e))
     }
   }
-  function textInFrame(){
-    pauseMedia(screen.current)
-    const video=screen.current
-    const duration=video?.duration||Infinity
-    closeText.current=visualText({
-      work:w,time:video?.currentTime??t,
-      frame:time=>call<string>('mpv',{op:'frame',id:w.id,time,preview:true}),
-      read:async src=>{
-        const data=await call<{bubbles:{text:string}[]}>('mangaOcr',{region:true,data:src.split(',')[1]})
-        return data.bubbles.map(x=>x.text).join(' ')
-      },
-      create:(sentence,image,pos)=>{
-        const cap:Capture={session:key.current,captureId:crypto.randomUUID(),work:w,fileRevision:w.fileRevision,
-          processingRevision:w.processingRevision,sentence,image,pos,target:Array.from(sentence)[0],offset16:0,audio,
-          exactClip:true,end:Math.min(duration,pos+2)}
-        edit({cap,serial:++popSerial.current})
-      }
-    })
+  function studyDraft(){
+    if(excerpt && clip){
+      if(!validClip(clip))return null
+      return {work:w.id,revision:w.fileRevision||w.path,start:clip.s,end:clip.e,
+        text:excerpt.cue.body,frame:frame.instant??(clip.s+clip.e)/2,track:audio,subtitle:selected,delay,created:Date.now()}
+    }
+    return draftAt(w,screen.current?.currentTime??t,cues,delay,audio,selected,screen.current?.duration)
   }
   const textButton = (
     <button className="primary" disabled={!body.trim()} onClick={() => capture(body)}>
@@ -1538,7 +1524,6 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
         {ready&&novel&&!!lines.length&&<button className={'icon'+(pinned?' on':'')} aria-label="Fixar consulta" aria-pressed={pinned}
           title="Fixar consulta" onClick={()=>{adapt(true);pin(!pinned)}}><PanelRightOpen/></button>}
         {ready&&timed&&!listening&&!drill&&<>
-          <button className="icon" aria-label="Ler texto do vídeo" title="Ler texto do vídeo" onClick={textInFrame}><ScanLine/></button>
           <Companion key={w.id} msg={api.msg} current={()=>{
             const at=screen.current?.currentTime??t
             const before=cues.findLast(c=>!c.skip&&c.s+delay<(cue?cue.s+delay:at)-.02)
@@ -1552,7 +1537,12 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
         {ready&&!timed&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
         {ready&&timed&&!drill&&<SavedLines key={w.id} w={w} msg={api.msg} show={!dialog&&!tool}
           pause={()=>pauseMedia(screen.current)}
-          make={()=>draftAt(w,screen.current?.currentTime??t,cues,delay,audio,selected,screen.current?.duration)}
+          make={studyDraft}
+          study={!listening ? {
+            position:time(t),marks:info.marks?.length||0,lines:cues.length,
+            text:excerpt?.cue.body || cue?.body,selection:!!excerpt,
+            navigate:(name:string)=>{closeDrawer();selectTool(name)},
+          } : undefined}
           go={async d=>{if(d.track!==audio)await switchAudio(d.track);previewAt(d.start)}}
           create={async d=>{
             const sentence=d.text.trim()
@@ -1597,6 +1587,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             ))}
           </select>
         )}
+        {(!timed||listening)&&<>
         {ready&&!drill&&<button className="icon" title="Buscar na obra · Ctrl+F" aria-label="Buscar na obra"
           onClick={()=>{closeDrawer();selectTool('search')}}><Search/></button>}
         <button
@@ -1614,7 +1605,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           onClick={() => selectTool('inspect')}
         >
           <ChartNoAxesCombined />
-        </button>
+        </button></>}
         {(listening || (!timed && !comic)) && (
           <button
             className="icon"
@@ -1876,28 +1867,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
                   selected==='auto'?'Transcrição local':'Legenda '+(selected+1)}
                 autoPause={pauseOnEnd} changePause={changePause} margins={margins}
                 hear={cue?()=>{const c=padded(cue);repeat(false);sample(c.s,c.e)}:undefined}
-                delay={delay} shift={shift} scan={async()=>{
-                  const v = screen.current
-                  if (v instanceof Mpv) {
-                    pauseMedia(v)
-                    try {
-                      scan(await v.frame())
-                      selectTool('scan')
-                    } catch (e) {
-                      api.msg(notifyError(e))
-                    }
-                    return
-                  }
-                  if (!(v instanceof HTMLVideoElement)) return
-                  if (!v || !v.videoWidth) return
-                  pauseMedia(v)
-                  try {
-                    scan(pic(v, v.videoWidth, v.videoHeight))
-                    selectTool('scan')
-                  } catch (e) {
-                    api.msg(notifyError(e))
-                  }
-                }}/>
+                delay={delay} shift={shift} />
             )}
           </div>
           {panel && (

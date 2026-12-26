@@ -131,8 +131,10 @@ export function identify(w) {
   const season = positive(
     pref.season || local.season || title.match(/第\s*(\d+)\s*期/u)?.[1] || (known ? 6 : 0),
   )
+  const chapterNumber = w.kind === 'Mangá' && positive(local.chapter || title.match(/第\s*(\d+)\s*[話章]/u)?.[1])
   const raw = positive(
     pref.part ||
+      chapterNumber ||
       local.episode ||
       local.volume ||
       local.chapter ||
@@ -156,6 +158,7 @@ export function identify(w) {
   return {
     key,
     video,
+    chapter: !!chapterNumber,
     season,
     part,
     absolute,

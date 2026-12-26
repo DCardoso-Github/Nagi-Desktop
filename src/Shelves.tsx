@@ -1,10 +1,10 @@
 import { ChapterActions } from './ChapterControls'
 import { WorkCoverage } from './StudyFit'
-import {MonitorSmartphone} from 'lucide-react'
+import {MonitorSmartphone, Download, Files, UsersRound, ChartNoAxesCombined, PanelsTopLeft} from 'lucide-react'
 import { WorkDossier, stillOf } from './WorkDossier'
 import { identify as dossierOf } from './dossier.js'
 import { getEpisodes } from './DiscoverFeed'
-import { connectFacts, pref, remember } from './dossierView.js'
+import { connectFacts } from './dossierView.js'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
@@ -185,18 +185,26 @@ export function WorkPage({
   const examples = db.examples.filter((e) => ids.has(e.work))
   const byCard = new Map(db.cards.map((c) => [c.id, c]))
   const cards = Array.from(new Set(examples.map((e) => e.card)))
+  const binding=dossierOf(w)
   const parts = group?.items.some((x) => x.linkedAudio && x.linkedAudio !== x.id)
     ? 'Livro e áudio'
     : ['Vídeo', 'Anime', 'Série'].includes(w.kind)
       ? 'Episódios'
-      : w.kind === 'Escuta'
+      : w.kind === 'Escuta' || binding.chapter
         ? 'Capítulos'
         : w.kind === 'Filme'
           ? 'Filme'
           : 'Volumes'
-  const binding=dossierOf(w)
 
-  const pages=[parts,'Visão geral','Meu japonês','Cartões','Histórico','Créditos e edições','Arquivos e fontes',...(w.kind==='Vídeo'?['Capítulos do episódio']:[])]
+  const sections = [
+    {title:'Sobre a obra', Icon:BookOpenText, hint:'Sinopse e ficha técnica'},
+    {title:'Vocabulário', Icon:ChartNoAxesCombined, hint:'Cobertura e frequência'},
+    {title:'Cartões', Icon:Layers3, hint:cards.length+' na coleção'},
+    {title:'Histórico', Icon:History, hint:sessions.length+' sessões'},
+    {title:'Créditos e edições', Icon:UsersRound, hint:'Equipe e publicação'},
+    {title:'Arquivos e fontes', Icon:Files, hint:'Mídia e catálogos'},
+    ...(w.kind==='Vídeo'?[{title:'Capítulos do episódio', Icon:Clapperboard, hint:'Abertura, final e outros'}]:[]),
+  ]
   const [still,setStill]=useState({id:'',src:''})
   const [expanded,expand]=useState(false)
   useEffect(()=>{
@@ -209,9 +217,14 @@ export function WorkPage({
   const backdrop=(still.id===w.id && still.src)||coverOf(w)
 
   const [active,activate]=useState({id:'',page:''})
-  const saved=active.id===w.id?active.page:(binding.video ? '' : pref(w,'tab'))
-  const page=pages.includes(saved)?saved:binding.video||grouped?parts:'Visão geral'
-  const set=(name:string)=>{expand(false);remember(w,'tab',name);activate({id:w.id,page:name})}
+  const page=active.id===w.id ? active.page : parts
+  const section=sections.find(s=>s.title===page)
+  const set=(name:string)=>{
+    expand(false)
+    scope('')
+    activate({id:w.id,page:name})
+    requestAnimationFrame(()=>document.querySelector<HTMLElement>('.work-return, .ep-actions .work-expand')?.focus({preventScroll:true}))
+  }
   const start=(a:Work)=>stage(a,a.kind==='Vídeo'||a.kind==='Escuta')
   const facts=useRef<HTMLDivElement>(null)
   useEffect(()=>connectFacts(facts.current!,w),[w])
@@ -237,22 +250,28 @@ export function WorkPage({
             <div className="ep-eyebrow"><Icon/>{[mediaLabel(w),binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
             <h1 lang="ja">{binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
             <div className="stream-meta" ref={facts}/>
-            <div className="ep-facts">{[binding.part?'第'+binding.part+(binding.video?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
+            <div className="ep-facts">{[binding.part?'第'+binding.part+(binding.video||binding.chapter?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
             <div className="ep-actions">
               {available ? <button className="ep-resume" onClick={()=>start(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
               : <button className="ep-resume" onClick={()=>log()}><PenLine/>Registrar progresso</button>}
-              {binding.video && <button className="ep-manage" onClick={()=>download()}>↓ Downloads</button>}
-              <button aria-label="Gerenciar obra" className="ep-manage" onClick={()=>expand(!expanded)} aria-expanded={expanded}><Settings2/>Gerenciar</button>
+              {(binding.video||w.kind==='Mangá') && <button className="ep-manage" onClick={()=>download()}><Download/>Downloads</button>}
+              <button className="ep-manage work-expand" onClick={()=>expand(!expanded)} aria-expanded={expanded}><PanelsTopLeft/>Explorar obra<ChevronDown/></button>
             </div>
           </div>
         </div>
       </section>
-      {expanded && <div className="ep-admin panel line wrap">
+      {expanded && <section className="work-tools" aria-label="Explorar obra">
+        <nav className="work-shortcuts">
+          {sections.map(({title,hint,Icon})=><button key={title} aria-label={title} aria-pressed={page===title} onClick={()=>set(title)}>
+            <Icon/><span><b>{title}</b><small>{hint}</small></span><ChevronRight/>
+          </button>)}
+        </nav>
+        <div className="ep-admin line wrap">
         {!!w.path && <button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
         <IdentityButton w={w} api={api} labeled/>
         <button className="secondary" onClick={()=>log()}><NotebookPen/>Registrar progresso</button>
         {cards.length>0 && <button className="secondary" onClick={()=>go('Revisão','work:'+w.id)}><Layers3/>Revisar cartões</button>}
-        {w.kind==='Vídeo' && <button className="secondary" onClick={()=>set('Capítulos do episódio')}>Capítulos do episódio</button>}
+
             {!!related.length&&<button className="secondary" onClick={()=>reviewFranchise(related)}>
               <Layers3/>Conferir possível franquia</button>}
             {available && w.kind==='Mangá' && w.fileOnline!==0 && (
@@ -269,28 +288,11 @@ export function WorkPage({
               }}/>
           </div>}
 
-      </div>}
-      <div className="subtabs ds-navigation">
-        {pages.slice(0,3).map((name) => (
-          <button
-            key={name}
-            aria-pressed={name === page}
-            onClick={() => {
-              set(name)
-              scope('')
-            }}
-          >
-            {name}
-            {name === parts && !binding.video && <em>{group?.items.length ?? 1}</em>}
-            {name === 'Cartões' && <em>{cards.length}</em>}
-            {name === 'Histórico' && <em>{sessions.length}</em>}
-          </button>
-        ))}
-
-        <select aria-label="Mais seções" value={pages.slice(3).includes(page)?page:''} onChange={e=>{if(e.target.value){set(e.target.value);scope('')}}}>
-          <option value="" disabled>Mais</option>
-          {pages.slice(3).map(name=><option key={name} value={name}>{name}{name==='Cartões'?' · '+cards.length:name==='Histórico'?' · '+sessions.length:''}</option>)}
-        </select>
+        </div>
+      </section>}
+      {section && <div className="work-heading ds-navigation">
+        <button className="work-return" onClick={()=>set(parts)}><ArrowLeft/>{parts}</button>
+        <h2><section.Icon/>{page}</h2>
         {grouped && ['Cartões', 'Histórico'].includes(page) && (
           <select aria-label="Parte da obra" value={part} onChange={(e) => scope(e.target.value)}>
             <option value="">Obra completa</option>
@@ -301,12 +303,12 @@ export function WorkPage({
             ))}
           </select>
         )}
-      </div>
+      </div>}
       {page==='Capítulos do episódio' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
       {page === 'Créditos e edições' && dossier('credits')}
       {page === 'Arquivos e fontes' && dossier('sources')}
-      {page === 'Meu japonês' && <WorkCoverage key={w.id} db={db} w={w}/>}
-      {page===parts && (binding.key||binding.video) && parts!=='Livro e áudio' && parts!=='Capítulos' ? dossier('parts') : page === parts && (
+      {page === 'Vocabulário' && <WorkCoverage key={w.id} db={db} w={w}/>}
+      {page===parts && (binding.key||binding.video||w.kind==='Mangá') && parts!=='Livro e áudio' && w.kind!=='Escuta' ? dossier('parts') : page === parts && (
         <PartCards
           key={w.id}
           items={group?.items || [w]}
@@ -315,7 +317,7 @@ export function WorkPage({
           choose={(item) => go('Biblioteca', 'id:' + item.id)}
         />
       )}
-      {page === 'Visão geral' && (
+      {page === 'Sobre a obra' && (
         <>
           {dossier('overview')}
           <div className="study-links">

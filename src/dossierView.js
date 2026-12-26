@@ -100,7 +100,7 @@ const labels = {
   NOVEL: 'Novel',
   SPECIAL: 'Especial',
 }
-const readable = (v) => labels[v] || v
+const readable = (v) => Object.prototype.hasOwnProperty.call(labels,v) ? labels[v] : v
 const relation = (d, works) =>
   list(d.relations)
     .filter((r) => r?.key && r.title)
@@ -260,17 +260,48 @@ function review(root, w, api, done) {
 const genreNames = {
   Action: 'Ação', Adventure: 'Aventura', Comedy: 'Comédia', Fantasy: 'Fantasia', Horror: 'Terror',
   Mystery: 'Mistério', Psychological: 'Psicológico', Sports: 'Esportes', Supernatural: 'Sobrenatural',
+  'School':'Vida escolar', 'Male Protagonist':'Protagonista masculino', 'Female Protagonist':'Protagonista feminina',
+  'Superhero':'Super-heróis', 'Super Power':'Superpoderes', 'Super Power School':'Escola de superpoderes',
+  'Coming of Age':'Amadurecimento', 'Team Sports':'Esporte em equipe', 'Martial Arts':'Artes marciais',
+  'Historical':'Histórico', 'Shounen':'Shōnen', 'Shoujo':'Shōjo', 'Magic':'Magia', 'Food':'Culinária',
   'Slice of Life': 'Cotidiano', 'Sci-Fi': 'Ficção científica', 'Mahou Shoujo': 'Garota mágica',
   'Science Fiction': 'Ficção científica', Music: 'Música', Thriller: 'Suspense', 'Award Winning': 'Premiado',
 }
 export const genreName = name => Object.prototype.hasOwnProperty.call(genreNames, name) ? genreNames[name] : name
+// Only named icons enter the markup, never paths or attributes from a catalog.
+const paths = {
+  studio:'M3 21V4h12v17M15 10h6v11H3M7 8h4m-4 4h4m-4 4h4',
+  date:'M3 6h18v15H3zM7 3v5m10-5v5M3 11h18',
+  book:'M12 7Q7 3 2 5v14q5-2 10 2 5-4 10-2V5q-5-2-10 2v14',
+  film:'M3 5h18v15H3zM3 10h18M10 5l-3 5m10-5-3 5',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
+  trend:'M3 17l7-7 4 4 7-9M15 5h6v6',
+  bookmark:'M6 3h12v18l-6-4-6 4z',
+  plus:'M4 12h16M12 4v16', check:'M4 12l5 5L20 6', down:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6', close:'M6 6l12 12M18 6 6 18',
+  spark:'M12 3Q13 11 21 12 13 13 12 21 11 13 3 12 11 11 12 3M19 2v4m-2-2h4',
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  refresh:'M21 5v6h-6m-12 8v-6h6M21 11a9 9 0 0 0-16-5m-2 7a9 9 0 0 0 16 5',
+}
+export const glyph = name => '<svg class="hub-symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>'
 export function visualFacts(d,video=true) {
   const premiere=String(d.start||d.year||'').replace(/^(\d{4})-(\d{2})-(\d{2})$/,(_,y,m,day)=>[day,m,y].join('/'))
-  const facts=[d.studio||d.author||d.publisher,premiere,d.total?d.total+(video?' ep.':' vol.'):'',d.duration,d.pages?d.pages+' pág.':'']
-  const genres=String(d.genres||'').split(' · ').filter(Boolean).slice(0,4)
-  return (d.score?'<strong>★ '+esc(d.score)+'</strong>':'')+
-    facts.filter(Boolean).map(f=>'<span>'+esc(f)+'</span>').join('')+
-    (genres.length?'<div class="stream-genres">'+genres.map(t=>'<b>'+esc(genreName(t))+'</b>').join('')+'</div>':'')
+  const facts=[
+    ['studio',d.studio||d.author||d.publisher,d.studio?'Estúdio':d.author?'Autoria':'Editora'],
+    ['date',premiere,video?'Estreia':'Publicação'],
+    [video?'film':'book',d.total?d.total+(video?' ep.':' vol.'):'',video?'Episódios':'Volumes'],
+    ['book',!video&&d.chapters?d.chapters+' cap.':'','Capítulos'],
+    ['clock',d.duration,'Duração'],['book',d.pages?d.pages+' pág.':'','Páginas']
+  ]
+  const names=value=>String(value||'').split(/\s*·\s*/).filter(Boolean).map(genreName)
+  const genres=[...new Set(names(d.genres))].slice(0,4)
+  const themes=[...new Set(names(d.themes))].filter(t=>!genres.includes(t)).slice(0,2)
+  const score=String(d.score||'').replace(/^(\d+)\s*\/\s*100$/,(_,n)=>Number(n)/10+' / 10')
+  const tags=[...genres,...themes]
+  if(d.difficulty)tags.push('Jiten · '+d.difficulty)
+  return (score?'<strong aria-label="Nota '+esc(score)+'">★ '+esc(score)+'</strong>':'')+
+    facts.filter(([,val])=>val).map(([icon,val,label])=>'<span title="'+label+'">'+glyph(icon)+esc(val)+'</span>').join('')+
+    (tags.length?'<div class="stream-genres">'+tags.map(t=>'<b class="'+(themes.includes(t)?'theme':'')+'">'+esc(t)+'</b>').join('')+'</div>':'')
 }
 export function connectFacts(node,w) {
   const {key,video}=identify(w)
@@ -416,8 +447,11 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
       ].filter((n) => Number.isInteger(n) && n > 0 && n <= 500),
     ),
   ].sort((a, b) => a - b)
-  const label = m.video ? 'Episódios' : w.kind === 'Escuta' ? 'Capítulos' : 'Volumes'
-  const items = buildParts(w, family, d, episodes, season, m.video ? episode : undefined)
+  const label = m.video ? 'Episódios' : w.kind === 'Escuta' || m.chapter ? 'Capítulos' : 'Volumes'
+  const manga=w.kind==='Mangá'
+  const related=family.filter(a=>identify(a).chapter===m.chapter)
+  const other=manga && family.find(a=>identify(a).chapter!==m.chapter)
+  const items = buildParts(w, related, m.chapter?{...d,total:d.chapters}:d, episodes, season, m.video ? episode : undefined)
   const known = items.filter((r) => r.w)
   const select = seasons.length
     ? '<select aria-label="Temporada">' +
@@ -439,7 +473,8 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
   const count = known.length+' na coleção'+(items.length>known.length?' · '+(items.length-known.length)+' ausentes':'')
   const index = new Map(api.works.map((item,i)=>[item.id,i]))
   return (
-    '<div class="ep-tools"><span>'+esc(count)+'</span>'+select+
+    '<div class="ep-tools"><h3>'+esc(label)+'</h3><span>'+esc(count)+'</span>'+select+
+    (other?btn('choose-'+index.get(other.id),m.chapter?'Ver volumes':'Ver capítulos'):'')+
     (m.video && items.findIndex(x=>x.w?.id===w.id)>3 ? btn('now','Ir ao atual'):'')+
     (m.video ? btn('spoilers', reveal ? 'Ocultar spoilers' : 'Mostrar títulos futuros') : '')+
     (!m.key ? btn('edit','Vincular ao catálogo'):'')+'</div>'+
@@ -456,15 +491,16 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
         const duration=e?.duration||d.duration||''
         const seconds=Number(a?.playback?.duration)||Number(String(duration).match(/(\d+)\s*min/)?.[1]||0)*60
         const pct=done?100:seconds?Math.min(100,pos*100/seconds):0
-        const name=n?'第'+n+(m.video?'話':w.kind==='Escuta'?'章':'巻'):e?.extra?'Especial':safe?a?.title||'Extra':'Extra'
+        const name=n?'第'+n+(m.video||m.chapter?'話':w.kind==='Escuta'?'章':'巻'):e?.extra?'Especial':safe?a?.title||'Extra':'Extra'
         const image=(safe && a && api.cover(a)) || api.cover(w)
         const still=local && m.video && (safe||pos>2)
         const time=pos>2?Math.min(75,Math.floor(pos/2)):Math.min(75,Math.floor((seconds||120)*.2))
-        const acquire=!local && !a && !!n && m.video && api.acquire
-        const action=acquire?'Baixar episódio':local?(done?'Rever':pos?'Continuar':'Abrir'):a?'Obter':'Fora da coleção'
+        const acquire=!local && !a && !!n && (m.video||manga) && api.acquire
+        const downloadLabel=m.video?'Baixar episódio':m.chapter?'Baixar capítulo':'Baixar volume'
+        const action=acquire?downloadLabel:local?(done?'Rever':pos?'Continuar':'Abrir'):a?'Obter':'Fora da coleção'
         const attr=acquire?'data-get-episode="'+Number(n)+'"':local?'data-ds="play-'+i+'"':a&&api.transfer?'data-ds="transfer"':'disabled'
         const caption=safe && e?.title && e.title!==name?e.title:''
-        const detail=[abs?'Nº '+abs:'', !a?(acquire?'Baixar episódio':'Fora da coleção'):!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
+        const detail=[abs?'Nº '+abs:'', !a?(acquire?downloadLabel:'Fora da coleção'):!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
         return '<article class="ep-card'+(active?' is-current':'')+'" '+(active?'aria-current="true"':'')+'>'+
           '<button type="button" class="ep-main" '+attr+' aria-label="'+esc(action+' · '+name)+'">'+
           '<span class="ep-art" style="--ep-tone:'+((n||0)*29%70+213)+'">'+
@@ -512,6 +548,7 @@ export function mountDossier(root, api, tab = 'overview') {
     disposeStills()
     root.classList.add('ds')
     root.classList.toggle('ds-grid-mode',tab==='parts')
+    root.classList.toggle('ds-book-mode',w.kind==='Mangá' || w.kind==='Novel')
     const content =
       tab === 'credits'
         ? creditView({ ...data, ...extra })

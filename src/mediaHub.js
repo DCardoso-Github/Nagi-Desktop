@@ -1,4 +1,4 @@
-import { visualFacts, genreName } from './dossierView.js'
+import { visualFacts, genreName, glyph } from './dossierView.js'
 import { offline } from './dossier.js'
 
 const feedKey = 'nagi-discover-v1',
@@ -9,6 +9,43 @@ const esc = (v) =>
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
   )
 const video = (w) => ['Vídeo', 'Anime', 'Filme', 'Série'].includes(w.kind)
+// Japanese and Latin filename conventions. A volume range never matches a chapter.
+const comic = item => item.kind === 'Mangá' || item.format === 'MANGA'
+const partName = unit => unit === 'chapter' ? 'Capítulo' : 'Volume'
+const comicUnit = item => item.mangaUnit === 'chapter' ? 'chapter' : 'volume'
+const transferLabel = (item,n,season) => comic(item)
+  ? n ? partName(comicUnit(item))+' '+n : 'Coleção'
+  : [season ? 'T'+season : '', n?'Ep. '+n:'Temporada completa'].filter(Boolean).join(' · ')
+export function mangaNumbers(name) {
+  const text=String(name).normalize('NFKC').replace(/_/g,' ')
+  const numbers={}
+  for (const [unit,pattern] of [
+    ['volume',/(?:第\s*)?(\d{1,5})\s*巻?\s*(?:[-~〜–—至]\s*(?:第\s*)?(\d{1,5})\s*)?巻|(?:^|[^a-z])v(?:ol(?:ume)?s?)?\.?\s*(\d{1,5})(?:\s*[-~〜–—]\s*v?(\d{1,5}))?(?!\d)/i],
+    ['chapter',/(?:第\s*)?(\d{1,5})\s*[話章]?\s*(?:[-~〜–—至]\s*(?:第\s*)?(\d{1,5})\s*)?[話章]|(?:^|[^a-z])(?:ch(?:apter)?s?|cap(?:ítulo)?s?|c)\.?\s*(\d{1,5})(?:\s*[-~〜–—]\s*c?(\d{1,5}))?(?!\d)/i]
+  ]) {
+    const m=text.match(pattern)
+    if(!m)continue
+    const first=Number(m[1]||m[3]), last=Number(m[2]||m[4]||first)
+    if(first && last>=first)numbers[unit]=[first,last]
+  }
+  return numbers
+}
+export function mangaFile(name, unit, selected) {
+  const ranges=mangaNumbers(name)
+  const found=ranges.chapter?'chapter':ranges.volume?'volume':unit
+  const [start,end]=ranges[found]||[]
+  // An archive containing several parts must not be relabelled as one part.
+  if(start!==end || (selected && (found!==unit || (start && start!==selected))))return null
+  const number=start||selected
+  return number ? {unit:found,number} : null
+}
+function mangaRank(title, unit, n) {
+  const ranges=mangaNumbers(title)
+  const [first,last]=ranges[unit]||[]
+  const batch=Object.values(ranges).some(([a,b])=>a!==b) || /\b(?:batch|complete)\b|全\s*\d*\s*[巻話章]/i.test(title)
+  const rank=!n ? batch?2:0 : first<=n && last>=n ? batch?1:2 : 0
+  return {rank,batch}
+}
 function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback
@@ -18,7 +55,7 @@ function read(key, fallback) {
 }
 // A magnet opens the user's torrent client. Keep a shortcut, never assume it finished.
 const queueKey = 'nagi-pending-video-v1'
-const transferId = (item, ep, season) => JSON.stringify([item.key || item.title, season || 0, ep || 0])
+const transferId = (item, ep, season) => JSON.stringify([item.key || item.title, comic(item)?comicUnit(item):season || 0, ep || 0])
 function pending() {
   const list = read(queueKey, [])
   return Array.isArray(list) ? list.filter((row) => row?.item?.title && row.id) : []
@@ -54,7 +91,7 @@ function shortcuts(root, api) {
           i +
           '"><b>' +
           esc(
-            [item.title, season ? 'T' + season : '', ep ? 'Ep. ' + ep : 'Temporada completa']
+            [item.title,transferLabel(item,ep,season)]
               .filter(Boolean)
               .join(' · '),
           ) +
@@ -111,6 +148,8 @@ function normalize(m) {
     banner: m.bannerImage,
     cover: m.coverImage?.large,
     genres: m.genres,
+    themes: (m.tags || []).filter(t => t.rank >= 75 && !t.isMediaSpoiler && !t.isGeneralSpoiler)
+      .slice(0, 4).map(t => t.name).join(' · '),
     studios: m.studios?.nodes,
     format: m.format,
     status: m.status,
@@ -185,31 +224,33 @@ function backdrop(w, api, buttons) {
     '</div></div></div>'
   )
 }
-function row(title, items, api, itemsById, landscape = false) {
+function row(title, items, api, itemsById, landscape = false, category='') {
   if (!items.length) return ''
   return (
-    '<section class="hub-band"><div class="hub-row-title"><h2>' +
+    '<section class="hub-band" data-band="'+category+'"><div class="hub-row-title"><h2>' +
+    glyph(({saved:'bookmark',season:'date',recent:'clock',manga:'trend'})[category])+
     esc(title) +
     '</h2><div>' +
-    more('prev', '‹', 'hub-skip') +
-    more('next', '›', 'hub-skip') +
+    more('prev', glyph('left'), 'hub-skip') +
+    more('next', glyph('right'), 'hub-skip') +
     '</div></div>' +
     '<div class="hub-strip' +
     (landscape ? ' wide' : '') +
     '">' +
     items
-      .map((item) => {
+      .map((item, rank) => {
         const i = itemsById.push(item) - 1
         const subtitle = item.episode
           ? 'Ep. ' + item.episode + (item.airingAt ? ' · ' + clock(item.airingAt) : '')
           : [item.year, genreName(item.genres?.[0]) || item.kind].filter(Boolean).join(' · ')
         return (
-          '<button type="button" class="hub-tile" data-card="' +
+          '<div class="hub-slot"><button type="button" class="hub-tile" data-card="' +
           i +
           '" title="' +
           esc(item.title) +
           '"><span>' +
           art(api, landscape ? item.banner || item.cover : item.cover) +
+          (category==='manga' && rank<3 ? '<i class="hub-rank">#'+(rank+1)+'</i>':'')+
           (item.episode
             ? '<em>EP ' + esc(item.episode) + '</em>'
             : item.score
@@ -219,7 +260,7 @@ function row(title, items, api, itemsById, landscape = false) {
           esc(item.title) +
           '</b><small>' +
           esc(subtitle) +
-          '</small></button>'
+          '</small></button><button type="button" data-quick="'+i+'" class="hub-quick" aria-label="Ver depois · '+esc(item.title)+'">'+glyph('bookmark')+'</button></div>'
         )
       })
       .join('') +
@@ -227,6 +268,13 @@ function row(title, items, api, itemsById, landscape = false) {
   )
 }
 function bindRows(root, items, api, changed) {
+  const saved=new Set(savedWorks().map(x=>x.key))
+  for(const b of root.querySelectorAll('[data-quick]')){
+    const item=items[+b.dataset.quick]
+    b.setAttribute('aria-pressed',String(saved.has(item.key)))
+    b.title=saved.has(item.key)?'Remover de Ver depois':'Ver depois'
+    b.onclick=()=>toggle(item,null,root.querySelector('.hub-stamp span'))
+  }
   for (const b of root.querySelectorAll('[data-card]'))
     b.onclick = () => showTitle(items[+b.dataset.card], api, changed)
   for (const b of root.querySelectorAll('.hub-skip')) {
@@ -249,26 +297,34 @@ export function mountDiscover(root, api) {
     loading = false,
     error = false,
     cache = read(feedKey, null),
-    index = 0
+    index = 0, category='all', genre=''
   if (!cache?.rows?.season?.length) cache = null
   function draw() {
     if (!alive) return
     const saved = savedWorks(),
       items = []
     const rows = cache?.rows || { season: [], recent: [], manga: [] }
-    const current = rows.season[index % rows.season.length]
-    const scroll = [...root.querySelectorAll('.hub-strip')].map((n) => n.scrollLeft)
+    const groups={saved,season:rows.season,recent:rows.recent,manga:rows.manga}
+    const choices=[['all','grid','Tudo'],['season','film','Animes'],['recent','clock','Episódios'],['manga','book','Mangás'],['saved','bookmark','Ver depois']]
+    const pool=category==='all'?Object.values(groups).flat():groups[category]
+    const genres=[...new Set(pool.flatMap(w=>w.genres||[]))].sort((x,y)=>String(genreName(x)).localeCompare(String(genreName(y)),'pt-BR'))
+    const include=w=>!genre||w.genres?.includes(genre)
+    const band=(k,label)=>category==='all'||category===k ? row(label,groups[k].filter(include),api,items,k==='recent',k):''
+    const picks=(category==='all'?(genre?[...rows.season,...rows.manga,...rows.recent,...saved]:rows.season):pool).filter(include)
+    const current = picks[index % picks.length]
+    const scroll = new Map([...root.querySelectorAll('.hub-strip')].map(n=>[n.closest('section').dataset.band,n.scrollLeft]))
+    const railScroll=root.querySelector('.hub-filters nav')?.scrollLeft||0
     root.innerHTML =
       (current
         ? backdrop(
             current,
             api,
-            more('open', 'Ver obra', 'main') +
-              more('watch', saved.some((w) => w.key === current.key) ? '✓ Na lista' : '＋ Ver depois') +
-              '<div class="hub-pages">' +
-              more('back', '‹') +
-              more('advance', '›') +
-              '</div>',
+            more('open', 'Ver obra'+glyph('right'), 'main') +
+              more('watch', saved.some((w) => w.key === current.key) ? glyph('check')+' Na lista' : glyph('plus')+' Ver depois') +
+              (picks.length>1?'<div class="hub-pages"><span>'+String(index%picks.length+1).padStart(2,'0')+' / '+picks.length+'</span>' +
+              more('back', glyph('left')) +
+              more('advance', glyph('right')) +
+              '</div>':''),
           )
         : '') +
       '<div class="hub-stamp" role="status"><span>' +
@@ -284,27 +340,52 @@ export function mountDiscover(root, api) {
               : '',
       ) +
       '</span>' +
-      (loading ? '' : more('refresh', '↻ Atualizar')) +
+      (loading ? '' : more('refresh', glyph('refresh')+'Atualizar')) +
       '</div>' +
       (!cache && loading ? '<div class="hub-skeleton" aria-hidden="true"></div>' : '') +
       '<div class="hub-pending"></div>' +
-      row('Ver depois', saved, api, items) +
-      row('Animes da temporada · ' + seasonAt(cache?.at || Date.now()), rows.season, api, items) +
-      row('Últimos episódios exibidos', rows.recent, api, items, true) +
-      row('Mangás em alta', rows.manga, api, items)
+      '<div class="hub-filters"><nav aria-label="Seções de descoberta">'+choices.map(([k,symbol,title])=>
+        '<button type="button" data-filter="'+k+'" aria-pressed="'+(category===k)+'">'+glyph(symbol)+title+(k==='saved'&&saved.length?' <small>'+saved.length+'</small>':'')+'</button>'
+      ).join('')+'</nav>'+
+      (genres.length || genre ? '<select aria-label="Filtrar por gênero"><option value="">Todos os gêneros</option>'+
+        genres.map(g=>'<option value="'+esc(g)+'" '+(genre===g?'selected':'')+'>'+esc(genreName(g))+'</option>').join('')+'</select>':'')+'</div>'+
+      band('saved','Ver depois')+
+      band('season','Animes da temporada · '+seasonAt(cache?.at||Date.now()))+
+      band('recent','Últimos episódios exibidos')+
+      band('manga','Mangás em alta')+
+      (!items.length && (cache||category==='saved') ? '<div class="hub-empty">'+glyph('bookmark')+
+        (category==='saved'&&!saved.length?'Use o marcador nas capas para guardar obras aqui.':'Nenhum título com este filtro.')+'</div>':'')
     shortcuts(root, api)
     bindRows(root, items, api, draw)
-    root.querySelectorAll('.hub-strip').forEach((n, i) => (n.scrollLeft = scroll[i] || 0))
+    root.querySelectorAll('.hub-strip').forEach(n=>n.scrollLeft=scroll.get(n.closest('section').dataset.band)||0)
+    root.querySelector('.hub-filters nav').scrollLeft=railScroll
+    function resetFilters(){
+      index=0
+      draw()
+      root.querySelectorAll('.hub-strip').forEach(n=>n.scrollLeft=0)
+    }
+    for(const button of root.querySelectorAll('[data-filter]'))button.onclick=()=>{
+      category=button.dataset.filter
+      genre=''
+      resetFilters()
+      root.querySelector('[data-filter="'+category+'"]').focus({preventScroll:true})
+    }
+    const select=root.querySelector('.hub-filters select')
+    if(select)select.onchange=()=>{
+      genre=select.value
+      resetFilters()
+      root.querySelector('.hub-filters select')?.focus({preventScroll:true})
+    }
     const controls = {
       refresh: refresh,
       open: () => showTitle(current, api, draw),
       watch: () => toggle(current, draw, root.querySelector('.hub-stamp span')),
       advance: () => {
-        index = (index + 1) % rows.season.length
+        index = (index + 1) % picks.length
         draw()
       },
       back: () => {
-        index = (index + rows.season.length - 1) % rows.season.length
+        index = (index + picks.length - 1) % picks.length
         draw()
       },
     }
@@ -423,7 +504,7 @@ export function showTitle(item, api, changed) {
           (video(item)
             ? more('one', '↓ Episódio ' + esc(ep), local ? '' : 'main') +
               more('all', 'Temporada completa')
-            : '') +
+            : comic(item) ? more('manga',glyph('down')+' Baixar mangá', local ? '' : 'main') : '') +
           more('save', saved ? '✓ Na lista' : '＋ Ver depois'),
       ) +
       '<div class="hub-inset"><div class="hub-stamp"><span>' +
@@ -477,6 +558,7 @@ export function showTitle(item, api, changed) {
           },
           d.querySelector('.hub-stamp span'),
         )
+      if (k === 'manga') downloads(item,api,1)
       if (k === 'one' || k === 'all' || b.dataset.ep) {
         const n = k === 'all' ? 0 : Number(b.dataset.ep) || ep
         downloads(item, api, n, item.seasonNumber || 0)
@@ -486,7 +568,7 @@ export function showTitle(item, api, changed) {
   draw()
 }
 
-export function releases(xml, n, season) {
+export function releases(xml, n, season, unit = '') {
   if (/<!DOCTYPE/i.test(xml)) throw Error()
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   if (!doc.querySelector('rss channel') || doc.querySelector('parsererror')) throw Error()
@@ -513,7 +595,7 @@ export function releases(xml, n, season) {
         : batch
           ? 2
           : 0
-      return { title, hash, rank, batch, size: get('size'), seeds: Number(get('seeders')) || 0 }
+      return { title, hash, ...(unit?mangaRank(title,unit,n):{rank,batch}), size: get('size'), seeds: Number(get('seeders')) || 0 }
     })
     .filter((x) => x.title && /^[0-9a-f]{40}$/i.test(x.hash))
     .sort((a, b) => b.rank - a.rank || b.seeds - a.seeds)
@@ -521,8 +603,10 @@ export function releases(xml, n, season) {
 export function downloads(item, api, n = 0, season = 0, resuming = '') {
   const d = dialog('Downloads · ' + item.title)
   const find = (s) => d.querySelector(s)
-  const original = String(item.alt || item.title).trim()
-  const options = Array.from(new Set([original, item.title, item.english].filter(Boolean)))
+  const manga = comic(item)
+  let unit = comicUnit(item)
+  const original = String(manga ? item.title : item.alt || item.title).trim()
+  const options = Array.from(new Set([original, item.title, item.alt, item.english].filter(Boolean)))
   d.innerHTML =
     '<div class="hub-detail">' +
     more('close', '×', 'hub-close') +
@@ -532,8 +616,9 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     esc(item.title) +
     '</h2>' +
     '<div class="hub-actions">' +
-    more('single', 'Episódio') +
-    more('batch', 'Temporada completa') +
+    (manga?more('chapter','Capítulo'):'') +
+    more('single', manga?'Volume':'Episódio') +
+    more('batch', manga?'Coleção':'Temporada completa') +
     '</div></div></div>' +
     '<div class="hub-inset"><form class="hub-search">' +
     '<label>Título<input type="search" required maxlength="175" list="release-titles" value="' +
@@ -541,19 +626,20 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     '"><datalist id="release-titles">' +
     options.map((v) => '<option value="' + esc(v) + '"></option>').join('') +
     '</datalist></label>' +
-    '<label>Temporada<input aria-label="Temporada" type="number" min="1" max="500" placeholder="—" value="' +
+    '<label '+(manga?'hidden':'')+'>Temporada<input aria-label="Temporada" type="number" min="1" max="500" placeholder="—" value="' +
     (+season || '') +
     '"></label>' +
-    '<label>Episódio<input aria-label="Episódio" type="number" min="1" max="99999" required value="' +
+    '<label><span data-unit>Episódio</span><input aria-label="Episódio" type="number" min="1" max="99999" required value="' +
     (+n || 1) +
     '"></label>' +
-    '<label>Áudio<select><option value="">Todos</option><option value="raw">Raws</option></select></label><button type="submit" class="main">Buscar no Nyaa</button></form>' +
-    '<div class="hub-notice">O cliente BitTorrent do aparelho conclui o download. Confira o episódio e use apenas arquivos autorizados.</div>' +
+    (manga?'<label>Idioma<select><option value="raw">Japonês</option><option value="">Todos</option>':'<label>Áudio<select><option value="">Todos</option><option value="raw">Raws</option>')+
+    '</select></label><button type="submit" class="main">Buscar no Nyaa</button></form>' +
+    '<div class="hub-notice">O cliente BitTorrent do aparelho conclui o download. '+(manga?'Importe os arquivos CBZ, ZIP ou PDF após concluir. ':'Confira o episódio. ')+'Use apenas arquivos autorizados.</div>' +
     '<div class="hub-jobs" role="status"></div><div class="hub-result"></div>' +
-    '<section class="hub-sub"><h3>Legendas japonesas · Jimaku</h3><div class="hub-actions"><input type="password" maxlength="511" autocomplete="off" aria-label="Chave do Jimaku" placeholder="Chave pessoal do Jimaku">' +
+    (manga?'':'<section class="hub-sub"><h3>Legendas japonesas · Jimaku</h3><div class="hub-actions"><input type="password" maxlength="511" autocomplete="off" aria-label="Chave do Jimaku" placeholder="Chave pessoal do Jimaku">' +
     more('subs', 'Buscar legendas') +
     '</div>' +
-    '<small>A chave é usada apenas nesta janela.</small><div class="hub-files" aria-live="polite"></div></section>' +
+    '<small>A chave é usada apenas nesta janela.</small><div class="hub-files" aria-live="polite"></div></section>') +
     '<footer class="hub-actions"><span role="status">Já terminou o download?</span>' +
     more('import', 'Importar na biblioteca', 'main') +
     '</footer></div></div>'
@@ -572,11 +658,13 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     subtitle = '',
     batch = !n
   const ep = () => (batch ? 0 : Number(num.value))
+  const target = () => manga ? {...item,mangaUnit:unit} : item
+  if(manga){s.disabled=true;s.value=''}
   function reset() {
     serial++
     subSerial++
     results.replaceChildren()
-    files.replaceChildren()
+    files?.replaceChildren()
     jobs.textContent = ''
     subtitle = ''
     notice.textContent = 'Já terminou o download?'
@@ -585,6 +673,15 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     reset()
     batch = all
     num.disabled = batch
+    if(manga){
+      for(const k of ['batch','chapter','single'])control(k).setAttribute('aria-pressed',String(k===(all?'batch':unit==='chapter'?'chapter':'single')))
+      const label=partName(unit)
+      num.parentElement.hidden=batch
+      num.setAttribute('aria-label',label)
+      find('[data-unit]').textContent=label
+      control('import').textContent=all?'Importar coleção':'Importar '+label.toLowerCase()
+      return
+    }
     for (const k of ['batch', 'single'])
       control(k).setAttribute('aria-pressed', String(batch === (k === 'batch')))
     control('import').textContent = batch ? 'Importar episódios' : 'Importar episódio'
@@ -607,12 +704,12 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     jobs.textContent = 'Buscando no Nyaa…'
     try {
       const fetchRows = async (q) =>
-        releases(await api.request('nyaa', { query: q, raw: !!raw.value }), ep(), +s.value)
+        releases(await api.request('nyaa', { query: q, raw: !!raw.value, manga }), ep(), +s.value, manga?unit:'')
       const code = +s.value ? ' S' + s.value.padStart(2, '0') : ''
-      const term = batch ? query + code + ' batch' : query + (code ? code + 'E' : ' ') + suffix
+      const term = manga ? batch ? query : query+' 第'+ep()+(unit==='chapter'?'話':'巻') : batch ? query + code + ' batch' : query + (code ? code + 'E' : ' ') + suffix
       let rows = await fetchRows(term)
       if (ticket !== serial || !d.open) return
-      if (!rows.length || !rows.some((r) => r.rank === 2)) {
+      if (term!==query && !rows.some((r) => r.rank === 2)) {
         const other = await fetchRows(query)
         if (ticket !== serial || !d.open) return
         const hashes = new Set(rows.map((x) => x.hash))
@@ -631,7 +728,7 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
           esc(r.title) +
           '</b><small>' +
           esc(
-            [r.batch ? 'Pacote' : r.rank === 2 ? 'Ep. ' + ep() : '', r.size, r.seeds + ' fontes']
+            [r.batch ? 'Pacote' : r.rank === 2 ? transferLabel(target(),ep(),+s.value) : manga ? 'Conferir numeração' : '', r.size, r.seeds + ' fontes']
               .filter(Boolean)
               .join(' · '),
           ) +
@@ -641,12 +738,12 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
         button.onclick = async () => {
           button.disabled = true
           try {
-            const episode = ep(),
+            const requestItem=target(), episode = ep(),
               seasonNumber = +s.value
             if (!allowed() || !(await api.request('magnet', { hash: r.hash }))) throw Error()
             jobs.textContent =
               'Link enviado ao cliente. Ao concluir, use “' + control('import').textContent + '”.'
-            if (!remember(item, episode, seasonNumber, r.title))
+            if (!remember(requestItem, episode, seasonNumber, r.title))
               jobs.textContent += ' Sem espaço para salvar o atalho.'
             button.textContent = '↗ Reabrir'
             el.setAttribute('data-chosen', 'true')
@@ -671,7 +768,9 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     mode(true)
     void search()
   }
+  if(manga)control('chapter').onclick=()=>{unit='chapter';mode(false);num.focus();num.select()}
   control('single').onclick = () => {
+    unit='volume'
     mode(false)
     num.focus()
   }
@@ -731,7 +830,7 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
         files.textContent = 'Não foi possível obter a legenda. Confira a chave e o limite de consultas.'
     }
   }
-  control('subs').onclick = () => {
+  if(!manga)control('subs').onclick = () => {
     if (batch) {
       files.textContent = 'Selecione “Episódio” e informe o número para vincular a legenda certa.'
       return
@@ -743,9 +842,9 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     const number = ep(),
       seasonNumber = +s.value
     control('import').disabled = true
-    notice.textContent = 'Escolha os vídeos concluídos no aparelho.'
+    notice.textContent = manga?'Escolha os mangás no aparelho.':'Escolha os vídeos concluídos no aparelho.'
     try {
-      const message = await api.importFiles(item, number, seasonNumber, subtitle)
+      const message = await api.importFiles(target(), number, seasonNumber, subtitle)
       if (message) notice.textContent = message
       else notice.textContent = 'Nenhum arquivo selecionado.'
     } catch (e) {

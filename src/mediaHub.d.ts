@@ -1,6 +1,6 @@
 import type { Work } from './core'
 import type { Candidate } from './identity'
-export type Item = Candidate & { episode?: number; seasonNumber?: number }
+export type Item = Candidate & { mangaUnit?: 'volume'|'chapter'; episode?: number; seasonNumber?: number }
 export type Hub = {
   cover: (url: string) => string
   online: () => boolean
@@ -14,3 +14,5 @@ export function finishTransfer(item: Item, episode: number, season: number): boo
 export function downloads(item: Item, api: Hub, episode?: number, season?: number): void
 export function mountDiscover(root: HTMLElement, api: Hub): () => void
 export function showTitle(item: Item, api: Hub): void
+
+export function mangaFile(name:string,unit:'volume'|'chapter',selected:number):{unit:'volume'|'chapter';number:number}|null

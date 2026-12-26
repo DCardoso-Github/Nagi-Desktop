@@ -57,7 +57,7 @@ export function ReaderSearch({
             {unit} {current + 1}
           </span>
         </div>
-        <input
+        <label className="scene-find"><Search/><input
           autoFocus
           type="search"
           value={query}
@@ -93,7 +93,7 @@ export function ReaderSearch({
               jump(matches[active])
             }
           }}
-        />
+        /></label>
         <div className="reader-search-meta">
           {browsing ? (
             <span role="status">

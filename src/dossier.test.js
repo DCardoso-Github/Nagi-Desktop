@@ -1,5 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { mangaFile } from './mediaHub.js'
 import {
   binding,
   identify,
@@ -12,6 +13,20 @@ import {
   changed,
   manualUpdate,
 } from './dossier.js'
+
+test('mantém capítulos e volumes separados, inclusive em arquivos com ambos os números', () => {
+  assert.deepEqual(mangaFile('空 第２巻 第１２話.cbz','chapter',12), {unit:'chapter',number:12})
+  assert.deepEqual(mangaFile('空 Vol.02.pdf','volume',0), {unit:'volume',number:2})
+  assert.equal(mangaFile('空 v01-v04.zip','volume',1), null)
+  assert.equal(mangaFile('空 第1巻〜第4巻.zip','volume',1), null)
+  assert.equal(mangaFile('空 第2巻.cbz','chapter',2), null)
+  assert.equal(mangaFile('空 Ch.02.cbz','chapter',3), null)
+  const chapter=identify({kind:'Mangá',title:'空 第2巻 第12話',identity:{volume:2,chapter:12}})
+  assert.equal(chapter.part,12)
+  assert.equal(chapter.chapter,true)
+  assert.equal(identify({kind:'Mangá',title:'空 第2巻'}).chapter,false)
+})
+
 const work = (n, key = 'mal:anime:49918') => ({
   id: 'ep' + n,
   kind: 'Vídeo',

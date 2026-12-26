@@ -30,7 +30,12 @@ pub(super) fn run(p: &Value) -> Result<Value> {
                 "Confira o título da busca."
             );
             let mut u = Url::parse("https://nyaa.si/")?;
-            let group = if p["raw"] == true { "1_4" } else { "1_0" };
+            let group = match (p["manga"] == true, p["raw"] == true) {
+                (true, true) => "3_3",
+                (true, false) => "3_0",
+                (false, true) => "1_4",
+                (false, false) => "1_0",
+            };
             u.query_pairs_mut()
                 .extend_pairs([("page", "rss"), ("c", group), ("f", "0"), ("q", q)]);
             Ok(Value::String(String::from_utf8(catalog::fetch(

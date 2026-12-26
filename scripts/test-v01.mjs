@@ -85,7 +85,7 @@ await page.addInitScript((fixture) => {
     unregisterCallback: () => {},
     invoke: async (cmd, { action, payload: p } = {}) => {
       if (cmd === 'plugin:event|listen') return 1
-      if (cmd === 'plugin:dialog|open')return 'C:/samples/Stars - 04.mkv'
+      if (cmd === 'plugin:dialog|open')return window.nextFile||'C:/samples/Stars - 04.mkv'
       if (action === 'jimaku') {
         if(p.op==='search')return [{id:81,name:'星の旅'}]
         if(p.op==='files'&&p.entry===81&&p.episode===4)return [{name:'Official',url:'https://jimaku.cc/entry/81/download/Stars.srt'}]
@@ -101,8 +101,12 @@ await page.addInitScript((fixture) => {
           const work={id:271,title:{native:'星の旅',romaji:'A trip'},type:'ANIME',countryOfOrigin:'JP',isAdult:false,episodes:145,studios:{nodes:[{name:'Studio A'}]},duration:24,genres:['Drama'],startDate:{year:2026,month:4,day:6}}
           return {season:{media:[work]},manga:{media:[{...work,id:99,type:'MANGA',episodes:null,title:{native:'空の旅'}}]},releases:{airingSchedules:[{airingAt:Date.now()/1000-5,episode:4,media:work},{airingAt:Date.now()/1000+3600,episode:5,media:work}]}}
         }
+        if(p.op==='nyaa'&&p.manga){
+          window.mangaRequest=p
+          return '<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><item><title>空の旅 第3話</title><nyaa:infoHash>'+'c'.repeat(40)+'</nyaa:infoHash></item></channel></rss>'
+        }
         if(p.op==='nyaa')return '<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><item><title>&lt;img&gt; - 04</title><nyaa:infoHash>'+'a'.repeat(40)+'</nyaa:infoHash></item><item><title>inválido</title><nyaa:infoHash>invalid</nyaa:infoHash></item></channel></rss>'
-        if(p.op==='magnet')return p.hash==='a'.repeat(40)
+        if(p.op==='magnet')return p.hash==='a'.repeat(40)||p.hash==='c'.repeat(40)
         throw Error('unexpected '+p.op)
       }
       if (action === 'catalogDetail') {
@@ -183,6 +187,31 @@ try {
 
   await page.locator('[data-origin=playsandbox]').first().waitFor()
   await click('Descobrir')
+  await shot('catalogo')
+  await page.locator('[data-filter=manga]').click()
+  assert.equal(await page.locator('.hub-band').count(),1)
+  await page.locator('.hub-tile').first().click()
+  await page.locator('[data-hub=manga]').click()
+  await page.locator('[data-hub=chapter]').click()
+  await page.getByLabel('Capítulo',{exact:true}).fill('3')
+  await click('Buscar no Nyaa')
+  await page.locator('.hub-result').filter({hasText:'Capítulo 3'}).waitFor()
+  assert.equal(await page.locator('.hub-sub').count(),0)
+  assert.equal(await page.evaluate(()=>window.mangaRequest.raw),true)
+  await shot('manga')
+  await page.locator('[data-hub=get]').click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.locator('.hub-pending summary').click()
+  await page.locator('[data-resume]').click()
+  assert.equal(await page.getByLabel('Capítulo',{exact:true}).inputValue(),'3')
+  await page.evaluate(()=>window.nextFile='C:/samples/空の旅 第3話.cbz')
+  await page.locator('[data-hub=import]').click()
+  await page.locator('.hub-pending summary').waitFor({state:'detached'})
+  assert.deepEqual(await page.evaluate(()=>[window.downloadImport.kind,window.linkedVideo.local.chapter,window.downloadImport.title]),['Mangá',3,'空の旅 第3話'])
+  await page.evaluate(()=>window.nextFile='')
+  await page.keyboard.press('Escape')
+  await page.locator('[data-filter=all]').click()
   await page.locator('.hub-strip.wide .hub-tile').first().click()
   assert.equal(await page.locator('.hub-strip.wide .hub-tile').count(),1)
   await page.locator('dialog .stream-meta').filter({hasText:'Studio A'}).waitFor()
@@ -245,7 +274,8 @@ try {
   await page.locator('.cv-summary').filter({hasText:'0 registros'}).waitFor()
   await page.locator('.cv-card').filter({hasText:'青空テスト 第1話'}).first().click()
   await page.locator('[data-cv=open]').click()
-  await click('Visão geral')
+  await click('Explorar obra')
+  await click('Sobre a obra')
   await click('Revisar identificação')
   await page.locator('.ds-form [name=key]').fill('mal:anime:49918')
   await click('Conferir e salvar')
@@ -278,9 +308,11 @@ try {
   await page.locator('.ep-card.is-current img[data-still][src]').waitFor()
   await page.getByText('未来の題名').waitFor()
   await page.evaluate(()=>{window.catalogOffline=true})
-  await click('Visão geral')
+  await click('Explorar obra')
+  await click('Sobre a obra')
   await page.locator('.ds-panel').filter({hasText:'Bones'}).waitFor()
-  await page.getByLabel('Mais seções').selectOption('Arquivos e fontes')
+  await click('Explorar obra')
+  await click('Arquivos e fontes')
   await page.locator('.ds-panel').filter({hasText:'49918'}).waitFor()
   await click('Início')
   const before = await stable()

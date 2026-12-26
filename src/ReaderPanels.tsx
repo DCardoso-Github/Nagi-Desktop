@@ -11,7 +11,6 @@ import {
   Palette,
   Pause,
   Play,
-  ScanText,
   Scissors,
   Settings2,
   Type,
@@ -201,7 +200,6 @@ export function PlaybackOptions({
   shift,
   margins,
   hear,
-  scan,
 }: LookProps & {
   video: boolean
   filter?: string
@@ -215,7 +213,6 @@ export function PlaybackOptions({
   shift: (n: number) => void
   margins: Parameters<typeof ClipMargins>[0]
   hear?: () => void
-  scan: () => void
 }) {
   const [section, select] = useState('Geral')
   return (
@@ -268,13 +265,6 @@ export function PlaybackOptions({
               active={autoPause}
               change={changePause}
             />
-            {video && (
-              <button className="sheet-action" onClick={scan}>
-                <ScanText />
-                OCR do quadro pausado
-                <ChevronRight />
-              </button>
-            )}
           </>
         )}
         {section === 'Legendas' && (

@@ -8,6 +8,7 @@ import {
   Captions,
   FolderOpen,
   ChevronLeft,
+  Search, Clock3, ChartNoAxesCombined,
   Check,
   ListMusic,
   Bookmark,
@@ -82,13 +83,15 @@ export function MarkList({
   move: (n: number) => void
   close: () => void
 }) {
-  const [name, rename] = useState(label)
+  const [name, rename] = useState(items.find(x=>x.pos===pos)?.label||label)
+  const [query,filter]=useState('')
+  const matches=items.filter(x=>x.label.normalize('NFKC').toLowerCase().includes(query.trim().normalize('NFKC').toLowerCase()))
   return (
-    <Modal title="Marcadores" close={close}>
-      <div className="stack">
+    <Modal title="Marcadores" heading={<span className="dialog-name"><Bookmark/>Marcadores · {items.length}</span>} close={close}>
+      <div className="scene-bookmark">
         <label>
-          Posição atual
-          <input value={name} onChange={(e) => rename(e.target.value)} />
+          <span><Clock3/>Posição atual</span>
+          <input aria-label="Nome do marcador" value={name} onChange={(e) => rename(e.target.value)} />
         </label>
         <button
           disabled={!name.trim()}
@@ -102,11 +105,13 @@ export function MarkList({
           }
         >
           <Bookmark />
-          Marcar posição
+          {items.some(x=>x.pos===pos)?"Atualizar marcador":"Marcar posição"}
         </button>
       </div>
-      {items.map((x) => (
-        <div className="row" key={x.pos}>
+      {!!items.length&&<label className="scene-find"><Search/><input aria-label="Buscar marcador" type="search" placeholder="Buscar marcador" value={query} onChange={e=>filter(e.target.value)}/></label>}
+      {!matches.length&&<small>{items.length?'Nenhum marcador encontrado.':'Dê um nome à cena para voltar a ela depois.'}</small>}
+      {matches.map((x) => (
+        <div className="row scene-mark" key={x.pos}>
           <button
             className="textbtn grow"
             onClick={() => {
@@ -114,7 +119,7 @@ export function MarkList({
               close()
             }}
           >
-            {x.label}
+            <Bookmark/>{x.label}
             <ChevronRight />
           </button>
           <button
@@ -198,11 +203,12 @@ export function Inspector({
     </Modal>
   )
   return (
-    <Modal title="Japonês da obra" wide close={close}>
-      <div className="switch">
+    <Modal title="Japonês da obra" heading={<span className="dialog-name"><ChartNoAxesCombined/>Japonês da obra</span>} wide close={close}>
+      <div className="switch scene-sections">
         {['term', 'grammar', 'picks'].map((k) => (
           <button
             key={k}
+            aria-pressed={origin===k}
             className={origin === k ? 'active' : ''}
             onClick={() => {
               kind(k)
@@ -252,21 +258,15 @@ export function Inspector({
         <p>{error || 'Analisando o texto neste dispositivo…'}</p>
       ) : (
         <>
-          <div className="summarybar">
-            <b>{num(subset.length)} itens</b>
-            <span>{num(total)} ocorrências</span>
-            <span>{known} distintos dominados</span>
-            <span>
-              {subset.filter((x) => x.state === 'Dominado').reduce((n, x) => n + x.count, 0)} ocorrências
-              conhecidas
-            </span>
+          <div className="scene-stats">
+            <span><strong>{num(subset.length)}</strong>Itens distintos</span>
+            <span><strong>{num(total)}</strong>Ocorrências</span>
+            <span><strong>{num(known)}</strong>Dominados</span>
+            <span><strong>{total ? Math.round(100*subset.filter(x=>x.state==='Dominado').reduce((n,x)=>n+x.count,0)/total)+'%' : '—'}</strong>Cobertura</span>
           </div>
-          <p className="hint">
-            A cobertura considera as leituras identificadas no índice. Confirme a leitura e o sentido.
-            Se houver várias ocorrências, escolha uma frase antes de criar o cartão.
-          </p>
+          <small className="hint">Estimativa pelas leituras identificadas. Escolha um termo para ver exemplos e criar um cartão.</small>
           {showing.slice(0, limit).map((h) => (
-            <button key={h.term} className="row widebtn hit" onClick={() => select(h)}>
+            <button key={h.term} className="row widebtn hit scene-hit" onClick={() => select(h)}>
               <b lang="ja">{h.term}</b>
               <div className="grow">
                 {h.sentence}
