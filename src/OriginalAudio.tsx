@@ -16,7 +16,7 @@ async function originalSource(w:Work) {
   if(w.kind==='Novel'){
     const cues=activeRows(info.sync,info.syncMeta)||[]
     return (ex:Example)=>originalMatches(cues,ex,false).map(match=>({
-      ...match, payload:{audioStart:match.start,end:match.end}
+      ...match, track:'Narração vinculada',payload:{audioStart:match.start,end:match.end}
     }))
   }
   const input=await call<{sub?:string;streams?:Stream[];external?:string;linked?:Cue[];chapterSubs?:ChapterSub[]}>('openWork',{id:w.id})
@@ -26,10 +26,10 @@ async function originalSource(w:Work) {
     const span=joinedCues(cues,{anchor:match.first,edge:match.last})!
     const origin=clipOrigin(cues,span,{delay,subtitle:sub,track:audio,...speechMargins})
     if(origin.clip.end<=origin.clip.start || origin.clip.end-origin.clip.start>90) return []
-    return [{...match,start:origin.clip.start,end:origin.clip.end,payload:{audio,...origin}}]
+    return [{...match,track:'Faixa '+(audio+1),start:origin.clip.start,end:origin.clip.end,payload:{audio,...origin}}]
   })
 }
-type Result = {ex:Example;work:Work;matches:(Match & {payload:object})[]}
+type Result = {ex:Example;work:Work;matches:(Match & {payload:object;track:string})[]}
 export function OriginalAudio({api,examples,back,close}:{
   api:Services;examples:Example[];back:()=>void;close:()=>void
 }) {
@@ -49,12 +49,19 @@ export function OriginalAudio({api,examples,back,close}:{
     const audio=player.current
     async function search(){
       const works=new Map(api.db.works.map(w=>[w.id,w]))
+      const remote=new Set<string>()
+      try{
+        const status=await call<{catalog?:{slot:string;id:string}[]}>('cloud',{op:'drive',cmd:'status'})
+        for(const item of status?.catalog||[])if(item.slot==='voice')remote.add(item.id)
+      }catch{ /* The native write checks the current catalog again. */ }
       const table=new Map<string,Example[]>()
       for(const ex of pending) {
+        if(remote.has(ex.id))continue
         if(!table.has(ex.work)) table.set(ex.work,[])
         table.get(ex.work)!.push(ex)
       }
-      let n=0
+      let n=pending.filter(ex=>remote.has(ex.id)).length
+      if(live){count(n);skip(n)}
       for(const [id,list] of table){
         if(!live) return
         const work=works.get(id)
@@ -121,9 +128,14 @@ export function OriginalAudio({api,examples,back,close}:{
           <section key={i}>
             <div className="compare-clip">
               <div><small>Cartão</small><p lang="ja">{row.ex.sentence}</p></div>
-              <div><small>{m.exact?'Texto correspondente':'Texto semelhante · confira'} · {clipClock(m.start)} – {clipClock(m.end)}</small>
+              <div><small>{m.label} · {m.track} · {clipClock(m.start)} – {clipClock(m.end)}</small>
                 <p lang="ja">{m.body}</p></div>
             </div>
+            {m.type==='different' && <div className="speech-diff" role="note">
+              <strong>{m.warning||'Confira a diferença'}</strong>
+              <span lang="ja">{m.diff[0]||'∅'} → {m.diff[1]||'∅'}</span>
+              <small>Ouça a fala e confirme se o sentido foi preservado.</small>
+            </div>}
             {(m.before||m.after) && <details><summary>Ver contexto</summary><p lang="ja">{m.before} <b>{m.body}</b> {m.after}</p></details>}
             <div className="line wrap">
               <button className="secondary" disabled={busy} onClick={()=>void act(row,i,false)}><Volume2/> Ouvir trecho</button>

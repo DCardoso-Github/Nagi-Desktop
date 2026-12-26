@@ -171,7 +171,7 @@ fn consume_votes(tx: &Connection, batch: &str, votes: &[Value]) -> Result<Value>
             ensure!(tx.execute("INSERT INTO review_examples SELECT ?1,id FROM examples WHERE card=?2 AND id=?3",params![op,cid,ex])?==1,"O exemplo de revisão não pertence ao cartão.");
         }
         // A synchronized review can fall before an existing local answer.
-        // Replay from the first review so each stored state reflects its actual prefix.
+        // Preserve existing decisions and schedule only incomplete votes.
         review::replay(tx, cid)?;
         event(
             tx,

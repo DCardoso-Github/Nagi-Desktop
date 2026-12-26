@@ -1042,10 +1042,42 @@ pub fn action(
                 AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||?1)
                 GROUP BY j.work",[work])?[0].clone();
             if !info.is_null() {
-                info["lines"]=rows(&tx,"SELECT substr(body,1,800) AS body FROM (
-                    SELECT body,row_number() OVER(ORDER BY line)-1 AS i FROM passages WHERE work=?1
-                ) WHERE (i * 600) / ?2 <> ((i+1) * 600) / ?2 ORDER BY i",
-                    params![work,info["readable"].as_i64()])?;
+                // Match immersion.js, counting Unicode scalars, not UTF-8 bytes.
+                // Keep entire short works. For larger works stream through the
+                // index once and send only the selected spans across the bridge.
+                let total = info["characters"].as_u64().unwrap_or(0);
+                let mut stmt = tx.prepare("SELECT body,length(body) FROM passages WHERE work=? ORDER BY line")?;
+                let mut cursor = stmt.query([work])?;
+                let (mut base, mut slot) = (0u64, 0u64);
+                let mut lines = Vec::new();
+                while let Some(row) = cursor.next()? {
+                    let size = row.get::<_, i64>(1)? as u64;
+                    if total <= 72000 {
+                        lines.push(json!({"body":row.get::<_,String>(0)?}));
+                        continue;
+                    }
+                    let mut remaining = row.get_ref(0)?.as_str()?.chars();
+                    let mut skipped = 0;
+                    while slot < 300 {
+                        let a = slot*total/300;
+                        let b = (slot+1)*total/300;
+                        let start = a+(b-a-240)*((slot*137+37)%300)/299;
+                        if start >= base+size { break; }
+                        let from = start.saturating_sub(base);
+                        let to = (start+240-base).min(size);
+                        if from < to {
+                            let body: String = remaining.by_ref().skip((from-skipped) as usize)
+                                .take((to-from) as usize).collect();
+                            lines.push(json!({"body":body}));
+                            skipped = to;
+                        }
+                        if start+240 > base+size { break; }
+                        slot += 1;
+                    }
+                    base += size;
+                }
+                info["lines"] = Value::Array(lines);
+                info["sampled"] = json!(total > 72000);
             }
             tx.commit()?;
             return Ok(info);
@@ -1056,7 +1088,10 @@ pub fn action(
             ensure!(!term.is_empty() && !stem.is_empty(), "Escolha um termo.");
             // Apply progress and availability before the limit. The client
             // checks inflections against the original, unmodified text.
-            return rows(c, "SELECT p.work,w.title,w.kind,p.position,p.body,p.line,
+            return rows(c, "WITH candidates AS (
+                SELECT p.work,w.title,w.kind,p.position,p.body,p.line,
+                    row_number() OVER(ORDER BY w.changed DESC,p.work,p.line)-1 AS seq,
+                    count(*) OVER() AS n,
                     f.digest AS fileRevision,j.revision AS processingRevision
                 FROM passages p JOIN works w ON w.id=p.work
                 JOIN files f ON f.work=w.id JOIN jobs j ON j.work=w.id
@@ -1068,7 +1103,9 @@ pub fn action(
                 AND (instr(p.body,?2)>0 OR (?2<>?3 AND instr(p.body,?3)>0)
                      OR (?4<>'' AND instr(p.body,?4)>0))
                 AND length(p.body)<=2000
-                ORDER BY w.changed DESC,p.work,p.line LIMIT 401",
+                ) SELECT * FROM candidates
+                WHERE n<=400 OR seq=0 OR (seq*399)/(n-1)<>((seq-1)*399)/(n-1)
+                ORDER BY seq",
                 params![p["includeFuture"] == true, stem, term, text(p,"readingStem")]);
         }
         "find" => {

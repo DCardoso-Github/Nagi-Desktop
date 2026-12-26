@@ -1,40 +1,17 @@
-import { rankSentences, wordForms } from './sentenceIndex.js'
+import { rankSentences, lexicalScanner } from './sentenceIndex.js'
 
-// Keep the original UTF-16 offsets even when the matched word is conjugated.
 export function termScanner(levels) {
-  const index = new Map(), heads = new Set()
-  for (const x of levels) {
-    if (!x.term) continue
-    const items = index.get(x.term) || []
-    items.push(x)
-    index.set(x.term, items)
-    heads.add(x.term[0])
-  }
-  const segmenter = typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter('ja', {granularity:'word'}) : null
-  return function scan(sentence, add) {
-    const tokens = segmenter ? segmenter.segment(sentence) : sentence.matchAll(/[\p{L}々]/gu)
-    let consumed = 0
-    for (const seg of tokens) {
-      const at = seg.index, chunk = seg.segment || seg[0]
-      if (at < consumed || seg.isWordLike === false || !heads.has(chunk[0])) continue
-      for (let n = Math.min(12, sentence.length-at); n >= chunk.length; n--) {
-        const surface = sentence.slice(at, at+n)
-        if (!index.has(surface) && !/[たてでだすいんくうしき]$/u.test(surface)) continue
-        const forms = wordForms(surface).filter(t=>index.has(t))
-        const term = forms[0]
-        if (!term || (term !== surface && n > chunk.length+7)) continue
-        if (term.length === 1 && !/[\p{Script=Han}\p{Script=Katakana}]/u.test(term)) continue
-        const items = index.get(term)
-        const readings = new Set(items.map(x=>x.reading).filter(Boolean))
-        const reading = readings.size === 1 && (surface === term || new Set(forms).size === 1)
-          ? readings.values().next().value : undefined
-        add({term, at, surface, reading, level:[...new Set(items.map(x=>x.level))].join(' / ')})
-        consumed = at+n
-        break
-      }
-    }
-  }
+  const scan=lexicalScanner(levels)
+  return (sentence,add)=>scan(sentence,match=>{
+    if (!match.items.length || (match.term.length===1 && !/[\p{Script=Han}\p{Script=Katakana}]/u.test(match.term))) return
+    add({...match,level:[...new Set(match.items.map(x=>x.level))].join(' / ')})
+  })
+}
+
+// Always include both edges of the visible range, even in very long books.
+export function spread(rows,limit) {
+  if (rows.length<=limit) return rows
+  return Array.from({length:limit},(_,i)=>rows[Math.round(i*(rows.length-1)/(limit-1))])
 }
 
 // Count different lines, not repetitions inside a single subtitle. Shortlist
@@ -43,7 +20,8 @@ export function suggestions(hits, sentences, through, goal, knowledge) {
   const shortlist = []
   for (const hit of hits) {
     if (hit.kind !== 'term' || hit.state !== 'Sem cartão' || !hit.reading || !hit.places) continue
-    const places = hit.places.filter(p=>p.line<=through && sentences[p.line]?.length<=2000)
+    const places = hit.places.filter(p=>p.line<=through && sentences[p.line]?.length<=2000 &&
+      p.surface && sentences[p.line].startsWith(p.surface,p.at))
     const count = new Set(places.map(p=>p.line)).size
     if (!count || knowledge.state(hit.term, hit.reading) !== 'new') continue
     const onTarget = !!goal && hit.level.split(' / ').includes(goal)
@@ -53,7 +31,7 @@ export function suggestions(hits, sentences, through, goal, knowledge) {
   const order = (a,b) => b.score-a.score || a.places[0].line-b.places[0].line ||
     a.places[0].at-b.places[0].at
   return shortlist.sort(order).slice(0,40).map(item=>{
-    const rows = item.places.slice(0,16).map(p=>({body:sentences[p.line],line:p.line,hit:p}))
+    const rows = spread([...new Map(item.places.map(p=>[p.line,p])).values()],64).map(p=>({body:sentences[p.line],line:p.line,hit:p}))
     const best = rankSentences(rows,item.hit,knowledge)[0]
     const score = item.score + (best.plusOne ? 4 : 0) - Math.min(3,best.unknown.length)*0.5
     return {...item, best, score}

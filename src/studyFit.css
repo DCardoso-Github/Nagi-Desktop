@@ -33,3 +33,6 @@
 .original-card p b { display:inline }
 .original-card summary { cursor:pointer; color:var(--accent); font-size:.86rem }
 .original-card section .line { justify-content:flex-end }
+.speech-diff{display:grid;gap:.3rem;overflow-wrap:anywhere;border-inline-start:3px solid #d69434;background:rgba(220,155,49,.11);padding:.65rem .9rem;border-radius:.4rem}
+.speech-diff span{font-size:1.05em;line-height:1.6}
+.speech-diff small{opacity:.84}

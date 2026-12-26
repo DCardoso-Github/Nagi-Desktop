@@ -94,7 +94,7 @@ export function inspect(
         existing = hits.get(k)
       if (existing) {
         existing.count++
-        if (existing.places && existing.places.length < 400)
+        if (existing.places)
           existing.places.push({line, at:p.at, surface:p.surface})
         return
       }

@@ -2,15 +2,15 @@ import {useEffect,useMemo,useState} from 'react'
 import {ChevronRight,Compass,TrendingUp} from 'lucide-react'
 import {call, num, type Data, type Work} from './core'
 import {wordKnowledge} from './jlpt'
-import {paceLabel,percent,profile,recommend,scopeLabel,type Profile,type Stats} from './immersion'
+import {paceLabel,percent,profileAsync,recommend,scopeLabel,type Profile,type Stats} from './immersion'
 import './studyFit.css'
 
-async function sample(w:Work,index:ReturnType<typeof wordKnowledge>) {
+async function sample(w:Work,index:ReturnType<typeof wordKnowledge>,active:()=>boolean) {
   if(!w.path || w.fileOnline===0) return null
   const data=await call<(Stats & {lines:{body:string}[]})|null>('library',{op:'studySample',work:w.id})
   if(!data?.lines?.length)return null
   const {lines,...stats}=data
-  return profile(lines.map(x=>x.body),{...stats,timed:['Vídeo','Escuta'].includes(w.kind),comic:w.kind==='Mangá'},index)
+  return profileAsync(lines.map(x=>x.body),{...stats,timed:['Vídeo','Escuta'].includes(w.kind),comic:w.kind==='Mangá'},index,active)
 }
 
 const empty=new Map<string,Profile|null>()
@@ -27,7 +27,7 @@ export function useProfiles(db:Data,works:Work[],active:boolean) {
       const table=new Map<string,Profile|null>()
       for(const w of works) {
         if(!live)return
-        try {table.set(w.id,await sample(w,index))}
+        try {table.set(w.id,await sample(w,index,()=>live))}
         catch {table.set(w.id,null);if(live)fail(true)}
         if(!live)return
         if(table.size%4===0)set(new Map(table))

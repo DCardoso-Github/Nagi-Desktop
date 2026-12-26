@@ -23,6 +23,7 @@ const TABLES: &[&str] = &[
     "anki_context",
     "reviews",
     "review_examples",
+    "review_policies",
     "catalog",
     "identifications",
     "tracking",
@@ -80,7 +81,7 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
             "cards" => "id IN take_card",
             "tags" | "card_format" | "card_extras" | "anki_notes" | "examples" | "reviews" => "card IN take_card",
             "anki_context" => "example IN (SELECT id FROM examples WHERE card IN take_card)",
-            "review_examples" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
+            "review_examples" | "review_policies" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
             "anki_media" if p["media"] == true => {
                 "guid IN (SELECT guid FROM anki_notes WHERE card IN take_card)"
             }
@@ -372,6 +373,7 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                         | "examples"
                         | "reviews"
                         | "review_examples"
+                        | "review_policies"
                         | "sessions"
                         | "session_metrics"
                         | "narration"
@@ -472,6 +474,7 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                 }
             }
             if t == "reviews" && n > 0 {
+                if row["policy"].is_string() { review::import_schedule(&tx,row)?; }
                 let id = required(row, "card")?;
                 ensure!(
                     row["stamp"]

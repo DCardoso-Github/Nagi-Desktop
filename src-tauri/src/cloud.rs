@@ -23,6 +23,20 @@ mod records;
 mod tests;
 
 static RUN: Mutex<()> = Mutex::new(());
+// Saving recovered speech may briefly delay a cloud operation. It must
+// never look like a second simultaneous synchronization to the caller.
+static MEDIA_COMMIT: Mutex<()> = Mutex::new(());
+
+pub(crate) fn check_remote_voice(root: &Path, example: &str) -> Result<std::sync::MutexGuard<'static, ()>> {
+    let lock = MEDIA_COMMIT.lock().unwrap_or_else(|e| e.into_inner());
+    if root.join("drive-cache/catalog.json").is_file() {
+        let status = online::run(root, &json!({"cmd":"status"}))?;
+        let has_voice = status["catalog"].as_array().is_some_and(|items|
+            items.iter().any(|item| item["slot"]=="voice" && item["id"]==example));
+        ensure!(!has_voice, "Esta frase já tem áudio na nuvem. Sincronize a coleção.");
+    }
+    Ok(lock)
+}
 const LIMIT: u64 = 256 << 20;
 type Clock = BTreeMap<String, u64>;
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -335,6 +349,7 @@ pub fn run(root: &Path, p: &Value) -> Result<Value> {
     let _lock = RUN
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Uma sincronização já está em andamento."))?;
+    let _media = MEDIA_COMMIT.lock().unwrap_or_else(|e| e.into_inner());
     if op=="drive" {return online::run(root,p);}
     let mut cfg = config(root)?;
     match op {

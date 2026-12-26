@@ -31,7 +31,8 @@ fn choices(conn: &Connection, id: &str, now: i64, replaying:bool) -> Result<Valu
         Some(MemoryState {
             stability,
             difficulty,
-            stability_fast,
+            // Android's single-trace FSRS does not have a fast state.
+            stability_fast: if stability_fast>0. { stability_fast } else { stability },
         })
     } else {
         None
@@ -115,6 +116,7 @@ pub fn grade(conn: &mut Connection, v: &Value) -> Result<Value> {
             f
         ],
     )?;
+    tx.execute("INSERT INTO review_policies(review,policy) VALUES(?, 'windows-fsrs7-v1')",[op])?;
     tx.execute("UPDATE cards SET reps=reps+1, last_review=?,due=?,stability=?,difficulty=?,fast=? WHERE id=?",params![now,due,s,d,f,card])?;
     if let Some(example) = v["example"].as_str() {
         ensure!(
@@ -136,11 +138,40 @@ pub fn grade(conn: &mut Connection, v: &Value) -> Result<Value> {
         json!({"id":op,"card":card,"stamp":now,"grade":grade,"duration":ms,"due":due,"stability":s,"difficulty":d,"fast":f,"interval":n["interval"],"example":v["example"]}),
     )
 }
+// A review is an immutable decision made on its originating device. The
+// absolute due instant survives timezone, button and retention changes.
+fn saved_state(r: &Value) -> Option<(i64,f64,f64,f64,f64)> {
+    let at = r["stamp"].as_i64()?;
+    let due = r["due"].as_i64()?;
+    let s = r["stability"].as_f64()?;
+    let d = r["difficulty"].as_f64()?;
+    let f = r["fast"].as_f64().unwrap_or(0.);
+    let interval = r["interval"].as_f64().unwrap_or((due as f64-at as f64)/DAY);
+    if at<0 || due<=at || due-at>36500*86400000i64 || !(0.0..=1e7).contains(&s)
+        || s==0. || !(1.0..=10.01).contains(&d) || !(0.0..=1e7).contains(&f)
+        || !(0.0..=1e8).contains(&interval) { return None; }
+    Some((due,s,d,f,interval))
+}
+
+pub fn import_schedule(tx: &Connection, r: &Value) -> Result<()> {
+    let Some((due,s,d,f,interval)) = saved_state(r) else { return Ok(()); };
+    let id = required(r,"id")?;
+    let policy = match r["policy"].as_str() {
+        Some(v @ ("windows-fsrs7-v1" | "android-fsrs6-v1" | "legacy-v1")) => v,
+        _ => "legacy-v1",
+    };
+    tx.prepare_cached("UPDATE reviews SET interval=?,due=?,stability=?,difficulty=?,fast=? WHERE id=?")?
+        .execute(params![interval,due,s,d,f,id])?;
+    tx.prepare_cached("INSERT OR IGNORE INTO review_policies(review,policy) VALUES(?,?)")?
+        .execute(params![id,policy])?;
+    Ok(())
+}
+
 pub fn replay(c: &Connection, card: &str) -> Result<()> {
     c.execute("UPDATE cards SET reps=0,last_review=0,stability=NULL,difficulty=NULL,fast=NULL,due=0 WHERE id=?",[card])?;
     let reviews = super::rows(
         c,
-        "SELECT id,grade,stamp FROM reviews WHERE card=? ORDER BY stamp,id",
+        "SELECT * FROM reviews WHERE card=? ORDER BY stamp,id",
         [card],
     )?;
     for r in reviews.as_array().unwrap() {
@@ -150,6 +181,13 @@ pub fn replay(c: &Connection, card: &str) -> Result<()> {
             matches!(grade, 1..=4),
             "O histórico contém notas de uma versão antiga. A importação foi cancelada."
         );
+        // Newest (stamp,id) wins, including simultaneous offline answers.
+        // Only legacy events lacking a schedule need to run the scheduler.
+        if let Some((due,s,d,f,_))=saved_state(r) {
+            c.prepare_cached("UPDATE cards SET reps=reps+1,last_review=?,due=?,stability=?,difficulty=?,fast=? WHERE id=?")?
+                .execute(params![at,due,s,d,f,card])?;
+            continue;
+        }
         let n = &choices(c, card, at, true)?[(grade - 1) as usize];
         let due = at + n["delay"].as_i64().unwrap();
         let (s, d, f) = (

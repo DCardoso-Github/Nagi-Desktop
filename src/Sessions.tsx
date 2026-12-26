@@ -1,4 +1,5 @@
 import './syncEditor.css'
+import {spread} from './studyQueue'
 import { matchBook } from './textTiming'
 import { measureBook, voiceTiming, refineBook, chapterCues, type SyncMeta } from './narration'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -180,14 +181,17 @@ export function Inspector({
     known = subset.filter((x) => x.state === 'Dominado').length
   function select(hit: Hit) {
     if (!knowledge.current || !hit.places || hit.count < 2) return open(hit)
-    const rows = rankSentences(hit.places.map(p => ({body:sentences[p.line], line:p.line, hit:p})),hit,knowledge.current)
+    const sampled=spread(hit.places,400)
+    const best=hit.places.find(p=>p.line===hit.line && p.at===hit.at)
+    if(best && !sampled.includes(best))sampled[sampled.length-1]=best
+    const rows = rankSentences(sampled.map(p => ({body:sentences[p.line], line:p.line, hit:p})),hit,knowledge.current)
     if (!rows.length) return open(hit)
     focus({hit,rows})
   }
   if (examples) return (
     <Modal title={examples.hit.term + ' · Escolher exemplo'} wide close={close}>
       <button className="textbtn" onClick={() => focus(undefined)}><ChevronLeft/> Voltar à lista</button>
-      {examples.hit.count > 400 && <small>Primeiras 400 ocorrências</small>}
+      {examples.hit.count > 400 && <small>400 ocorrências distribuídas pelo texto</small>}
       <SentenceChoices rows={examples.rows}
         source={row => positions ? time(positions[row.line]) : 'Trecho ' + (row.line+1)}
         choose={row => open({...examples.hit, sentence:row.body, at:row.at, surface:row.surface, line:row.line})}/>
@@ -224,7 +228,7 @@ export function Inspector({
             <strong lang="ja">{hit.term}　{hit.reading}</strong>
             <High ex={{sentence:best.body,target:best.surface,offset16:best.at}}/>
             <small>{hit.level}{onTarget?' · Sua meta':''} · {count} {count===1?'trecho':'trechos'}
-              {best.plusOne && <b>i+1</b>}</small>
+              {best.plusOne && <b>i+1</b>} · {best.reason}</small>
             <ChevronRight aria-hidden/>
           </button>)}
       </section> : <>

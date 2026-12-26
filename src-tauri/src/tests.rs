@@ -574,6 +574,30 @@ fn passages_rebuilt_only_for_current_revision() -> Result<()> {
     Ok(())
 }
 #[test]
+fn study_sample_reaches_end_of_long_passages_and_respects_position() -> Result<()> {
+    let root=sandbox()?;
+    let src=Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/Umibe.txt");
+    let w=execute(&root,"addWork",&json!({"kind":"Novel","title":"Umibe","path":src}),None)?;
+    let op=|v:Value| execute(&root,"library",&v,None);
+    let job=op(json!({"op":"next"}))?;
+    let lines=(0..1200).map(|i|json!({"body":if i<600 {"猫。".repeat(60)} else {"犬。".repeat(60)}})).collect::<Vec<_>>();
+    assert_eq!(op(json!({"op":"finish","work":w,"revision":job["revision"],"state":"done","lines":lines}))?,true);
+    let sample=op(json!({"op":"studySample","work":w}))?;
+    let text=sample["lines"].as_array().unwrap().iter().map(|r|r["body"].as_str().unwrap()).collect::<String>();
+    assert_eq!(text.chars().count(),72000);
+    assert_eq!(text.matches('猫').count(),text.matches('犬').count());
+    let q=json!({"op":"findExamples","work":w,"term":"猫","stem":"猫","includeFuture":true});
+    let result=op(q)?;
+    assert_eq!(result.as_array().unwrap().len(),400);
+    assert_eq!(result[0]["line"],0);
+    assert_eq!(result[399]["line"],599);
+    let c=data::open(&root)?;
+    c.execute("UPDATE works SET position=80 WHERE id=?",[w.as_str().unwrap()])?;
+    let visible=op(json!({"op":"findExamples","term":"猫","stem":"猫"}))?;
+    assert_eq!(visible.as_array().unwrap().len(),81);
+    Ok(())
+}
+#[test]
 fn manga_revision_and_manual_correction_survive_retry() -> Result<()> {
     let dir = sandbox()?;
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png");

@@ -64,7 +64,9 @@ pub(super) fn snapshot(db: &mut Connection, cfg: &Config) -> Result<Manifest> {
     )?;
     let reviews = rows(
         &tx,
-        "SELECT r.*,x.example FROM reviews r LEFT JOIN review_examples x ON x.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id",
+        "SELECT r.*,x.example,coalesce(p.policy,'legacy-v1') policy FROM reviews r
+         LEFT JOIN review_examples x ON x.review=r.id LEFT JOIN review_policies p ON p.review=r.id
+         WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id",
         [],
     )?;
     tx.commit()?;
@@ -301,11 +303,15 @@ pub(super) fn merge(
             SELECT ?,?,?,?,?,0,0,0,0,0 WHERE EXISTS(SELECT 1 FROM cards WHERE id=? AND id NOT IN (SELECT card FROM card_trash))")?
             .execute(params![id,card,at,r["grade"].as_i64().filter(|x|(1..=4).contains(x)).context("Resposta inválida.")?,r["duration"].as_i64().unwrap_or(0),card])?;
         if n > 0 {
-            if let Some(e) = r["example"].as_str() {
-                tx.prepare_cached("INSERT OR IGNORE INTO review_examples SELECT ?,id FROM examples WHERE id=? AND card=?")?.execute(params![id,e,card])?;
-            }
+            review::import_schedule(&tx,r)?;
             replay.insert(card);
             stats.reviews += 1;
+        }
+        // A linked example may arrive in a later synchronization.
+        if let Some(e) = r["example"].as_str() {
+            tx.prepare_cached("INSERT OR IGNORE INTO review_examples
+                SELECT r.id,e.id FROM reviews r JOIN examples e ON e.card=r.card
+                WHERE r.id=? AND e.id=? AND r.card=?")?.execute(params![id,e,card])?;
         }
     }
     for card in replay {

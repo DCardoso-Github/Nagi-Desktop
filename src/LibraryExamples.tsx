@@ -12,6 +12,7 @@ import { CaptureDialog, High, Modal, iconOf, type Services } from './ui'
 import './libraryExamples.css'
 
 type Passage = Sentence & {
+  n?: number
   work: string
   title: string
   kind: string
@@ -206,7 +207,7 @@ function Search({entry,api,close,card}: {entry:Entry; api:Services; close:()=>vo
     {!results && !error && <p role="status">Procurando nas obras processadas…</p>}
     {busy && <p role="status">Preparando o trecho…</p>}
     {results && <>
-      {results.length > 400 && <small>Foram analisados os primeiros 400 trechos candidatos das obras mais recentes.</small>}
+      {(results[0]?.n||0)>400 && <small>400 candidatos distribuídos pelos {results[0].n} trechos encontrados.</small>}
       <SentenceChoices key={String(future)} rows={rows} busy={busy} choose={choose} source={row => {
         const Icon = iconOf(row.kind)
         return <><Icon/> {row.title} · {['Vídeo','Escuta'].includes(row.kind) ? time(row.position)

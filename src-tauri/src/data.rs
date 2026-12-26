@@ -51,7 +51,9 @@ pub fn open(root: &Path) -> Result<Connection> {
     }
     // Additive schema, also usable with previous desktop releases.
     c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS session_metrics(
+        "CREATE TABLE IF NOT EXISTS review_policies(
+      review TEXT PRIMARY KEY REFERENCES reviews(id) ON DELETE CASCADE, policy TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS session_metrics(
       session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
       chars INTEGER NOT NULL, pages INTEGER NOT NULL, listening INTEGER NOT NULL);",
     )?;
@@ -367,7 +369,9 @@ pub fn recover_audio(root:&Path,c:&mut Connection,p:&Value) -> Result<Value> {
     let sentence=required(p,"sentence")?;
     let (path,kind,_)=work(c,source)?;
     let attachment=if kind=="Novel" {study::attachment(c,source)?} else {None};
+    drop(cloud::check_remote_voice(root,ex)?);
     let (_stage,file)=original_clip(root,c,p)?;
+    let _cloud=cloud::check_remote_voice(root,ex)?;
     let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     capture::check_source(&tx,p,&path)?;
     if kind=="Novel" {

@@ -32,6 +32,47 @@ fn read(db: &Connection, sql: &str) -> Result<String> {
     Ok(db.query_row(sql, [], |r| r.get(0))?)
 }
 #[test]
+fn android_and_windows_preserve_answer_time_and_policy() -> Result<()> {
+    let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
+    let (a,b,_)=setup()?;
+    let mut db=data::open(&a)?;
+    db.execute("INSERT INTO tags(card,labels) VALUES('c','idiomas')",[])?;
+    db.execute("INSERT OR REPLACE INTO settings VALUES('review.schedule','{\"four\":true}')",[])?;
+    let answer=review::grade(&mut db,&json!({"card":"c","id":"test-windows","grade":4,"reps":0,"example":"e"}))?;
+    let cfg=config(&a)?;
+    records::init(&db)?;
+    let mut peer=records::snapshot(&mut db,&cfg)?;
+    let at=answer["stamp"].as_i64().unwrap()+1;
+    let due=at+900000;
+    peer.reviews.push(json!({"card":"c","id":"test-phone","stamp":at,"grade":1,
+        "duration":3000,"interval":0,"due":due,"difficulty":5.3,"stability":0.5,"fast":0,
+        "policy":"android-fsrs6-v1","example":"e"}));
+    peer.reviews.reverse();
+    let mut other=data::open(&b)?;
+    other.execute("INSERT OR REPLACE INTO settings VALUES('review.schedule','{\"four\":false,\"retry\":2}')",[])?;
+    let second=config(&b)?;
+    records::init(&other)?;
+    let mut stats=Stats::default();
+    for _ in 0..3 {
+        records::merge(&mut other,&second,&peer,&mut stats,&Value::Null)?;
+    }
+    assert_eq!(stats.reviews,3);
+    assert_eq!(read(&other,"SELECT labels FROM tags WHERE card='c'")?,"idiomas");
+    assert_eq!(read(&other,"SELECT policy FROM review_policies WHERE review='test-phone'")?,"android-fsrs6-v1");
+    assert_eq!(read(&other,"SELECT policy FROM review_policies WHERE review='test-windows'")?,"windows-fsrs7-v1");
+    assert_eq!(read(&other,"SELECT json_array(reps,due,last_review) FROM cards WHERE id='c'")?,
+               json!([3,due,at]).to_string());
+    let opts=review::next(&other,"c",due)?;
+    assert_eq!(opts.as_array().unwrap().len(),2);
+    assert!(opts[1]["stability"].as_f64().is_some_and(|n| n>0.));
+    let event=records::snapshot(&mut other,&second)?;
+    let original=event.reviews.iter().find(|r|r["id"]=="test-windows").unwrap();
+    assert_eq!(original["due"],answer["due"]);
+    assert_eq!(original["example"],"e");
+    Ok(())
+}
+
+#[test]
 fn cloud_merge_review_and_conflict() -> Result<()> {
     let _serial = GROUP.lock().unwrap_or_else(|e| e.into_inner());
     let (a, b, drive) = setup()?;
