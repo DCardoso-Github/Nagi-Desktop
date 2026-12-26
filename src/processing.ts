@@ -27,6 +27,9 @@ export type Job = {
   title: string
   online: number
   report: string
+  indexed?: number
+  pageCount?: number
+  availableText?: number
 }
 type Source = {
   studio?: boolean
@@ -71,7 +74,7 @@ export function pageText(
   cached: { ready: number; body: string } | undefined,
   local: boolean,
 ) {
-  return edited ?? (imported || (cached?.ready || !local ? cached?.body : undefined))
+  return edited ?? (cached?.ready ? cached.body : imported || (!local ? cached?.body : undefined))
 }
 async function comic(x: Source, notes: Info, job: Pick<Job, 'work' | 'revision'>) {
   const suffix = ext(x.path)!
@@ -190,7 +193,8 @@ async function comic(x: Source, notes: Info, job: Pick<Job, 'work' | 'revision'>
             view.width = Math.max(1, Math.round(scan.width * scale))
             view.height = Math.max(1, Math.round(scan.height * scale))
             view.getContext('2d')!.drawImage(scan, 0, 0, view.width, view.height)
-            body = (await worker.recognize(view)).data.text.trim()
+            const data=(await worker.recognize(view)).data
+            body=data.confidence>=45 && /[一-龯ぁ-んァ-ヺ]/u.test(data.text)?data.text.trim():''
             devices.add('Tesseract.js · CPU')
           } finally {
             if (scan instanceof ImageBitmap) scan.close()

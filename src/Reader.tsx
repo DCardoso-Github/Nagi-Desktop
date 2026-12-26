@@ -1,3 +1,5 @@
+import {SavedLines,NextPart} from './SavedLines'
+import {bubbleIssue,draftAt,sequence as seriesSequence} from './preparation'
 import { Crosshair, Scissors, Check as CueCheck } from 'lucide-react'
 import { SkipChapter, useReport } from './ChapterControls'
 import {registerReading} from './WindowBehavior'
@@ -58,8 +60,8 @@ import { styleLook, useLook } from './Appearance'
 import {
   TrackMenu,
   initialTracks,
-  loadTracks,
-  saveTracks,
+  seriesTracks,
+  rememberTrack,
   type Stream,
   type SubChoice,
   japanese,
@@ -92,8 +94,9 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     comic = w.kind === 'Mangá'
   const plan=useMemo(()=>decision(w),[w])
   const displayName=plan?plannedTitle(plan,w.kind):w.title
-  const [bookLook, bookPatch] = useLook('book')
-  const [subLook, subPatch] = useLook('captions')
+  const scope='.'+seriesSequence(w).key
+  const [bookLook, bookPatch] = useLook('book',scope)
+  const [subLook, subPatch] = useLook('captions',scope)
   const [hidden, hideText] = useState(false)
   const [external, setExternal] = useState('')
   const [selected, selectSub] = useState<SubChoice>('auto')
@@ -237,8 +240,14 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   const currentAuto = autoText[i]
   const [detected, setDetected] = useState<{ page: number; layout: Layout } | null>(null)
   const [editingBubble, setEditingBubble] = useState<number | null>(null)
-  const boxes = detected?.page === i && !pages[i]?.text.length ? detected.layout : undefined
-  const bubble = editingBubble !== null ? boxes?.bubbles[editingBubble] : undefined
+  const importedBoxes = useMemo(()=> {
+    const bs=pages[i]?.bubbles
+    return bs?.length?{width:image.current?.naturalWidth||0,height:image.current?.naturalHeight||0,
+      bubbles:bs.map(b=>({...b,confidence:null,glyphs:[],corrected:false}))} as Layout:undefined
+  },[pages,i,loaded,ready])
+  const boxes = detected?.page === i ? detected.layout : undefined
+  const editable = boxes || importedBoxes
+  const bubble = editingBubble !== null ? editable?.bubbles[editingBubble] : undefined
   const boundary = useRef(0)
   const audition = useRef<{origin:number; s:number; e:number; loop:boolean} | null>(null)
   const [listeningClip, setListeningClip] = useState(false)
@@ -590,7 +599,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       const streams = f.streams || []
       setStreams(streams)
       if (timed) {
-        const prefs = initialTracks(streams, loadTracks(w.id), f.external)
+        const prefs = seriesTracks(w.id,scope,streams,f.external)
         const subs = streams.filter((s) => s.codec_type === 'subtitle')
         setAudio(prefs.audio)
         setDelay(prefs.delay)
@@ -1151,6 +1160,35 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
     progress.current = el.currentTime
     seconds(el.currentTime)
   }
+  const [scanning,scanBusy]=useState(false)
+  const pageRef=useRef(i)
+  pageRef.current=i
+  async function rescan(){
+    const element=pdf?canvas.current:image.current
+    if(!bubble||!element||!editable)return
+    const width=element instanceof HTMLImageElement?element.naturalWidth:element.width
+    const height=element instanceof HTMLImageElement?element.naturalHeight:element.height
+    const [l,t,r,b]=bubble.box
+    const sx=width/(editable.width||width),sy=height/(editable.height||height)
+    const crop=document.createElement('canvas')
+    if(!(width&&height&&r>l&&b>t))return api.msg('Confira a área deste balão.')
+    crop.width=Math.min(2048,Math.ceil((r-l)*sx))
+    crop.height=Math.min(2048,Math.ceil((b-t)*sy))
+    scanBusy(true)
+    let worker
+    try{
+      crop.getContext('2d')!.drawImage(element,l*sx,t*sy,(r-l)*sx,(b-t)*sy,0,0,crop.width,crop.height)
+      const ocr=await import('tesseract.js')
+      const base=location.origin+'/ocr'
+      worker=await ocr.createWorker('jpn_vert',ocr.OEM.LSTM_ONLY,{langPath:base,workerPath:base+'/worker.js',corePath:base+'/core.js',workerBlobURL:false,cacheMethod:'none'})
+      const {data}=await worker.recognize(crop)
+      if(i!==pageRef.current)return
+      if(data.confidence<40||!/[一-龯ぁ-んァ-ヺ]/u.test(data.text))return api.msg('Nenhum texto confiável nesta área.')
+      write(data.text.trim())
+      api.msg('Confira o texto antes de salvar.')
+    }catch(e){api.msg(notifyError(e))}
+    finally{scanBusy(false);await worker?.terminate()}
+  }
   async function saveBubble() {
     if (!bubble) return
     try {
@@ -1159,6 +1197,8 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         page: i,
         index: editingBubble,
         original: bubble.text,
+        revision:w.fileRevision,
+        imported:!boxes&&importedBoxes?{...importedBoxes,width:image.current?.naturalWidth,height:image.current?.naturalHeight}:undefined,
         value: body,
       })
       setDetected({ page: i, layout })
@@ -1176,7 +1216,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       try {
         await el.track(track)
         setAudio(track)
-        saveTracks(w.id, { audio: track })
+        rememberTrack(w.id,scope,streams,{audio:track})
         api.msg(
           'Áudio · ' + trackDetails(streams.filter((s) => s.codec_type === 'audio')[track], track).name,
         )
@@ -1196,7 +1236,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       resume.current = playing
       forced.current = force
       setAudio(track)
-      saveTracks(w.id, { audio: track })
+      rememberTrack(w.id,scope,streams,{audio:track})
       error('')
       setSrc(url(path))
       if (!force)
@@ -1215,7 +1255,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   }
   const setVisibility = (off: boolean) => {
     hideText(off)
-    saveTracks(w.id, { hidden: off })
+    rememberTrack(w.id,scope,streams, { hidden: off })
   }
   const changeSub = async (sub: SubChoice | 'off' | 'browse') => {
     if (changingSub) return
@@ -1249,7 +1289,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
       setCues(next)
       hideText(false)
       selectSub(sub)
-      saveTracks(w.id, { sub, hidden: false })
+      rememberTrack(w.id,scope,streams,{sub,hidden:false})
       if (listening && info.sync?.length)
         api.msg('Prévia da legenda. Os ajustes salvos foram preservados.')
       else
@@ -1268,7 +1308,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
   const shift = (n: number) => {
     repeat(false)
     setDelay(n)
-    saveTracks(w.id, { delay: n })
+    rememberTrack(w.id,scope,streams, { delay: n })
   }
   const cycle = (sound: boolean) => {
     const tracks = streams.filter((s) => s.codec_type === (sound ? 'audio' : 'subtitle'))
@@ -1354,6 +1394,21 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             ))}
           </select>
         )}
+        {ready&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
+        {ready&&timed&&!drill&&<SavedLines key={w.id} w={w} msg={api.msg} show={!dialog&&!tool}
+          pause={()=>pauseMedia(screen.current)}
+          make={()=>draftAt(w,screen.current?.currentTime??t,cues,delay,audio,selected,screen.current?.duration)}
+          go={async d=>{if(d.track!==audio)await switchAudio(d.track);previewAt(d.start)}}
+          create={async d=>{
+            const sentence=d.text.trim()
+            const image=listening?'':await call<string>('mpv',{op:'frame',id:w.id,time:d.frame,preview:true}).catch(()=>'')
+            edit({serial:++popSerial.current,cap:{work:w,session:key.current,captureId:crypto.randomUUID(),
+              fileRevision:w.fileRevision,processingRevision:w.processingRevision,exactClip:true,
+              sentence,target:Array.from(sentence)[0],offset16:0,pos:d.start,end:d.end,audio:d.track,image,
+              clip:{first:0,lines:[{s:d.start,e:d.end,body:sentence}],track:d.track,subtitle:d.subtitle==='external'?'external':typeof d.subtitle==='number'?d.subtitle:'auto',
+                start:d.start,end:d.end,delay:0,lead:0,tail:0,frame:d.frame}}})
+          }}
+        />}
         {!!info.chapters?.length && activeAudio && (
           <select
             aria-label="Capítulo do áudio"
@@ -1764,7 +1819,7 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
         </div>
       )}
       {ready && comic && (
-        <MangaReader
+        <MangaReader series={scope}
           id={w.id}
           pages={pages}
           index={i}
@@ -1810,9 +1865,10 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
             {boxes?.bubbles.length ? (
               <small>Use Shift sobre um balão. Em Ajustar, confira o quadro antes de criar o cartão.</small>
             ) : null}
-            {boxes?.bubbles.map((b, k) => (
+            {editable?.bubbles.map((b, k) => (
               <section key={k}>
                 <button
+                  disabled={scanning}
                   className="textbtn"
                   onClick={() => {
                     setEditingBubble(k)
@@ -1821,17 +1877,13 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
                   }}
                 >
                   Balão {k + 1} ·{' '}
-                  {b.corrected
-                    ? 'Corrigido'
-                    : b.confidence !== null && b.confidence < 0.82
-                      ? 'Conferir'
-                      : 'Editar'}
+                  {b.corrected?'Corrigido':bubbleIssue(b,editable?.bubbles[k-1])||'Editar'}
                 </button>
-                <div className="jtext">{clickable(b.text,i,cue,{box:b.box,width:boxes!.width,height:boxes!.height})}</div>
+                <div className="jtext">{clickable(b.text,i,cue,{box:b.box,width:editable!.width||image.current?.naturalWidth||0,height:editable!.height||image.current?.naturalHeight||0})}</div>
               </section>
             ))}
             {body && !bubble && <div className="jtext">{clickable(body)}</div>}
-            {pages[i]?.text.map((s, k) => (
+            {!editable&&pages[i]?.text.map((s, k) => (
               <div className="jtext" key={k}>
                 {clickable(s)}
               </div>
@@ -1845,9 +1897,12 @@ export function Reader({ work: w, api, exit, initialPosition }: { work: Work; ap
               />
             </label>
             {bubble && (
+              <button className="secondary" onClick={rescan} disabled={scanning}>{scanning?'Lendo área…':'Reler somente este balão'}</button>
+            )}
+            {bubble && (
               <button
                 className="secondary"
-                disabled={!body.trim() || body.trim() === bubble.text}
+                disabled={scanning || !body.trim() || body.trim() === bubble.text}
                 onClick={saveBubble}
               >
                 Salvar correção

@@ -16,6 +16,7 @@ import type { Bubble } from './book'
 
 type Page = { src: string; bubbles?: Bubble[] }
 type Props = {
+  series?: string
   id: string
   pages: Page[]
   index: number
@@ -36,11 +37,11 @@ type Props = {
   msg: (message: string) => void
   children: ReactNode
 }
-function options() {
+function options(scope="") {
   try {
     return {
       ...defaults,
-      ...(JSON.parse(localStorage.getItem('nagi.manga') || '{}') as Partial<typeof defaults>),
+      ...(JSON.parse(localStorage.getItem('nagi.manga'+scope) || localStorage.getItem('nagi.manga') || '{}') as Partial<typeof defaults>),
     }
   } catch {
     return defaults
@@ -92,7 +93,7 @@ function useEnhanced(
   return active && mode === output.mode && source === output.src ? output.url : source
 }
 export function MangaReader({
-  id,
+  series='',id,
   pages,
   index,
   total,
@@ -105,7 +106,7 @@ export function MangaReader({
   msg,
   children,
 }: Props) {
-  const [config, set] = useState(options),
+  const [config, set] = useState(()=>options(series)),
     [zoom, scale] = useState(1),
     [side, open] = useState<'ocr' | 'view' | ''>('')
   const [other, layout] = useState<Layout | null>(null),
@@ -128,7 +129,7 @@ export function MangaReader({
   function change(patch: Partial<typeof defaults>) {
     const v = { ...config, ...patch }
     set(v)
-    localStorage.setItem('nagi.manga', JSON.stringify(v))
+    localStorage.setItem('nagi.manga'+series, JSON.stringify(v))
     if (patch.fit || patch.spread !== undefined) scale(1)
   }
   const go = (n: number) => move(Math.min(total - 1, Math.max(0, n)))

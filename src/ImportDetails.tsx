@@ -12,6 +12,7 @@ import {
   RotateCcw,
   ScanText,
 } from 'lucide-react'
+import {CompareSubs} from './CompareSubs'
 import { base, notifyError } from './core'
 import { iconOf } from './ui'
 import { library } from './processing'
@@ -117,7 +118,8 @@ export function ImportDetails({ row, m, props }: { row: ImportRow; m: Model; pro
           </small>
         </div>
       </div>
-      {i?.subtitle && <small title={i.subtitle}>Legenda detectada · {base(i.subtitle)}</small>}
+      {i?.choices?.length && pending(row)?<CompareSubs src={row.path} choices={i.choices} value={row.chosenSub} choose={chosenSub=>patch({...row,chosenSub})}/>:null}
+      {!i?.choices?.length && i?.subtitle && <small title={i.subtitle}>Legenda detectada · {base(i.subtitle)}</small>}
       {row.error && (
         <div className="int-warning">
           <span role="alert">{row.error}</span>

@@ -176,6 +176,18 @@ pub fn correct(c: &mut Connection, p: &Value) -> Result<Value> {
     let value = required(p, "value")?.trim();
     ensure!(!value.is_empty() && value.len() < 20_000, "Confira o texto");
     let mut saved = layout(&tx, p)?;
+    if saved.is_null() && p["imported"].is_object() {
+        let input=&p["imported"];
+        ensure!(page>=0 && input.to_string().len()<1_000_000 &&
+          input["bubbles"].as_array().is_some_and(|bs| !bs.is_empty() && bs.iter().all(|b|
+            b["text"].is_string() && b["box"].as_array().is_some_and(|a|a.len()==4 && a.iter().all(Value::is_number)))),
+          "Confira os balões da página.");
+        let digest:String=tx.query_row("SELECT f.digest FROM files f JOIN works w ON w.id=f.work WHERE f.work=? AND w.kind='Mangá'",[work],|r|r.get(0))?;
+        ensure!(!digest.is_empty() && text(p,"revision")==digest,"A edição mudou. Reabra o volume.");
+        saved=input.clone();
+        tx.execute("INSERT OR IGNORE INTO pages(work,number,body) VALUES(?,?,'')",params![work,page])?;
+        tx.execute("INSERT INTO page_layouts VALUES(?,?,?)",params![work,page,saved.to_string()])?;
+    }
     let bubble = saved["bubbles"].get_mut(idx).context("O balão mudou")?;
     ensure!(
         bubble["text"] == p["original"],

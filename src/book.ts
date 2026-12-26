@@ -243,14 +243,14 @@ export function manga(data: Uint8Array, external?: string): MangaPage[] {
         text: b.lines?.join('') || '',
         box: b.box || [],
       }))
-      .filter((b: Bubble) => b.text)
+      .filter((b: Bubble) => b.text || b.box.length===4)
     return {
       file: k,
       bubbles: bubbles.filter((b) => b.box.length === 4 && b.box.every(Number.isFinite)),
       image: new Blob([docs[k].slice()], {
         type: 'image/' + k.split('.').at(-1)?.toLowerCase().replace('jpg', 'jpeg'),
       }),
-      text: bubbles.map((b) => b.text),
+      text: bubbles.map((b) => b.text).filter(Boolean),
     }
   })
 }

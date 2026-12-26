@@ -4,7 +4,7 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::PrivatePkcs
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{Read, Write, Seek},
     net::{Ipv4Addr, TcpListener, UdpSocket},
     sync::{Arc, Mutex},
     thread,
@@ -23,6 +23,63 @@ fn status(id: &str, v: Option<Value>) -> Option<Value> {
     }
     Some(current.clone())
 }
+const RESUME: &[u8] = b"nagi-works/2";
+static RECEIVING: Mutex<()> = Mutex::new(());
+
+fn prefix(file: &mut File, size: u64) -> Result<[u8;32]> {
+    file.rewind()?;
+    let mut digest = Sha256::new();
+    ensure!(std::io::copy(&mut file.take(size), &mut digest)? == size, "Pacote incompleto");
+    Ok(digest.finalize().into())
+}
+
+// Called only after the one-time code check. Both ends explicitly agree before appending.
+fn send_offset(s: &mut (impl Read + Write), file: &mut File) -> Result<()> {
+    let mut bytes = [0;8];
+    s.read_exact(&mut bytes)?;
+    let offset = u64::from_be_bytes(bytes);
+    ensure!(offset <= file.metadata()?.len(), "Posição inválida");
+    if offset > 0 {
+        s.write_all(&prefix(file, offset)?)?;
+        s.flush()?;
+        let mut ok = [0];
+        s.read_exact(&mut ok)?;
+        if ok[0] != 1 { file.rewind()?; }
+    }
+    Ok(())
+}
+
+fn receive_offset(s: &mut (impl Read + Write), file: &mut File, size: u64) -> Result<u64> {
+    let mut offset = file.metadata()?.len().min(size);
+    s.write_all(&offset.to_be_bytes())?;
+    s.flush()?;
+    if offset > 0 {
+        let mut digest = [0;32];
+        s.read_exact(&mut digest)?;
+        if digest != prefix(file, offset)? { offset = 0; file.rewind()?; }
+        s.write_all(&[(offset > 0) as u8])?;
+        s.flush()?;
+    }
+    file.set_len(offset)?;
+    Ok(offset)
+}
+
+#[test]
+fn resume_only_appends_a_verified_prefix() -> Result<()> {
+    let path=std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut f=File::options().create_new(true).write(true).read(true).open(&path)?;
+    f.write_all(b"test")?;
+    for (digest,expected) in [(prefix(&mut f,4)?,4),([0;32],0)] {
+        let mut reply=std::io::Cursor::new([vec![0;8],digest.to_vec()].concat());
+        assert_eq!(receive_offset(&mut reply,&mut f,6)?,expected);
+        assert_eq!(f.metadata()?.len(),expected);
+        assert_eq!(f.stream_position()?,expected);
+    }
+    drop(f);
+    fs::remove_file(path)?;
+    Ok(())
+}
+
 fn local_ip() -> Result<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     // Select the outgoing interface. No datagram is sent.
@@ -76,7 +133,7 @@ pub fn run(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
     let code = Uuid::new_v4().simple().to_string()[..10].to_owned();
     let cert = rcgen::generate_simple_self_signed(vec![ip.to_string()])?;
     let pin = format!("{:x}", Sha256::digest(cert.cert.der().as_ref()))[..16].to_owned();
-    let config =
+    let mut config =
         ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()
@@ -84,6 +141,7 @@ pub fn run(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
                 vec![cert.cert.der().clone()],
                 PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()).into(),
             )?;
+    config.alpn_protocols = vec![RESUME.to_vec()];
     let listener = TcpListener::bind((ip, 0))?;
     listener.set_nonblocking(true)?;
     let info = json!({"address":listener.local_addr()?.to_string(),"code":format!("{pin}-{code}"),"id":id,"state":"waiting","stats":stats});
@@ -130,9 +188,14 @@ pub fn run(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
                 );
                 status(&id, Some(json!({"state":"moving"})));
                 tls.sock.set_read_timeout(Some(Duration::from_secs(900)))?;
+                let resume = tls.conn.alpn_protocol() == Some(RESUME);
                 if send {
                     let mut file = File::open(&tmp)?;
                     tls.write_all(&file.metadata()?.len().to_be_bytes())?;
+                    if resume {
+                        tls.flush()?;
+                        send_offset(&mut tls, &mut file)?;
+                    }
                     std::io::copy(&mut file, &mut tls)?;
                     tls.flush()?;
                     let mut ok = [0];
@@ -149,12 +212,19 @@ pub fn run(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
                     (1..=(64u64<<30)).contains(&size),
                     "Tamanho de envio inválido."
                 );
-                let mut file = File::create_new(&tmp)?;
+                let _lock = RECEIVING.try_lock().map_err(|_| anyhow::anyhow!("Outra transferência está em andamento."))?;
+                let partial = dir.join("incoming.part");
+                let mut file = if resume {
+                    File::options().create(true).read(true).write(true).truncate(false).open(&partial)?
+                } else { File::create_new(&tmp)? };
+                let remaining = if resume { size - receive_offset(&mut tls, &mut file, size)? } else { size };
                 ensure!(
-                    std::io::copy(&mut (&mut tls).take(size), &mut file)? == size,
+                    std::io::copy(&mut (&mut tls).take(remaining), &mut file)? == remaining,
                     "Transferência interrompida"
                 );
+                file.sync_all()?;
                 drop(file);
+                if resume { fs::rename(&partial, &tmp)?; }
                 let result = bundle::read(&owned, &mut data::open(&owned)?, &tmp, true)?;
                 tls.write_all(&[1])?;
                 tls.flush()?;

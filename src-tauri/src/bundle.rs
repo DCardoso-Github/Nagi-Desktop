@@ -186,13 +186,9 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
     let result = (|| -> Result<Value> {
         let mut zip = ZipWriter::new(File::create_new(&temp)?);
         let stored = SimpleFileOptions::default()
+            .last_modified_time(zip::DateTime::default())
             .large_file(true)
             .compression_method(zip::CompressionMethod::Stored);
-        zip.start_file(
-            "nagi.json",
-            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
-        )?;
-        serde_json::to_writer(&mut zip, &data)?;
         for (path, entry) in &assets {
             zip.start_file(entry, stored)?;
             std::io::copy(&mut File::open(path)?, &mut zip)?;
@@ -215,6 +211,12 @@ pub fn write(root: &Path, c: &Connection, p: &Value, dest: &Path) -> Result<Valu
             zip.start_file("pronunciation.sqlite",stored)?;
             std::io::copy(&mut File::open(bank)?, &mut zip)?;
         }
+        // Volatile timestamps in the manifest must not invalidate a resumable media prefix.
+        zip.start_file(
+            "nagi.json",
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+        )?;
+        serde_json::to_writer(&mut zip, &data)?;
         zip.finish()?.sync_all()?;
         fs::rename(&temp, dest)?;
         Ok(

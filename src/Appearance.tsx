@@ -61,10 +61,10 @@ const defaults: Record<Target, Look> = {
   },
 }
 const name = (t: Target) => 'nagi.appearance.' + t
-export function readLook(t: Target): Look {
+export function readLook(t: Target,scope=""): Look {
   const fallback = defaults[t]
   try {
-    const stored = JSON.parse(localStorage.getItem(name(t)) || 'null')
+    const stored = JSON.parse(localStorage.getItem(name(t)+scope) || localStorage.getItem(name(t)) || 'null')
     if (!stored || !families.includes(stored.font) || !Object.hasOwn(colors, stored.theme))
       return fallback
     return { ...fallback, ...stored }
@@ -72,18 +72,18 @@ export function readLook(t: Target): Look {
     return fallback
   }
 }
-export function useLook(t: Target) {
-  const [look, set] = useState(() => readLook(t))
+export function useLook(t: Target,scope="") {
+  const [look, set] = useState(() => readLook(t,scope))
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === name(t) || event.key === null) set(readLook(t))
+      if (event.key === name(t)+scope || event.key === name(t) || event.key === null) set(readLook(t,scope))
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
-  }, [t])
+  }, [t,scope])
   function patch(p: Partial<Look>) {
     const next = { ...look, ...p }
-    localStorage.setItem(name(t), JSON.stringify(next))
+    localStorage.setItem(name(t)+scope, JSON.stringify(next))
     set(next)
   }
   return [look, patch] as const

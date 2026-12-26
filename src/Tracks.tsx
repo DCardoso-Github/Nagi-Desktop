@@ -1,3 +1,4 @@
+import {preferred} from './preparation'
 import { AudioLines, Captions, Check, FilePlus2, MonitorPlay, X } from 'lucide-react'
 import { base } from './core'
 export type Stream = {
@@ -67,6 +68,30 @@ export function loadTracks(id: string): Partial<TrackChoice> {
 }
 export function saveTracks(id: string, changes: Partial<TrackChoice>) {
   localStorage.setItem('nagi.tracks.' + id, JSON.stringify({ ...loadTracks(id), ...changes }))
+}
+export function seriesTracks(id:string,key:string,streams:Stream[],external?:string) {
+  const saved=loadTracks(id)
+  try {
+    const hints=JSON.parse(localStorage.getItem('nagi.series.'+key)||'{}')
+    for(const type of ['audio','subtitle'] as const){
+      const n=preferred(streams.filter(s=>s.codec_type===type).map(s=>s.tags),hints[type])
+      if(n<0)continue
+      if(type==='audio')saved.audio??=n
+      else if(!external)saved.sub??=n
+    }
+  }catch{}
+  return initialTracks(streams,saved,external)
+}
+export function rememberTrack(id:string,key:string,streams:Stream[],changes:Partial<TrackChoice>) {
+  saveTracks(id,changes)
+  const path='nagi.series.'+key
+  let hints:Record<string,Stream['tags']>={}
+  try{hints=JSON.parse(localStorage.getItem(path)||'{}')||{}}catch{}
+  for(const type of ['audio','subtitle'] as const){
+    const n=type==='audio'?changes.audio:changes.sub
+    if(typeof n==='number')hints[type]=streams.filter(s=>s.codec_type===type)[n]?.tags
+  }
+  localStorage.setItem(path,JSON.stringify(hints))
 }
 export function initialTracks(
   streams: Stream[],

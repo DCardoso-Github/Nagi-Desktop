@@ -3,6 +3,7 @@ import { suggestPart, plannedTitle, conflicts, partKey, normalizeTitle, type Par
 
 export type Inspection = {
   subtitle?: string | null
+  choices?: {path:string;signature:string}[] | null
   kind: string
   evidence?: { uncertain: boolean; comic: boolean; pages: number; images: number; reason: string } | null
   digest: string
@@ -23,6 +24,7 @@ export type ImportRow = {
   state: 'ready' | 'done' | 'exists' | 'error'
   error?: string
   reconfirm?: boolean
+  chosenSub?: string
 }
 export type Receipt = {
   digest: string
@@ -185,6 +187,7 @@ export function reviewBatch(rows: ImportRow[], known = new Set<string>()) {
     if (row.plan.number != null && known.has(partKey(row.kind, row.plan)))
       issues.set(row.path, 'Esta parte já existe. Confira o número ou informe outra edição.')
     if (needsReader(row)) issues.set(row.path, 'Escolha o leitor do EPUB.')
+    if (row.inspection?.choices?.length && row.chosenSub===undefined) issues.set(row.path,'Compare as legendas e escolha uma opção.')
     if (row.reconfirm) issues.set(row.path, 'A origem mudou. Confirme o novo conteúdo.')
   }
   const executable = selected.filter((row) => !issues.has(row.path) && !row.error).sort(compareRows)
@@ -218,6 +221,8 @@ export function rechecked(row: ImportRow, check: Inspection): ImportRow {
     ...updatePlan(next, plan, kind),
     sourceTitle: row.sourceTitle || next.sourceTitle,
     checked: pending(next) && (row.checked ?? true),
+    chosenSub:!changed && check.choices?.every(c=>row.inspection?.choices?.some(x=>x.path===c.path && x.signature===c.signature)) &&
+      (row.chosenSub==='' || check.choices.some(c=>c.path===row.chosenSub)) ? row.chosenSub : undefined,
     reconfirm: pending(next) && (changed || row.reconfirm),
   }
 }

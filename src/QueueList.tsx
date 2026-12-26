@@ -230,6 +230,13 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
                       <dd>{facts.units}</dd>
                     </div>
                   </dl>
+                  <div className="prep-state" aria-label="Preparo da parte">
+                    <small data-ready={!!j.online}>{j.online?'Disponível para abrir':'Reconectar arquivo'}</small>
+                    <small data-ready={!!(j.indexed||j.availableText)}>{j.indexed||j.availableText?'Texto para consulta':'Aguardando texto'}</small>
+                    <small data-ready={!!j.indexed}>{j.indexed?'Busca disponível':j.state==='error'?'Falha no índice':'Busca depende do índice'}</small>
+                    {j.kind!=='Novel'&&<small data-ready={!!j.online}>{j.online?'Recorte local':'Recorte depende do arquivo'}</small>}
+                    {!!j.pageCount&&<small>{j.pageCount} páginas salvas</small>}
+                  </div>
                   <p>{facts.next}</p>
                   <div className="line wrap">
                     <button

@@ -242,6 +242,16 @@ fn sidecars(dir: &Path) -> Vec<PathBuf> {
         })
         .collect()
 }
+fn subtitle_options(path: &Path) -> Value {
+    let base = stem(path).to_lowercase();
+    let mut choices: Vec<_> = sidecars(path.parent().unwrap_or(Path::new(""))).into_iter()
+        .filter(|p| matches!(ext(p).as_str(), "srt" | "ass" | "vtt"))
+        .filter_map(|p| subtitle_rank(&base, &stem(&p).to_lowercase()).map(|rank| (rank,p)))
+        .collect();
+    choices.sort();
+    if choices.len()<2 { return Value::Null; }
+    json!(choices.iter().map(|(_,p)| json!({"path":p,"signature":signature(p).ok()})).collect::<Vec<_>>())
+}
 fn companion(path: &Path, k: &str) -> Option<PathBuf> {
     best_side(path, k, &sidecars(path.parent()?))
 }
@@ -402,7 +412,8 @@ fn insert(c: &Connection, p: &Value, hash: &str, sig: &str) -> Result<String> {
         managed::adopt(c, &key, Path::new(path), hash)?;
     }
     let sub = text(p, "subtitle");
-    let auto = companion(Path::new(path), k).unwrap_or_default();
+    let skip = p["skipSubtitle"] == true && matches!(k, "Vídeo" | "Escuta");
+    let auto = if skip { PathBuf::new() } else { companion(Path::new(path), k).unwrap_or_default() };
     attach(
         c,
         &key,
@@ -412,7 +423,7 @@ fn insert(c: &Connection, p: &Value, hash: &str, sig: &str) -> Result<String> {
         } else {
             sub
         },
-        !sub.is_empty(),
+        skip || !sub.is_empty(),
     )?;
     event(c, "work", &key, p)?;
     Ok(key)
@@ -462,6 +473,12 @@ pub fn manual(c: &mut Connection, p: &Value) -> Result<Value> {
     let hash = fingerprint(path)?;
     if !p["plan"].is_null() {
         plan::validate_import(p, path, &hash)?;
+        if let Some(sig) = p["subtitleSignature"].as_str() {
+            let file = media::verify_file(required(p,"subtitle")?, &["srt","vtt","ass"])?;
+            ensure!(file.parent()==path.parent() && signature(&file)?==sig
+                && subtitle_rank(&stem(path).to_lowercase(),&stem(&file).to_lowercase()).is_some(),
+                "Legenda alterada. Confira as opções novamente.");
+        }
         ensure!(sig == signature(path)?, "O arquivo mudou durante a importação.");
     }
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -764,12 +781,22 @@ pub fn scan(c: &mut Connection, now: i64) -> Result<Value> {
     changed |= chapters::observe(c, plans, now)?;
     Ok(json!(changed))
 }
+#[test]
+fn readiness_and_following_use_the_current_schema() -> Result<()> {
+    let path=std::env::temp_dir().join(id());
+    let mut c=data::open(&path)?;
+    assert!(status(&c)?["jobs"].is_array());
+    assert!(action(&path,&mut c,&json!({"op":"sequence","work":"absent"}),None)?.is_array());
+    drop(c);
+    fs::remove_dir_all(path)?;
+    Ok(())
+}
 fn status(c: &Connection) -> Result<Value> {
     Ok(
         json!({"folders":rows(c,"SELECT * FROM folders ORDER BY path",[])?,
  "problems":rows(c,"SELECT path,warning FROM observations ORDER BY warning DESC,path",[])?,
  "paused":paused(c)?,
- "jobs":rows(c,"SELECT j.*,w.title,w.kind,f.online,EXISTS(SELECT 1 FROM annotations a WHERE a.work=j.work AND a.field='studioOutput') AS output,EXISTS(SELECT 1 FROM narration n WHERE n.work=j.work) OR EXISTS(SELECT 1 FROM chapter_sets g WHERE g.book=j.work) AS audio FROM jobs j JOIN works w ON j.work=w.id JOIN files f ON f.work=w.id WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) ORDER BY j.state='running' DESC,j.state='queued' DESC,j.priority DESC,j.rowid",[])?,
+ "jobs":rows(c,"SELECT j.*,w.title,w.kind,f.online,EXISTS(SELECT 1 FROM passages p WHERE p.work=j.work AND p.body<>'') AS indexed,(SELECT count(*) FROM pages p WHERE p.work=j.work) AS pageCount,(w.subtitle<>'' OR EXISTS(SELECT 1 FROM pages p WHERE p.work=j.work AND p.body<>'')) AS availableText,EXISTS(SELECT 1 FROM annotations a WHERE a.work=j.work AND a.field='studioOutput') AS output,EXISTS(SELECT 1 FROM narration n WHERE n.work=j.work) OR EXISTS(SELECT 1 FROM chapter_sets g WHERE g.book=j.work) AS audio FROM jobs j JOIN works w ON j.work=w.id JOIN files f ON f.work=w.id WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) ORDER BY j.state='running' DESC,j.state='queued' DESC,j.priority DESC,j.rowid",[])?,
  "proposals":rows(c,"SELECT p.*,e.sentence,e.target,e.pos,w.title FROM proposals p JOIN examples e ON e.id=p.example JOIN works w ON w.id=e.work",[])?}),
     )
 }
@@ -863,6 +890,32 @@ pub fn action(
         "batchItems" => return plan::committed(c,required(p,"batch")?),
         "importPreview" => return comic_format::preview(required(p,"path")?,required(p,"digest")?),
         "reconnect" => return plan::reconnect(c,p),
+        "sequence" => return rows(c, "SELECT w.id,w.title,w.kind,w.path,l.plan partPlan,pt.number part,f.online fileOnline,s.name series,e.name edition FROM works w LEFT JOIN library_decisions l ON l.work=w.id LEFT JOIN parts pt ON pt.work=w.id LEFT JOIN editions e ON pt.edition=e.id LEFT JOIN series s ON e.series=s.id LEFT JOIN files f ON f.work=w.id WHERE w.kind=(SELECT kind FROM works WHERE id=?) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)",[work]),
+        "draftSpeech" => {
+            let (path,digest):(String,String)=c.query_row("SELECT w.path,f.digest FROM works w JOIN files f ON f.work=w.id WHERE w.id=? AND w.kind IN ('Vídeo','Escuta')",[work],|r|Ok((r.get(0)?,r.get(1)?)))?;
+            let start=p["start"].as_f64().unwrap_or(-1.);
+            let end=p["end"].as_f64().unwrap_or(-1.);
+            let track=p["track"].as_u64().unwrap_or(999);
+            ensure!(start>=0. && end>start && end-start<=90. && track<128 && (text(p,"revision")==digest || text(p,"revision")==path),"Confira a mídia e o intervalo.");
+            let out=transcribe(root,c,work,Path::new(&path),&Value::Null,Some((start,end,track)))?;
+            return Ok(json!(out.context("Instale o Whisper em Componentes para transcrever a fala.")?));
+        }
+        "importTiming" => {
+            let path=Path::new(required(p,"path")?);
+            ensure!(matches!(kind(path),Some("Vídeo"|"Escuta")) && path.is_file(),"Mídia indisponível.");
+            let out=media::cmd("ffprobe").args(["-v","error","-show_entries","format=duration:stream=codec_type:stream_tags=language","-of","json"]).arg(path).output()?;
+            return Ok(serde_json::from_slice(&out.stdout)?);
+        }
+        "subtitleSample" => {
+            let path = media::verify_file(required(p,"path")?, &["srt","vtt","ass"])?;
+            ensure!(path.metadata()?.len()<4_000_000,"Legenda grande demais para prévia.");
+            return Ok(json!(media::timed_text(&path)?));
+        }
+        "subtitleChoices" => {
+            let path = Path::new(required(p,"path")?);
+            ensure!(matches!(kind(path),Some("Vídeo"|"Escuta")) && path.is_file(),"Mídia indisponível.");
+            return Ok(subtitle_options(path));
+        }
         "subtitleForImport" => {
             let path = Path::new(required(p,"path")?);
             let k = kind(path).context("Formato não reconhecido")?;
@@ -1196,7 +1249,7 @@ fn load(root: &Path, c: &Connection, key: &str, app: Option<&tauri::AppHandle>) 
         );
         v["sub"] = json!(subtitle(root, c, key, path, &sub, &streams, true)?);
         if v["sub"].is_null() && k == "Vídeo" && !workshop::pending(c, key)? {
-            v["sub"] = json!(transcribe(root, c, key, path, &streams)?);
+            v["sub"] = json!(transcribe(root, c, key, path, &streams,None)?);
         }
     } else if k == "Novel" {
         v["automatic"] = json!(can_sync(c, key)?);
@@ -1248,6 +1301,7 @@ fn transcribe(
     key: &str,
     path: &Path,
     streams: &Value,
+    excerpt: Option<(f64,f64,u64)>,
 ) -> Result<Option<String>> {
     let engine = crate::accelerator::local_component(root, "speech", "whisper-cli.exe");
     let cli = engine.join("whisper-cli.exe");
@@ -1258,15 +1312,17 @@ fn transcribe(
     let digest: String =
         c.query_row("SELECT digest FROM files WHERE work=?", [key], |r| r.get(0))?;
     let folder = root.join("prepared");
+    fs::create_dir_all(&folder)?;
     let tmp = folder.join(id());
     let wav = tmp.with_extension("wav");
     let srt = tmp.with_extension("srt");
     let output = folder.join(format!("{digest}-speech.srt"));
-    let track = japanese(streams, "audio").unwrap_or(0);
+    let track = excerpt.map(|r|r.2).unwrap_or_else(|| japanese(streams, "audio").unwrap_or(0) as u64);
     let result = (|| -> Result<String> {
-        let ff = media::cmd("ffmpeg")
-            .args(["-nostdin", "-v", "error", "-i"])
-            .arg(path)
+        let mut convert=media::cmd("ffmpeg");
+        convert.args(["-nostdin", "-v", "error"]);
+        if let Some((s,e,_))=excerpt { convert.args(["-ss",&s.to_string(),"-t",&(e-s).to_string()]); }
+        let ff=convert.arg("-i").arg(path)
             .args([
                 "-map",
                 &format!("0:a:{track}"),
@@ -1303,7 +1359,7 @@ fn transcribe(
             if res.status.success() && srt.is_file() {
                 let data = media::timed_text(&srt)?;
                 ensure!(data.contains("-->"), "Nenhuma fala detectada");
-                fs::rename(&srt, &output)?;
+                if excerpt.is_none() { fs::rename(&srt, &output)?; }
                 return Ok(data);
             }
         }

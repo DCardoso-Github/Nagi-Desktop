@@ -143,7 +143,7 @@ import { WorkPage, StudyCalendar, Decks, titleOf } from './Shelves'
 import { Goals } from './StudyPath'
 import { JlptProgress } from './JlptProgress'
 import { activity, setting } from './jlpt'
-
+import {CompareSubs} from './CompareSubs'
 import { createPortal } from 'react-dom'
 import { Home } from './Home'
 import { loadDashboard } from './homeSummary'
@@ -226,11 +226,18 @@ function Add({
     [status, setStatus] = useState(statuses[0]),
     [err, error] = useState(''),
     [busy, loading] = useState(false)
+  const [choices,setChoices] = useState<{path:string;signature:string}[]|null>()
+  const [skipSide,setSkipSide] = useState(false)
   const [autoSub, suggestSubtitle] = useState('')
   useEffect(() => {
     let active = true
     suggestSubtitle('')
+    setChoices(undefined)
+    setSkipSide(false)
     if (file && !manual && !chapters && (kind === 'Vídeo' || kind === 'Escuta')) {
+      void manageLibrary<{path:string;signature:string}[]|null>('subtitleChoices',{path:file})
+        .then(list=>{if(active)setChoices(Array.isArray(list)?list:null)})
+        .catch(()=>{if(active)setChoices(null)})
       void manageLibrary<string|null>('subtitleForImport', { path: file })
         .then(path => { if (active && path) suggestSubtitle(path) })
         .catch(() => {})
@@ -290,6 +297,10 @@ function Add({
   const copyTitle =
     !manual && file && !chapters ? libraryTitle(parsed, match ? preview?.result : undefined, custom) : ''
   async function save(launch = true) {
+    if(!manual&&!chapters&&file&&['Vídeo','Escuta'].includes(kind)&&!sub&&!skipSide){
+      if(choices===undefined)return error('Aguarde a busca por legendas.')
+      if(choices?.length)return error('Escolha uma legenda ou continue sem legenda externa.')
+    }
     loading(true)
     try {
       const data = {
@@ -297,6 +308,7 @@ function Add({
         kind,
         path: manual ? '' : file,
         subtitle: manual ? '' : sub,
+        skipSubtitle:!manual && !sub && skipSide,
         progress,
         status,
       }
@@ -399,9 +411,10 @@ function Add({
               onClick={async () => setSub((await choose(subs, 'Legendas')) || '')}
             >
               <FilePlus2 />
-              {sub ? base(sub) : autoSub ? 'Legenda detectada · ' + base(autoSub) : 'Legenda opcional · SRT, ASS ou VTT'}
+              {sub ? base(sub) : skipSide || choices?.length ? 'Escolher outro arquivo' : autoSub ? 'Legenda detectada · ' + base(autoSub) : 'Legenda opcional · SRT, ASS ou VTT'}
             </button>
           )}
+          {!manual&&!chapters&&choices?.length?<CompareSubs src={file} choices={choices} value={sub|| (skipSide?'':undefined)} choose={s=>{setSub(s);setSkipSide(!s)}}/>:null}
           <label>
             Título
             <input placeholder="Nome da obra" value={title} onChange={(e) => setTitle(e.target.value)} />
