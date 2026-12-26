@@ -577,6 +577,9 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
                 open('')
                 link('')
                 requestAnimationFrame(() => {
+                  // A fast return to the search box must not lose focus to the old result.
+                  const focused = document.activeElement
+                  if (focused && focused !== document.body && !focused.matches('.catalog-items [data-topic]')) return
                   const tile = Array.from(
                     document.querySelectorAll<HTMLElement>('.catalog-items [data-topic]'),
                   ).find((el) => el.dataset.topic === key)
