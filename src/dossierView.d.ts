@@ -1,0 +1,17 @@
+import type { Work } from './core'
+export function pref(w: Work, kind: string, fallback?: string): string
+export function remember(w: Work, kind: string, value: string): void
+export type Api = { works: Work[]; online: () => boolean; fetch: (q: object) => Promise<unknown> }
+export function batch(node: HTMLElement, api: Api, works: Work[], done: () => void): () => void
+export function mountDossier(
+  node: HTMLElement,
+  api: Api & {
+    work: Work
+    play: (w: Work) => void
+    choose: (w: Work) => void
+    cover: (w: Work) => string | undefined
+    transfer: () => void
+    save: (op: object) => Promise<void>
+  },
+  tab: string,
+): () => void

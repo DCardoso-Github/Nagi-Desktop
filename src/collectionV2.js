@@ -96,7 +96,7 @@ export function project(works,sessions,source){
     if(!w)continue
     if(op.kind==='archive')w.archived=!!op.value
     if(op.kind==='personal'){
-      if(w.personal.notes && op.data?.notes!==w.personal.notes)w.versions.push(w.personal.notes)
+      if(w.personal.notes && typeof op.data?.notes==='string' && op.data.notes!==w.personal.notes)w.versions.push(w.personal.notes)
       w.personal={...w.personal,...op.data}
     }
     if((op.gen||'')!==w.generation)continue

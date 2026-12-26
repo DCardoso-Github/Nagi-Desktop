@@ -59,7 +59,7 @@ export function WorkCoverage({db,w}:{db:Data;w:Work}) {
       <div><strong>{num(p.missing.length)}</strong><small>termos distintos a estudar</small></div>
     </div>
     <progress value={p.familiar} max={p.occurrences} aria-label="Cobertura pessoal"/>
-    <small>{scopeLabel(p)}</small>
+    <small>{p.occurrences < 300 && 'Amostra curta · '}{scopeLabel(p)}</small>
     {p.density>0 && <small>{paceLabel(p)}</small>}
     <small>Estimativa baseada nas palavras dominadas e nas flexões reconhecidas. Leituras incertas e nomes podem aparecer entre os termos a estudar. A dificuldade geral da obra é independente do seu progresso.</small>
     <div ref={prep}/>

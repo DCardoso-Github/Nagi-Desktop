@@ -1,6 +1,9 @@
 import { ChapterActions } from './ChapterControls'
 import { WorkCoverage } from './StudyFit'
 import {MonitorSmartphone} from 'lucide-react'
+import { WorkDossier } from './WorkDossier'
+import { identify as dossierOf } from './dossier.js'
+import { pref, remember } from './dossierView.js'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
@@ -190,7 +193,13 @@ export function WorkPage({
         : w.kind === 'Filme'
           ? 'Filme'
           : 'Volumes'
-  const [page, set] = useState(parts)
+  const binding=dossierOf(w)
+  const pages=['Visão geral',parts,'Meu japonês','Créditos e edições','Cartões','Histórico','Arquivos e fontes']
+  const [active,activate]=useState({id:'',page:''})
+  const saved=active.id===w.id?active.page:pref(w,'tab')
+  const page=pages.includes(saved)?saved:binding.key?'Visão geral':parts
+  const set=(name:string)=>{remember(w,'tab',name);activate({id:w.id,page:name})}
+  const dossier=(tab:string)=><WorkDossier w={w} tab={tab} api={api} play={stage} choose={a=>go('Biblioteca','id:'+a.id)}/>
   const [web, browse] = useState<CardLocation>()
   const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
   const available = !!w.path
@@ -215,7 +224,7 @@ export function WorkPage({
           </button>
         </div>
       </div>
-      <section data-work-id={w.id} className="work-banner panel">
+      <section data-work-id={w.id} className={'work-banner panel'+(binding.key?' ds-identified':'')}>
         <div className="detail-poster">
           <Artwork work={w} />
         </div>
@@ -224,7 +233,7 @@ export function WorkPage({
             <Icon />
             {mediaLabel(w)} · {w.status}
           </span>
-          <h1>{adaptation && (adaptation.items.length > 1 || w.adaptationId) ? adaptation.title : titleOf(w)}</h1>
+          <h1>{binding.known?binding.display:adaptation && (adaptation.items.length > 1 || w.adaptationId) ? adaptation.title : titleOf(w)}</h1>
           {editions.length > 1 && <div className="hy-edition">
             <Picker label="Edição" value={activeEdition?.value ?? ''}
               items={[{value:'',label:'Todas as edições'}, ...editions.map(({value,label})=>({value,label}))]}
@@ -241,13 +250,13 @@ export function WorkPage({
               {[...new Set([info.alt, info.english].filter((x) => x && x !== info.title))].join(' · ')}
             </p>
           )}
-          <WorkInfo
+          {binding.key ? <div className="ds-headline">{[binding.known?'':binding.season?'Temporada '+binding.season:'',binding.absolute?'Nº absoluto '+binding.absolute:'',info.year,w.progress,w.personal?.favorite?'Favorita':''].filter(Boolean).join(' · ')}</div> : <WorkInfo
             work={w}
             count={group?.items.length || 1}
             seconds={seen(
               db.sessions.filter((s) => group?.items.some((x) => x.id === s.work) || s.work === w.id),
             )}
-          />
+          />}
           <div className="line wrap">
             {!!related.length&&<button className="secondary" onClick={()=>reviewFranchise(related)}>
               <Layers3/>Conferir possível franquia</button>}
@@ -260,7 +269,7 @@ export function WorkPage({
                 {w.fileOnline===0?'Reconectar':w.position ? 'Continuar' : 'Abrir obra'}
               </button>
             )}
-            {available && w.fileOnline!==0 && <button className="secondary" onClick={()=>set('Vocabulário')}>
+            {available && w.fileOnline!==0 && <button className="secondary" onClick={()=>set('Meu japonês')}>
               Antes de começar
             </button>}
             {db.examples.some((e) => e.work === w.id) && (
@@ -282,8 +291,8 @@ export function WorkPage({
         </div>
       </section>
       {w.kind==='Vídeo' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
-      <div className="subtabs">
-        {[parts, 'Visão geral', 'Vocabulário', 'Cartões', 'Histórico'].map((name) => (
+      <div className="subtabs ds-navigation">
+        {pages.map((name) => (
           <button
             key={name}
             aria-pressed={name === page}
@@ -309,8 +318,10 @@ export function WorkPage({
           </select>
         )}
       </div>
-      {page === 'Vocabulário' && <WorkCoverage key={w.id} db={db} w={w}/>}
-      {page === parts && (
+      {page === 'Créditos e edições' && dossier('credits')}
+      {page === 'Arquivos e fontes' && dossier('sources')}
+      {page === 'Meu japonês' && <WorkCoverage key={w.id} db={db} w={w}/>}
+      {page===parts && binding.key && parts!=='Livro e áudio' && parts!=='Capítulos' ? dossier('parts') : page === parts && (
         <PartCards
           key={w.id}
           items={group?.items || [w]}
@@ -321,6 +332,7 @@ export function WorkPage({
       )}
       {page === 'Visão geral' && (
         <>
+          {dossier('overview')}
           <div className="study-links">
             <button className="panel" onClick={() => log()}>
               <Target />

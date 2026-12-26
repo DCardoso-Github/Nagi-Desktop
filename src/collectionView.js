@@ -288,6 +288,10 @@ export function mountCollection(root,api,state={}){
     }
   }
   if(api.edit)entry(byId.get(api.edit.work),api.edit)
-  else render()
+  else {
+    render()
+    if(state.showProfile && byId.has(state.showProfile))profile(byId.get(state.showProfile))
+    delete state.showProfile
+  }
   return ()=>{dialog.close();root.replaceChildren()}
 }

@@ -13,7 +13,7 @@ fn token(raw: &str) -> Result<&str> {
     );
     Ok(s)
 }
-fn credential(root: &Path) -> Result<Option<String>> {
+pub(super) fn credential(root: &Path) -> Result<Option<String>> {
     let file = root.join("tmdb-account.dat");
     if file.try_exists()? {
         ensure!(file.metadata()?.len() < 65536, "Credencial inválida.");
@@ -38,7 +38,7 @@ fn client() -> ureq::Agent {
         .build()
         .into()
 }
-fn request(path: &str, params: &[(&str, &str)], key: &str) -> Result<Value> {
+pub(super) fn request(path: &str, params: &[(&str, &str)], key: &str) -> Result<Value> {
     let mut url = Url::parse(&format!("https://api.themoviedb.org/3/{path}"))?;
     if !params.is_empty() {
         url.query_pairs_mut().extend_pairs(params);

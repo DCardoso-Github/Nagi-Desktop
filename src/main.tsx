@@ -166,6 +166,7 @@ import { Navigation, NavigationToggle, useNavigationSize } from './design/Naviga
 import './design/navigation.css'
 import './design/home.css'
 import { libraryDefaults } from './libraryIndex'
+import { RefreshDossiers } from './WorkDossier'
 import { Collection, CollectionNav } from './Collection'
 import { available } from './collectionV2.js'
 import { HybridLibrary } from './HybridLibrary'
@@ -2019,7 +2020,7 @@ function App() {
               </button>
             </div>
           )}
-          {!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)}/>}
+          {!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)} update={<RefreshDossiers api={api}/>}/>}
           {scope==='history' ? <Collection api={api} open={openDetail}/> :
           <HybridLibrary key={seed} api={folder||seed.startsWith('franchise:')?api:{...api,db:{...db,works:immersion}}} query={libraryQuery} change={setLibraryQuery} folder={folder}
             organize={ids=>editFolder({ids})}
