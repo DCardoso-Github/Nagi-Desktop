@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { pager, rangeFor } from './catalogGrid.js'
 import { Play, Star, ChevronRight, Headphones, BookOpen } from 'lucide-react'
 import { meta } from './Catalog'
 import { Artwork } from './Artwork'
@@ -87,13 +88,67 @@ export function WorkInfo({ work, count, seconds }: { work: Work; count: number; 
   )
 }
 type Entry = { title: string; line?: number; start?: number }
+function ChapterShelf({chapters, work, isBook, stage}: {
+  chapters: Entry[]
+  work: Work
+  isBook: boolean
+  stage: (work: Work) => void
+}) {
+  const current = chapters.findLastIndex(c => (c.line ?? c.start ?? Infinity) <= work.position)
+  const perPage = 12
+  const currentPage = Math.max(0, Math.floor(current / perPage))
+  const [page, setPage] = useState(currentPage)
+  const range = rangeFor(chapters.length, page, perPage)
+  const bar = useRef<HTMLDivElement>(null)
+  const grid = useRef<HTMLElement>(null)
+  function showPage(n: number) {
+    setPage(n)
+    requestAnimationFrame(() => {
+      const target = grid.current?.querySelector<HTMLButtonElement>('[aria-current=true]') ??
+        grid.current?.querySelector('button')
+      target?.focus({preventScroll:true})
+      target?.scrollIntoView({block:'nearest'})
+    })
+  }
+  useLayoutEffect(() => {
+    if (bar.current) pager(bar.current, range, showPage)
+  }, [range.page, range.pages])
+  return (
+    <>
+      <div className="ep-heading part-heading chapter-heading">
+        <h3>{isBook ? 'Sumário' : 'Faixas do audiobook'}</h3>
+        <span>{chapters.length} {chapters.length === 1 ? 'capítulo' : 'capítulos'}</span>
+        {current >= 0 && range.page !== currentPage && (
+          <button className="secondary" onClick={() => showPage(currentPage)}>Ir ao atual</button>
+        )}
+        <div className="ng-pagination" ref={bar}/>
+      </div>
+      <section className="chapter-grid work-chapters" ref={grid}>
+        {chapters.slice(range.start,range.end).map((c, offset) => {
+          const i = range.start + offset
+          return (
+            <button key={i} aria-current={i === current ? 'true' : undefined}
+              onClick={() => stage({ ...work, jumpTo: c.line ?? c.start })} title={c.title}>
+              <span>{String(i + 1).padStart(2, '0')}</span>
+              <b>{c.title || 'Capítulo ' + (i + 1)}</b>
+              <small>{i === current && 'Atual · '}{c.start != null ? time(c.start) : 'Trecho ' + ((c.line ?? 0) + 1)}</small>
+              {isBook ? <BookOpen /> : <Headphones />}
+            </button>
+          )
+        })}
+      </section>
+    </>
+  )
+}
 export function PartCards({
   items,
+  emptyContents,
   work,
   stage,
   choose,
 }: {
   items: Work[]
+  emptyContents?: React.ReactNode
   work: Work
   stage: (w: Work) => void
   choose: (w: Work) => void
@@ -133,71 +188,57 @@ export function PartCards({
   }, [work.id])
   return (
     <>
-      <div className="ep-heading part-heading">
-        <h3>{heading}</h3>
-        <span>{items.length} na coleção</span>
-      </div>
-      <section className="parts-grid work-editions">
-        {items.map((x) => {
-          const part = partOf(x)
-          const available = !!x.path
-          const info = localInfo(x)
-          const reviewed = decision(x)
-          const displayTitle = reviewed ? plannedTitle(reviewed,x.kind) : info && x.metadata ? libraryTitle(info, meta(x)) : x.title
-          const label =
-            part.number != null
-              ? part.label
-              : x.kind === 'Escuta'
-                ? 'Audiobook'
-                : x.kind === 'Novel'
-                  ? 'Livro'
-                  : x.kind === 'Mangá'
-                    ? 'Volume sem número'
-                    : x.kind
-          return (
-            <article data-work-id={x.id} key={x.id} className={x.id === work.id ? 'current' : ''}>
-              <button title={displayTitle} onClick={() => (available ? stage(x) : choose(x))}>
-                <span className="part-art">
-                  <Artwork work={x} />
-                  {available && <Play fill="currentColor" />}
-                </span>
-                <strong>{label}</strong>
-                <span>{reviewed?.title || displayTitle}</span>
-                {x.edition && <small>{x.edition}</small>}
-                <small>{x.progress || x.status}</small>
-              </button>
-              {items.length > 1 && (
-                <button aria-pressed={x.id === work.id} onClick={() => choose(x)} className="part-open">
-                  {x.id === work.id ? 'Selecionado' : 'Ver detalhes'}
-                  <ChevronRight />
-                </button>
-              )}
-            </article>
-          )
-        })}
-      </section>
-      {error && <p className="error">{error}</p>}
-      {chapters.length > 0 && (
+      {emptyContents && !chapters.length && emptyContents}
+      {!emptyContents && (
         <>
-          <div className="section">
-            <h2>{isBook ? 'Sumário' : 'Faixas do audiobook'}</h2>
-            <small>{chapters.length} capítulos</small>
+          <div className="ep-heading part-heading">
+            <h3>{heading}</h3>
+            <span>{items.length} na coleção</span>
           </div>
-          <section className="chapter-grid work-chapters">
-            {chapters.map((c, i) => (
-              <button
-                key={i}
-                onClick={() => stage({ ...work, jumpTo: c.line ?? c.start })}
-                title={c.title}
-              >
-                <span>第{i + 1}章</span>
-                <b>{c.title || 'Capítulo ' + (i + 1)}</b>
-                <small>{c.start != null ? time(c.start) : 'Trecho ' + ((c.line ?? 0) + 1)}</small>
-                {isBook ? <BookOpen /> : <Headphones />}
-              </button>
-            ))}
+          <section className="parts-grid work-editions">
+            {items.map((x) => {
+              const part = partOf(x)
+              const available = !!x.path
+              const info = localInfo(x)
+              const reviewed = decision(x)
+              const displayTitle = reviewed ? plannedTitle(reviewed,x.kind) : info && x.metadata ? libraryTitle(info, meta(x)) : x.title
+              const label =
+                part.number != null
+                  ? part.label
+                  : x.kind === 'Escuta'
+                    ? 'Audiobook'
+                    : x.kind === 'Novel'
+                      ? 'Livro'
+                      : x.kind === 'Mangá'
+                        ? 'Volume sem número'
+                        : x.kind
+              return (
+                <article data-work-id={x.id} key={x.id} className={x.id === work.id ? 'current' : ''}>
+                  <button title={displayTitle} onClick={() => (available ? stage(x) : choose(x))}>
+                    <span className="part-art">
+                      <Artwork work={x} />
+                      {available && <Play fill="currentColor" />}
+                    </span>
+                    <strong>{label}</strong>
+                    <span>{reviewed?.title || displayTitle}</span>
+                    {x.edition && <small>{x.edition}</small>}
+                    <small>{x.progress || x.status}</small>
+                  </button>
+                  {items.length > 1 && (
+                    <button aria-pressed={x.id === work.id} onClick={() => choose(x)} className="part-open">
+                      {x.id === work.id ? 'Selecionado' : 'Ver detalhes'}
+                      <ChevronRight />
+                    </button>
+                  )}
+                </article>
+              )
+            })}
           </section>
         </>
+      )}
+      {error && <p className="error">{error}</p>}
+      {chapters.length > 0 && (
+        <ChapterShelf chapters={chapters} work={work} isBook={isBook} stage={stage}/>
       )}
     </>
   )

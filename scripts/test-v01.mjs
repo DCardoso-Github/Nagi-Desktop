@@ -98,6 +98,9 @@ await page.addInitScript((fixture) => {
     db.sessions=[]
   }
   const readerCase=new URLSearchParams(location.search).get('reader')
+  if(readerCase==='tracks')Object.assign(db.works[0],{
+    kind:'Escuta',title:'街の音',path:'audio.m4a',chapterCount:27,position:850
+  })
   if(readerCase==='manga')Object.assign(db.works[0],{kind:'Mangá',path:'sample.cbz',title:'テスト 第1巻'})
   if(readerCase==='video')Object.assign(db.works[0],{kind:'Vídeo',path:'sample.mp4',title:'テスト 第1期 第1話',position:2})
   if(readerCase==='narrated'){
@@ -134,6 +137,9 @@ await page.addInitScript((fixture) => {
       }
       if(readerCase==='video'&&action==='openWork')return {path:'sample.mp4',
         linked:Array.from({length:12},(_,i)=>({s:1+i*10,e:8+i*10,body:'星を見た。'+(i+1)}))}
+      if(readerCase==='tracks'&&action==='annotations')return {
+        chapters:Array.from({length:27},(_,i)=>({start:i*60,title:'物語 '+(i+1)}))
+      }
       if(readerCase==='narrated'&&action==='annotations')return {
         audio:'reading.wav',chapters:[],pages:[],items:[{field:'sync',value:JSON.stringify([
           {s:0,e:3,body:'強い風が吹く。'},{s:4,e:7,body:'今日は晴れ。'}
@@ -834,6 +840,23 @@ try {
   assert.equal(await filter.inputValue(),'星の旅')
   assert.equal(await page.locator('.ng-pagination select').inputValue(),lastPage)
   assert.equal(await page.locator('.ng-formats [aria-pressed=true]').innerText(),'Vídeos')
+  await page.goto('https://nagi.invalid/?reader=tracks')
+  await hub('library')
+  await filter.clear()
+  await page.locator('.ng-formats button').filter({hasText:'Áudio'}).click()
+  await page.locator('.ng-pick').first().click()
+  const currentTrack=page.locator('.work-chapters [aria-current=true]')
+  await currentTrack.filter({hasText:'物語 15'}).waitFor()
+  assert.equal(await page.locator('.parts-grid').count(),0)
+  assert.equal(await page.locator('.work-chapters button').count(),12)
+  await shot('faixas')
+  await page.locator('.chapter-heading select').selectOption('2')
+  assert.equal(await page.locator('.work-chapters button').count(),3)
+  await click('Ir ao atual')
+  await currentTrack.waitFor()
+  await page.evaluate(()=>{window.isTauri=true})
+  await currentTrack.click()
+  await page.waitForFunction(()=>window.readerRequest?.position===840)
   await page.goto('https://nagi.invalid/?study')
   await hub('review')
   await page.locator('[data-origin="deck:日本語"]').click()

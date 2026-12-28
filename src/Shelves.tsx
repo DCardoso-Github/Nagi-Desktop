@@ -205,8 +205,8 @@ export function WorkPage({
   const sections = [
     {title:'Sobre a obra', Icon:BookOpenText, hint:'Sinopse e ficha técnica'},
     {title:'Vocabulário', Icon:ChartNoAxesCombined, hint:'Cobertura e frequência'},
-    {title:'Cartões', Icon:Layers3, hint:cards.length+' na coleção'},
-    {title:'Histórico', Icon:History, hint:sessions.length+' sessões'},
+    {title:'Cartões', Icon:Layers3, hint:cards.length===1 ? '1 cartão' : cards.length+' cartões'},
+    {title:'Histórico', Icon:History, hint:sessions.length===1 ? '1 sessão' : sessions.length+' sessões'},
   ]
   const [still,setStill]=useState({id:'',src:''})
   const [expanded,expand]=useState(false)
@@ -320,6 +320,15 @@ export function WorkPage({
         <PartCards
           key={w.id}
           items={group?.items || [w]}
+          emptyContents={available && !grouped && editions.length < 2 ? (
+            <nav className="work-shortcuts single-work-links" aria-label="Estudo da obra">
+              {sections.slice(1).map(({title,hint,Icon})=>(
+                <button key={title} onClick={()=>set(title)}>
+                  <Icon/><span><b>{title}</b><small>{hint}</small></span><ChevronRight/>
+                </button>
+              ))}
+            </nav>
+          ) : undefined}
           work={w}
           stage={stage}
           choose={(item) => go('Biblioteca', 'id:' + item.id)}
