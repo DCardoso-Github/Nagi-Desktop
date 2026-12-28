@@ -1,10 +1,12 @@
-import { useDeferredValue, useMemo, useState, useRef, useEffect } from 'react'
-import { BookOpen, ChevronRight, History, Search, Undo2, ScanText } from 'lucide-react'
+import { useDeferredValue, useMemo, useRef, useEffect } from 'react'
+import { BookOpen, ChevronLeft, ChevronRight, History, Search, Undo2, ScanText } from 'lucide-react'
 import { Modal } from './ui'
 import { time } from './core'
 import { findPassages, passageIndex, type Passage, type PassageHit } from './readerContext'
 
 type Props = {
+  selection: { query: string; result: number }
+  select: (selection: Props['selection']) => void
   title: string
   unit: string
   rows: Passage[]
@@ -16,6 +18,8 @@ type Props = {
   replay: () => void
 }
 export function ReaderSearch({
+  selection: { query, result },
+  select,
   title,
   unit,
   rows,
@@ -26,13 +30,14 @@ export function ReaderSearch({
   jump,
   replay,
 }: Props) {
-  const [query, set] = useState('')
-  const [limit, show] = useState(50)
+  const perPage = 5
   const text = useDeferredValue(query)
   const index = useMemo(() => passageIndex(rows), [rows])
   const matches = useMemo(() => findPassages(index, text, current), [index, text, current])
   const browsing = !!text.trim()
-  const [active, highlight] = useState(0)
+  const active = Math.max(0, Math.min(result, matches.length - 1))
+  const first = Math.floor(active / perPage) * perPage
+  const highlight = (n: number) => select({ query, result: n })
   const selected = useRef<HTMLButtonElement>(null)
   const processed = useMemo(() => new Set(index.map((r) => r.index)).size, [index])
   const pending = pageCount != null ? Math.max(0, pageCount - processed) : 0
@@ -57,43 +62,43 @@ export function ReaderSearch({
             {unit} {current + 1}
           </span>
         </div>
-        <label className="scene-find"><Search/><input
-          autoFocus
-          type="search"
-          value={query}
-          lang="ja"
-          aria-label="Texto da busca"
-          placeholder="Pesquisar palavra ou frase"
-          aria-controls="passage-options"
-          aria-activedescendant={matches[active] ? 'passage-' + active : undefined}
-          role="combobox"
-          aria-expanded={!!matches.length}
-          onChange={(e) => {
-            set(e.target.value)
-            highlight(0)
-            show(50)
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
-              e.stopPropagation()
-              return
-            }
-            if (text !== query || !matches.length) return
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault()
-              const next = Math.max(
-                0,
-                Math.min(matches.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)),
-              )
-              highlight(next)
-              show((n) => Math.max(n, next + 1))
-            }
-            if (e.key === 'Enter' && matches[active]) {
-              e.preventDefault()
-              jump(matches[active])
-            }
-          }}
-        /></label>
+        <label className="scene-find">
+          <Search />
+          <input
+            autoFocus
+            type="search"
+            value={query}
+            lang="ja"
+            aria-label="Texto da busca"
+            placeholder="Pesquisar palavra ou frase"
+            aria-controls="passage-options"
+            aria-activedescendant={matches[active] ? 'passage-' + active : undefined}
+            role="combobox"
+            aria-expanded={!!matches.length}
+            onChange={(e) => {
+              select({ query: e.target.value, result: 0 })
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+                e.stopPropagation()
+                return
+              }
+              if (text !== query || !matches.length) return
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                const next = Math.max(
+                  0,
+                  Math.min(matches.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)),
+                )
+                highlight(next)
+              }
+              if (e.key === 'Enter' && matches[active]) {
+                e.preventDefault()
+                jump(matches[active])
+              }
+            }}
+          />
+        </label>
         <div className="reader-search-meta">
           {browsing ? (
             <span role="status">
@@ -104,6 +109,29 @@ export function ReaderSearch({
               <History />
               Trechos anteriores
             </span>
+          )}
+          {matches.length > perPage && (
+            <nav className="passage-pages" aria-label="Páginas de resultados">
+              <button
+                className="icon"
+                aria-label="Resultados anteriores"
+                disabled={!first}
+                onClick={() => highlight(first - perPage)}
+              >
+                <ChevronLeft />
+              </button>
+              <span>
+                {first + 1}–{Math.min(matches.length, first + perPage)}
+              </span>
+              <button
+                className="icon"
+                aria-label="Próximos resultados"
+                disabled={first + perPage >= matches.length}
+                onClick={() => highlight(first + perPage)}
+              >
+                <ChevronRight />
+              </button>
+            </nav>
           )}
           {position != null && position > 0 && (
             <button className="textbtn" onClick={replay}>
@@ -120,38 +148,39 @@ export function ReaderSearch({
           </div>
         )}
         <div className="reader-results" id="passage-options" role="listbox" aria-label="Ocorrências">
-          {matches.slice(0, limit).map((row, n) => (
-            <button
-              key={n}
-              ref={n === active ? selected : null}
-              id={'passage-' + n}
-              role="option"
-              aria-selected={n === active}
-              onClick={() => jump(row)}
-            >
-              <small>
-                {unit} {row.index + 1}
-                {row.time != null ? ' · ' + time(row.time) : ''}
-              </small>
-              <span lang="ja">
-                {row.start == null ? (
-                  row.body
-                ) : (
-                  <>
-                    {row.body.slice(0, row.start)}
-                    <mark>{row.body.slice(row.start, row.end)}</mark>
-                    {row.body.slice(row.end)}
-                  </>
-                )}
-              </span>
-              <ChevronRight />
-            </button>
-          ))}
-          {limit < matches.length && (
-            <button className="textbtn" onClick={() => show(limit + 50)}>
-              Mostrar mais
-            </button>
-          )}
+          {matches.slice(first, first + perPage).map((row, offset) => {
+            const n = first + offset
+            return (
+              <button
+                key={n}
+                ref={n === active ? selected : null}
+                id={'passage-' + n}
+                role="option"
+                aria-selected={n === active}
+                onClick={() => {
+                  highlight(n)
+                  jump(row)
+                }}
+              >
+                <small>
+                  {unit} {row.index + 1}
+                  {row.time != null ? ' · ' + time(row.time) : ''}
+                </small>
+                <span lang="ja">
+                  {row.start == null ? (
+                    row.body
+                  ) : (
+                    <>
+                      {row.body.slice(0, row.start)}
+                      <mark>{row.body.slice(row.start, row.end)}</mark>
+                      {row.body.slice(row.end)}
+                    </>
+                  )}
+                </span>
+                <ChevronRight />
+              </button>
+            )
+          })}
           {!matches.length && (
             <p>
               {pending && browsing

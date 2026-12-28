@@ -162,14 +162,15 @@ import './desktop22.css'
 import './desktop23.css'
 import './collectionFlow.css'
 import './design/system.css'
-import { Navigation, NavigationToggle, useNavigationSize } from './design/Navigation'
+import { openHub } from './focusHub.js'
+import { lastPractice, activities } from './practiceSession.js'
 import './design/navigation.css'
 import './design/home.css'
 import { libraryDefaults } from './libraryIndex'
 import { RefreshDossiers } from './WorkDossier'
 import { Collection, CollectionNav } from './Collection'
-import { available } from './collectionV2.js'
-import { HybridLibrary } from './HybridLibrary'
+import type {PassageState} from './passageDesk.js'
+import { HybridLibrary, type ShelfState } from './HybridLibrary'
 import './design/library.css'
 import './design/study.css'
 import {WindowBehavior,WindowPreferences} from './WindowBehavior'
@@ -181,7 +182,8 @@ import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
 import { GraduationCap, Languages, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes } from 'lucide-react'
-import { SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
+import { Modes, usePanelState } from './StageControls'
+import { entries as preferences, SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
 import { Trash2 } from 'lucide-react'
@@ -189,6 +191,11 @@ import { Compass, Headphones } from 'lucide-react'
 import { Training } from './Training'
 import './design/v1.css'
 import './stream.css'
+import './design/focusHub.css'
+import './design/stage.css'
+import './design/studyStage.css'
+import './design/operationsStage.css'
+import { recordResult, resumeQueue, queueTitle, type Totals } from './studySession'
 // Stable route names keep existing pins and shortcuts working.
 const primary = [
   ['Início', House, 'Ctrl 1'],
@@ -209,9 +216,14 @@ const nav = [
   ['Buscar frases', SearchIcon, ''],
 ] as const
 type Nav = (typeof nav)[number][0]
-const labelOf = (n: Nav) => n === 'Revisão' ? 'Revisar' : n === 'Ferramentas' ? 'Tarefas' : n
+const labelOf = (n: Nav) => n==='Buscar frases'?'Trechos':n === 'Revisão' ? 'Revisar' : n === 'Ferramentas' ? 'Tarefas' : n
 const availablePin = (p: Pin) => nav.some(([tab]) => tab === p.tab)
 const tools: Nav[] = ['Biblioteca', 'Pastas', 'Buscar frases']
+const destinations:Record<string,Nav> = {
+  home:'Início', library:'Biblioteca', discover:'Descobrir', immersion:'Imersão',
+  review:'Revisão', train:'Treinar', cards:'Cartões', dict:'Dicionários',
+  progress:'Progresso', tasks:'Ferramentas', settings:'Configurações',
+}
 const areaOf = (page: Nav) => (tools.includes(page) ? 'Biblioteca' : page)
 function Add({
   view,
@@ -822,10 +834,7 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
         )
       ) : (
         <>
-          <div className="section">
-            <h2>Pacotes locais</h2>
-            <span className="faint">{api.db.packages.length} instalados</span>
-          </div>
+          <div className="ops-hero ops-topic"><BookOpenText/><div><small>Fontes de consulta</small><h2>{api.db.packages.length} {api.db.packages.length===1?'pacote local':'pacotes locais'}</h2></div></div>
           <div className="panel">
             {api.db.imports?.some((r) => !r.total || r.result.includes('omitidas')) && (
               <details className="alerts">
@@ -863,14 +872,27 @@ function SearchBox({ value, set, hint }: { value: string; set: (s: string) => vo
     </div>
   )
 }
+type StudyCheckpoint = {
+  id:string; reps:number; deck:string; time:number; back:boolean
+  seed:string; rules:Rules; done:number; totals:Totals; quick:boolean
+}
+
 function Browse({
   api,
   applyGrade,
   review,
-  seed,
+  seed:initialSeed,
   focus,
   enter,
+  checkpoint,
+  restore:initialRestore,
+  quick,
+  empty,
 }: {
+  checkpoint: React.MutableRefObject<StudyCheckpoint|undefined>
+  restore?: StudyCheckpoint
+  quick: boolean
+  empty:()=>void
   api: Services
   applyGrade: (r: SavedGrade) => void
   review: boolean
@@ -879,6 +901,10 @@ function Browse({
   enter: (on: boolean) => void
 }) {
   const { db, msg, refresh } = api
+  // The live checkpoint changes as the user studies. Freeze only the entry
+  // route and the checkpoint used to open this instance.
+  const [seed]=useState(initialSeed)
+  const [restore]=useState(initialRestore)
   const [drawer, showDrawer] = useState(false)
   const [fixed, pinDrawer] = usePreference(db, review ? 'review-pin' : 'deck-pin', false)
   const [lookup, showLookup] = useState(false)
@@ -887,12 +913,12 @@ function Browse({
   const fromWork = seed.startsWith('work:') ? seed.slice(5) : ''
   const fromDeck = /^(deck|start):/.test(seed) ? seed.slice(seed.indexOf(':') + 1) : ''
   const [q, type] = useState(
-      fromCard || fromWork || fromDeck || (review && seed === 'all') || seed === 'new-only' ? '' : seed,
+      restore?.rules.q ?? (fromCard || fromWork || fromDeck || (review && seed === 'all') || seed === 'new-only' ? '' : seed),
     ),
-    [deck, filter] = useState(fromDeck),
-    [kind, category] = useState(''),
-    [state, stage] = useState(seed === 'new-only' ? 'Novo' : ''),
-    [work, origin] = useState(fromWork)
+    [deck, filter] = useState(restore?.rules.deck ?? fromDeck),
+    [kind, category] = useState(restore?.rules.kind ?? ''),
+    [state, stage] = useState(restore?.rules.state ?? (seed === 'new-only' ? 'Novo' : '')),
+    [work, origin] = useState(restore?.rules.work ?? fromWork)
   const opts = optionsFor(db, deck)
   const [entry, pick] = useState<(CardLocation & { selection?: Card[] }) | null>(null)
   const [grouped] = usePreference(db, 'groupTerms', true)
@@ -901,10 +927,12 @@ function Browse({
     [busy, lock] = useState(false)
   const [zoom, setZoom] = usePreference(db, 'card-zoom', 100)
   const sending = useRef(false)
-  const [done, count] = useState(0)
+  const [savedPosition, clearPosition] = useState(restore)
+  const [done, count] = useState(restore?.done ?? 0)
+  const [totals, setTotals] = useState<Totals>(() => restore?.totals ?? new Map())
   const [timeNow, tick] = useState(Date.now())
-  const [tag, tagBy] = useState(''),
-    [mistakes, errors] = useState(false)
+  const [tag, tagBy] = useState(restore?.rules.tag ?? ''),
+    [mistakes, errors] = useState(restore?.rules.mistakes ?? false)
   const [practice, free] = useState(false),
     [hits, score] = useState(0)
   const rules = { deck, kind, state, work, tag, mistakes, q }
@@ -928,7 +956,8 @@ function Browse({
     () => scheduled(db, list, timeNow, opts),
     [db, list, timeNow, deck],
   )
-  const available = focus && practice ? list.slice(done) : scheduledCards
+  const resumed = React.useMemo(() => resumeQueue(scheduledCards,savedPosition,timeNow),[scheduledCards,savedPosition,timeNow])
+  const available = focus && practice ? list.slice(done) : resumed ?? scheduledCards
   const queue =
     opts.limit && review ? available.slice(0, Math.max(0, opts.limit - (focus ? done : 0))) : available
   const item = queue[0]
@@ -949,7 +978,7 @@ function Browse({
   }, [item?.id, focus])
   React.useLayoutEffect(() => {
     if (focus) window.scrollTo(0, 0)
-    flip(false)
+    flip(!!item && !!resumed && !!savedPosition?.back)
     preview([])
     start.current = Date.now()
     op.current = crypto.randomUUID()
@@ -972,6 +1001,16 @@ function Browse({
       }
     }
   }, [item?.id, review, focus, practice])
+  useEffect(()=>{
+    if (!focus || practice) return
+    if (item) {
+      checkpoint.current = { id:item.id, deck:item.deck, reps:item.reps, time:Date.now(),
+        seed, rules, done, totals, back, quick }
+    } else {
+      checkpoint.current = undefined
+      if (quick && !done) empty()
+    }
+  },[focus,practice,item?.id,item?.reps,back,done,totals])
   useEffect(() => {
     if ((!entry && !lookup) || !focus || !review) return
     const opened = Date.now(),
@@ -1002,10 +1041,14 @@ function Browse({
         reps: item.reps,
         duration,
       })
+      clearPosition(undefined)
       if ('repeat' in saved) await refresh()
-      else applyGrade(saved)
+      else {
+        applyGrade(saved)
+        setTotals(t => recordResult(t,item.deck,grade))
+        count((d) => d + 1)
+      }
       flip(false)
-      count((d) => d + 1)
       tick(Date.now())
     } catch (e) {
       msg(notifyError(e))
@@ -1019,7 +1062,8 @@ function Browse({
       if (
         !review ||
         !focus ||
-        !item ||
+        (!item && e.key!=='Escape') ||
+        e.isComposing || e.defaultPrevented ||
         lookup ||
         document.querySelector('[role=dialog],[role=menu],.card-frame.customizing') ||
         e.target instanceof HTMLInputElement ||
@@ -1181,7 +1225,7 @@ function Browse({
           <h2>
             {queue.length
               ? num(queue.length) + (queue.length === 1 ? ' cartão disponível' : ' cartões disponíveis')
-              : 'Revisão em dia'}
+              : queueTitle(list.length,list.some(c=>eligible(c,db.instant,timeNow)),0)}
           </h2>
           {queue.length ? <div className="session-numbers"><QueueSummary total={queueCounts(queue,db,timeNow)}/></div> : <p>
             {db.instant && list.length
@@ -1201,6 +1245,8 @@ function Browse({
               className="primary"
               onClick={() => {
                 count(0)
+                setTotals(new Map())
+                clearPosition(undefined)
                 free(false)
                 enter(true)
               }}
@@ -1214,6 +1260,8 @@ function Browse({
               className="textbtn practice"
               onClick={() => {
                 count(0)
+                setTotals(new Map())
+                clearPosition(undefined)
                 score(0)
                 free(true)
                 enter(true)
@@ -1231,7 +1279,7 @@ function Browse({
       {review ? (
         <>
           {focus && (
-            <div className="review-focus">
+            <div className="review-focus ng-study">
               <div className="review-scroll" key={item?.id}>
                 {item ? (
                   <div key={item.id} className="review panel" style={{ zoom: zoom / 100 }}>
@@ -1253,6 +1301,7 @@ function Browse({
                             <button
                               disabled={busy}
                               key={n.grade}
+                              data-ng-default={i===0?'':undefined}
                               onClick={() => rate(n.grade)}
                               title={['','Não lembrei','Lembrei com dificuldade','Lembrei corretamente','Lembrei sem esforço'][n.grade]}
                             >
@@ -1298,7 +1347,7 @@ function Browse({
                                 />
                               )}
                             </div>
-                            <button className="primary" onClick={() => flip(true)}>
+                            <button data-ng-default="" className="primary" onClick={() => flip(true)}>
                               Mostrar resposta <kbd>Espaço</kbd>
                             </button>
                           </div>
@@ -1307,23 +1356,25 @@ function Browse({
                     )}
                   </div>
                 ) : (
-                  <div className="placeholder panel">
+                  <div className="placeholder panel ng-finish">
                     <Check />
                     <h2>
                       {practice
                         ? 'Revisão livre concluída'
-                        : available.length
+                        : done || available.length
                           ? 'Sessão concluída'
                           : 'Revisão em dia'}
                     </h2>
                     <p>
                       {practice
                         ? hits + ' acertos em ' + done + ' respostas. A agenda foi preservada.'
-                        : db.cards.length
-                          ? 'Nenhum cartão pendente para esta seleção.'
-                          : 'Abra uma obra para criar seu primeiro cartão.'}
+                        : done ? num(done) + (done===1?' resposta registrada':' respostas registradas')
+                        : db.cards.length ? 'Nenhum cartão pendente para esta seleção.' : 'Abra uma obra para criar seu primeiro cartão.'}
                     </p>
-                    <button className="primary" onClick={() => enter(false)}>
+                    {!!totals.size && <details><summary>Por baralho</summary>
+                      {[...totals].map(([name,r])=><div key={name}><b>{name}</b><span>{num(r.answers - r.again)} de {num(r.answers)} sem erro</span></div>)}
+                    </details>}
+                    <button data-ng-default="" className="primary" onClick={() => enter(false)}>
                       Concluir
                     </button>
                   </div>
@@ -1378,8 +1429,10 @@ function Browse({
     </>
   )
 }
+let progressPanelIndex = 0
 function Progress({ api, history }: { api: Services; history: () => void }) {
-  const [panel, to] = useState(0)
+  const [panel, to] = useState(progressPanelIndex)
+  useEffect(()=>{progressPanelIndex=panel},[panel])
   return (
     <>
       <div className="line wrap spread">
@@ -1390,19 +1443,31 @@ function Progress({ api, history }: { api: Services; history: () => void }) {
     </>
   )
 }
-function Settings({ api, seed, update }: {
+function Settings({ api, seed, update, route }: {
+  route: object
   api: Services
   seed: string
   update: ReturnType<typeof useDesktopUpdate>
 }) {
   const [saving, set] = useState(false)
-  const [panel, to] = useState<number>(() => initialPanel(seed))
+  const [panel,to]=usePanelState<number>(route,'panel',initialPanel(seed))
+  const [part,showPart]=usePanelState(route,'part',0)
+  const [dest,lastBackup]=useState('')
+  const [,Icon,label,caption]=preferences.find(row=>row[0]===panel) || preferences[0]
+  const sections:Record<number,string[]>={1:['Volume','Voz japonesa','Gravações'],3:['Armazenamento','Backup'],5:['Versão','Créditos'],6:['Motores','Acervo pessoal']}
+  function change(id:number,query:string){
+    to(id)
+    const sub=id===3 && /backup|copi|export/.test(query) || id===5 && /licen|credit/.test(query) || id===6 && /acervo|pessoal/.test(query)
+    showPart(id===1 ? (/grava|dicion/.test(query)?2:/voz|tts|voicevox/.test(query)?1:0) : sub?1:0)
+    window.scrollTo(0,0)
+  }
   async function backup() {
     try {
       const folder = await open({ directory: true })
       if (!folder) return
       set(true)
       const dest = await call<string>('backup', { folder })
+      lastBackup(dest)
       api.msg('Cópia salva em ' + dest)
     } catch (e) {
       api.msg(notifyError(e))
@@ -1411,22 +1476,29 @@ function Settings({ api, seed, update }: {
     }
   }
   return (
-    <div className="n-settings">
+    <div className="n-settings ops-settings">
       <div className="n-heading"><h1>Configurações</h1></div>
-      <SettingsNav panel={panel} choose={id=>{to(id);window.scrollTo(0,0)}} />
+      <SettingsNav panel={panel} choose={change} />
       <div className="settings-content stack" data-panel={panel} key={panel}>
+      <div className="ops-hero ops-topic">
+        <Icon aria-hidden/><div><small>{caption}</small><h2>{label}</h2></div>
+        {sections[panel] && <Modes label={label} items={sections[panel]} value={part} choose={showPart}/>}
+      </div>
       {panel === 0 && <AppearanceSettings />}
-      {panel === 1 && <><AudioLevels/><VoicePanel api={api}/><Pronunciation api={api} /></>}
+      {panel === 1 && <><div hidden={part!==0}><AudioLevels/></div><div hidden={part!==1}><VoicePanel api={api}/></div><div hidden={part!==2}><Pronunciation api={api} /></div></>}
       {panel === 2 && <IdentitySettings api={api} />}
       {panel === 8 && <CloudSync api={api} />}
-      {panel === 3 && <StoragePanel api={api} />}
+      {panel === 3 && <div hidden={part!==0}><StoragePanel api={api} /></div>}
       {panel === 3 && (
-        <section className="panel">
+        <section className="panel stack ops-backup" hidden={part!==1}>
           <h2><Database/> Backup de estudos</h2>
+          <div className="ops-path"><b>Este computador</b><ChevronRight/><span>Pasta de sua escolha</span></div>
+          <p>{api.db.cards.length.toLocaleString('pt-BR')} cartões · {api.db.reviews.length.toLocaleString('pt-BR')} revisões</p>
           <button className="primary" disabled={saving} onClick={backup}>
             <Database />
             {saving ? 'Copiando…' : 'Exportar cópia local'}
           </button>
+          {dest && <div role="status" className="ops-receipt">Última cópia nesta sessão · {dest}</div>}
           <p className="hint">
             Inclui a coleção SQLite e os anexos. Os índices dos dicionários e as obras completas ficam de
             fora.
@@ -1434,13 +1506,13 @@ function Settings({ api, seed, update }: {
         </section>
       )}
       {panel === 4 && <SchedulePanel api={api} />}
-      {panel === 6 && <ComponentManager api={api} />}
+      {panel === 6 && <ComponentManager api={api} personal={part===1} />}
       {panel === 9 && <WindowPreferences/>}
-      {panel === 5 && (
+      {panel === 5 && part === 0 && (
         <section className="panel stack about-nagi">
           <DesktopUpdate update={update} />
           </section>)}
-      {panel === 5 && (<section className="panel stack credits-nagi">
+      {panel === 5 && part === 1 && (<section className="panel stack credits-nagi">
           <h2>Componentes e atribuição</h2>
           <img width="96" src={new URL('./tmdb.svg', import.meta.url).href} alt="TMDB"/>
           <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
@@ -1597,7 +1669,11 @@ function App() {
       window.removeEventListener('focus', check)
     }
   }, [edgeMarker, focus, ready])
-  const [compactMenu, setCompactMenu] = useNavigationSize(db)
+  const selectedHome=useRef('')
+  const checkpoint=useRef<StudyCheckpoint|undefined>(undefined)
+  const direct=tab==='Revisão' && (seed==='quick' || seed==='resume' || seed.startsWith('start:'))
+  const paused=checkpoint.current
+  const restore=direct && (seed==='resume' || (seed==='quick' && paused?.quick)) ? paused : undefined
   const [libraryQuery, setLibraryQuery] = usePreference(db, 'library-filters-v2', libraryDefaults)
   const [storedPins, storePins] = usePreference<Pin[]>(db, 'pins', [])
   const pins = storedPins.filter(availablePin)
@@ -1612,7 +1688,7 @@ function App() {
   const explore = tab === 'Descobrir'
   const area = areaOf(tab)
   const PageIcon = nav.find(([name])=>name===tab)?.[1] ?? House
-  const peers = area === 'Biblioteca' ? tools : []
+
 
   const detail =
     tab === 'Biblioteca' && seed.startsWith('id:')
@@ -1625,10 +1701,15 @@ function App() {
   // Home and collection browsing use the same read-only projection. Detail
   // pages, editors and exports must receive the full collection.
   const scope=seed.startsWith('collection:')?seed.slice(11):'ready'
-  const immersion=React.useMemo(()=>db.works.filter(w=>available(w,scope)),[db.works,scope])
+  const passageStates=useRef(new Map<string,PassageState>())
+  if(tab==='Buscar frases'&&!passageStates.current.has(seed))passageStates.current.set(seed,{query:seed.startsWith('frases:')?seed.slice(7):''})
+  const shelfStates=useRef(new Map<string,ShelfState>())
+  const shelfKey=tab==='Biblioteca'&&!detail?seed:folder?'pasta:'+folder:''
+  if(!shelfStates.current.has(shelfKey))shelfStates.current.set(shelfKey,{})
   const overview = tab === 'Início' || (tab === 'Biblioteca' && !detail)
+  const [pendingPin,setPendingPin]=useState<Pin>()
   const waitingForCollection = !!db.homeTotals && !!(!overview || explore || w || add || bin || preparation ||
-    capture || finder || shortcutsOpen || log || moving || arranging || removal)
+    capture || finder || shortcutsOpen || log || moving || arranging || removal || pendingPin)
   useEffect(() => {
     if (!waitingForCollection) return
     fullCollection.current = true
@@ -1661,10 +1742,7 @@ function App() {
       prepare({ section: 'fila' })
       return
     }
-    const replace =
-      lateral({ tab, seed }, { tab: n, seed: query }) ||
-      (n !== tab && areaOf(n) === area && peers.includes(tab) && peers.includes(n)
-        && !seed.startsWith('pasta:') && !/^(id|pasta|franchise):/.test(query))
+    const replace = lateral({ tab, seed }, { tab: n, seed: query })
     if (at == null && n === 'Biblioteca' && query.startsWith('tipo:')) {
       setLibraryQuery({ ...libraryDefaults, section: query.slice(5) })
     }
@@ -1682,7 +1760,7 @@ function App() {
     } else if (at != null) point(at)
     if (!pinned && capture) toggleCapture(false)
     say('')
-    enter(false)
+    enter(n==='Revisão' && (query==='quick' || (query==='resume' && !!checkpoint.current)))
     setSeed(query)
     // A change of volume remounts the detail page. Keep its edition until
     // the user leaves the detail route or starts a different search.
@@ -1716,6 +1794,10 @@ function App() {
     go('Biblioteca', 'pasta:' + name)
   }
   const launch = (p: Pin) => {
+    if (db.homeTotals && /^(start|deck):/.test(p.seed)) {
+      setPendingPin(p)
+      return
+    }
     const name = p.seed.slice(p.seed.indexOf(':') + 1)
     const deck = deckGroups(db).groups.get(name)
     if (/^(start|deck):/.test(p.seed) && !deck) {
@@ -1731,8 +1813,64 @@ function App() {
     )
       enter(true)
   }
+  useEffect(()=>{
+    if(pendingPin && !db.homeTotals){
+      setPendingPin(undefined)
+      launch(pendingPin)
+    }
+  },[pendingPin,db.homeTotals])
+  const exitStudy=()=>{
+    if(direct && index)jump(index-1)
+    else enter(false)
+  }
+  function destination(key:string) {
+    if(key==='search')return showFinder(true)
+    if(key==='bin')return showBin('all')
+    if(key==='help')return shortcuts(true)
+    if(key==='pins')return customize(true)
+    if(key==='quick'){
+      if(!focus)go('Revisão',canResume()?'resume':'quick')
+      return
+    }
+    if(key==='resume')return go('Treinar',lastPractice()?.mode)
+    if(key.startsWith('pin-')){
+      const p=pins[Number(key.slice(4))]
+      if(p)launch(p)
+      return
+    }
+    const target=destinations[key]
+    if(target && (target!==tab || seed || focus))go(target)
+  }
+  const dispatchRef=useRef(destination)
+  dispatchRef.current=destination
+  useEffect(()=>{
+    if(!isTauri())return
+    const off=listen<string>('nagi-destination',({payload})=>dispatchRef.current(payload))
+    return ()=>{void off.then(fn=>fn())}
+  },[])
+  function canResume(){
+    const saved=checkpoint.current
+    if(!saved || saved.time<new Date().setHours(0,0,0,0))return false
+    const now=Date.now()
+    const opts=optionsFor(db,saved.rules.deck)
+    if(opts.limit && saved.done>=opts.limit)return false
+    const rows=filtered(db,saved.rules,now).filter(c=>!saved.seed.startsWith('card:')||c.id===saved.seed.slice(5))
+    return !!resumeQueue(scheduled(db,rows,now,opts),saved,now)
+  }
+  function central() {
+    if(!ready || waitingForCollection || document.querySelector('.grades button:disabled'))return
+    const last=lastPractice()
+    const due=db.homeTotals ? db.homeTotals.due+db.homeTotals.fresh : db.cards.some(c=>eligible(c,db.instant,Date.now()))
+    openHub({
+      area:Object.keys(destinations).find(k=>destinations[k]===area)||'',
+      dispatch:key=>dispatchRef.current(key),
+      resume:last?'Retomar '+activities[last.mode][0].toLowerCase():'',
+      review:!focus && due ? canResume()?'Retomar revisão':'Revisar agora' : '',
+      extras:[['bin','Lixeira'],['help','Teclado'],['pins','Atalhos'],...pins.map((p,i)=>['pin-'+i,p.label])]
+    })
+  }
   const commands = [
-    { name: compactMenu ? 'Expandir menu' : 'Recolher menu', keys: 'Ctrl Shift B', run: () => setCompactMenu(!compactMenu) },
+    { name: 'Central Nagi', keys:'Ctrl Shift B',run:central },
     { name: 'Lixeira', keys: '', run: () => showBin('all') },
     { name: 'Personalizar atalhos', keys: '', run: () => customize(true) },
     { name: 'Capturas da imersão', keys: 'Ctrl Shift C', run: () => toggleCapture(!capture) },
@@ -1746,6 +1884,7 @@ function App() {
       run: () => prepare({ section: 'audio' }),
     },
     { name: 'Fila e pastas monitoradas', keys: 'Ctrl Shift P', run: () => prepare({ section: 'fila' }) },
+    { name: 'Trechos',keys:'',run:()=>go('Biblioteca','frases') },
     { name: 'Pastas da coleção', keys: 'Ctrl Shift F', run: () => go('Biblioteca', 'pastas') },
     { name: 'Importar baralho do Anki', keys: '', run: () => go('Cartões', 'anki') },
     { name: 'Explorador de cartões', keys: 'Ctrl B', run: () => go('Cartões') },
@@ -1963,7 +2102,7 @@ function App() {
         <Folders api={api} visit={visit} create={() => editFolder({})} />
       ) : subsection === 'frases' ? (
         <>
-          <PassageSearch api={api} read={stage} seed={seed.startsWith('frases:') ? seed.slice(7) : ''} />
+          <PassageSearch api={api} read={stage} state={passageStates.current.get(seed)!} />
           {!db.works.some((w) => w.path) && <p>Adicione uma obra para pesquisar nas suas mídias.</p>}
         </>
       ) : (
@@ -1988,15 +2127,15 @@ function App() {
               </button>
             </div>
           )}
-          <HybridLibrary key={seed} api={folder||seed.startsWith('franchise:')?api:{...api,db:{...db,works:immersion}}} query={libraryQuery} change={setLibraryQuery} folder={folder}
+          <HybridLibrary key={seed} api={api} scope={scope} state={shelfStates.current.get(shelfKey)!} query={libraryQuery} change={setLibraryQuery} folder={folder}
             scopeControl={!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)}/>}
             manage={!folder && <><Playlists api={api}/><RefreshDossiers api={api}/></>}
             organize={ids=>editFolder({ids})}
             family={seed.startsWith('franchise:')?seed.slice(10):''}
             visit={id=>go('Biblioteca','franchise:'+id)}
             back={()=>index?jump(index-1):go('Biblioteca')}
-            menu={options} detail={openDetail} stage={stage} group={editGroup}
-            trash={()=>showBin('work')} add={adding} log={item=>record({w:item})}/>
+            menu={options} detail={openDetail} stage={w=>stage(w,true)} group={editGroup}
+            trash={()=>showBin('work')} add={adding}/>
         </>
       )}
     </>
@@ -2013,19 +2152,13 @@ function App() {
         video={!!w && ['Vídeo', 'Mangá', 'Novel'].includes(w.kind)}
         msg={msg}
         palette={() => showFinder(true)}
-        toggleNavigation={<NavigationToggle compact={compactMenu} toggle={() => setCompactMenu(!compactMenu)}/>}
+        central={central}
         navigation={<div className="n-context" data-tauri-drag-region>
           <span>{labelOf(area)}</span>
           {(detail || area !== tab) && <><ChevronRight/><b>{detail?.title || labelOf(tab)}</b></>}
         </div>}
       />
       <div className={'shell top-shell ' + (w ? 'readingmode' : focus ? 'focus' : '')}>
-        {!w && !focus && <Navigation active={area} compact={compactMenu}
-          items={primary.map(([name,icon,shortcut]) => ({
-            name, icon, shortcut, label: name === 'Configurações' ? 'Ajustes' : labelOf(name),
-            select: () => go(name),
-          }))}
-          bin={() => showBin('all')} help={() => shortcuts(true)}/>}
         {err ? (
           <div className="page error" role="alert">Não foi possível abrir o perfil. {err}
             <button className="secondary" onClick={()=>void refresh().catch(e=>error(notifyError(e)))}>Tentar novamente</button>
@@ -2033,10 +2166,10 @@ function App() {
         ) : !ready || waitingForCollection ? (
           <div className="page" role="status">Abrindo a coleção…</div>
         ) : w ? (
-          <Reader key={w.id} work={w} api={api} exit={() => read(null)} />
+          <Reader key={w.id} work={w} initialPosition={w.jumpTo} api={api} exit={() => read(null)} />
         ) : (
           <main className="page" data-space={tab} key={tab + nonce}>
-            {!focus && !detail && tab !== 'Configurações' && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
+            {!home && !focus && !detail && tab !== 'Biblioteca' && tab !== 'Buscar frases' && tab !== 'Configurações' && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
               <header className="heading">
                 <div>
                   <span className="page-emblem"><PageIcon /></span>
@@ -2047,42 +2180,13 @@ function App() {
                         : seed === 'packs'
                           ? 'Baralhos prontos'
                           : 'Buscar cartões'
-                      : tab === 'Biblioteca'
-                        ? 'Biblioteca'
-                        : labelOf(tab)}
+                      : labelOf(tab)}
                   </h1>
-                  {home && (
-                    <div className="date">
-                      <CalendarDays />
-                      {new Date().toLocaleDateString('pt-BR', {
-                        weekday: 'long',
-                        day: 'numeric',
-                        month: 'long',
-                      })}
-                    </div>
-                  )}
                 </div>
-                {!focus && peers.length > 0 && (
-                  <div className="local-tabs" aria-label={area}>
-                    {peers.map((n) => (
-                      <button key={n} aria-pressed={n === tab && scope!=='history'} onClick={() => go(n)}>
-                        {n==='Biblioteca'?<LibraryBig/>:n==='Pastas'?<FolderOpen/>:<SearchIcon/>}
-                        {n === 'Biblioteca' ? 'Coleção' : n}
-                      </button>
-                    ))}
-                    <button aria-pressed={scope==='history'} onClick={() => go('Biblioteca','collection:history')}><HistoryIcon /> Meu histórico</button>
-                  </div>
-                )}
                 {(tab === 'Cartões' || (area === 'Revisão' && !!seed)) && (
                   <button className="secondary" onClick={() => go('Revisão')}>
                     <ArrowLeft />
                     Baralhos
-                  </button>
-                )}
-                {(tab==='Biblioteca'||(home&&db.works.length>0)) && (
-                  <button className="primary" onClick={() => adding(true)}>
-                    <Plus />
-                    Adicionar obra
                   </button>
                 )}
               </header>
@@ -2090,7 +2194,7 @@ function App() {
             {tab === 'Descobrir' && <Explorer api={api} visit={openDetail} close={() => go('Biblioteca')} />}
             {tab === 'Treinar' && <Training api={api} mode={seed} go={mode => go('Treinar',mode)} />}
             {tab === 'Ferramentas' && (
-              <Studio api={api} section={seed || 'fila'} go={(id) => go('Ferramentas', id)}
+              <Studio route={history[index]} origin={origins.current[index]} api={api} section={seed || 'fila'} go={(id) => go('Ferramentas', id)}
                 detail={openDetail} openWork={stage} />
             )}
             {!focus && update.release?.downloaded && tab !== 'Configurações' && (
@@ -2100,7 +2204,8 @@ function App() {
                 </button>
               </div>
             )}
-            {home && <Home api={api} go={go} open={openDetail} stage={stage} now={clock} add={adding} />}
+            {home && <Home api={api} go={go} open={openDetail} stage={item=>stage(item,true)}
+              selected={selectedHome} now={clock} add={adding} review={()=>destination('quick')} />}
             {(tab === 'Biblioteca' || !!subsection) &&
               (detail ? (
                 <>
@@ -2129,7 +2234,8 @@ function App() {
             {tab === 'Cartões' && seed === 'web' && <WebCards api={api} />}
             {tab === 'Cartões' && seed === 'anki' && <Anki api={api} view={() => go('Cartões', '')} />}
             {tab === 'Revisão' && !seed && !focus && <ReviewHub api={api} go={go} now={clock}
-              start={() => enter(true)} />}
+              paused={canResume()?paused:undefined} resume={()=>go('Revisão','resume')}
+              start={deck=>{if(deck)go('Revisão','start:'+deck);enter(true)}} />}
             {tab === 'Cartões' && !['packs', 'web', 'anki'].includes(seed) && (
               <CardBrowser
                 key={seed}
@@ -2143,15 +2249,19 @@ function App() {
                 applyGrade={applyGrade}
                 api={api}
                 focus={focus}
-                enter={enter}
-                seed={seed || 'all'}
+                enter={on=>on?enter(true):exitStudy()}
+                quick={seed==='quick'||!!restore?.quick}
+                checkpoint={checkpoint}
+                restore={restore}
+                empty={()=>{move(items=>items.map((r,i)=>i===index?{tab:'Revisão',seed:''}:r));setSeed('');enter(false)}}
+                seed={restore?.seed || (seed==='quick'||seed==='resume'?'all':seed || 'all')}
                 key={tab}
                 review={tab === 'Revisão'}
               />
             )}
-            {tab === 'Imersão' && <Collection api={api} open={openDetail} resume={item=>stage(item,true)} seed={seed}/>}
+            {tab === 'Imersão' && <Collection api={api} open={openDetail} resume={item=>stage(item,true)} seed={seed} route={history[index]}/>}
             {tab === 'Progresso' && <Progress api={api} history={()=>go('Imersão')} />}
-            {tab === 'Configurações' && <Settings key={seed} api={api} seed={seed} update={update} />}
+            {tab === 'Configurações' && <Settings key={seed} route={history[index]} api={api} seed={seed} update={update} />}
           </main>
         )}
         <div id="study-panel" style={{ display: 'contents' }} />
@@ -2243,7 +2353,7 @@ function App() {
         }}
         find={!focus && !w ? (s) => go('Dicionários', s) : undefined}
         commands={() => showFinder(true)}
-        back={focus ? () => enter(false) : index > 0 ? () => jump(index - 1) : undefined}
+        back={focus ? exitStudy : index > 0 ? () => jump(index - 1) : undefined}
       />
       {help && (
         <Modal title="Atalhos de teclado" close={() => shortcuts(false)}>

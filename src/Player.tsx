@@ -93,10 +93,12 @@ export function Player({
       if (running && !hold) timer.current = window.setTimeout(() => hide(true), 2600)
     }
     reset()
+    window.addEventListener('nagi-wake-reader', reset)
     window.addEventListener('pointermove', reset)
     window.addEventListener('pointerdown', reset)
     window.addEventListener('keydown', reset)
     return () => {
+      window.removeEventListener('nagi-wake-reader', reset)
       window.removeEventListener('pointermove', reset)
       window.removeEventListener('pointerdown', reset)
       window.removeEventListener('keydown', reset)
@@ -134,7 +136,7 @@ export function Player({
     const handle = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented || e.isComposing ||
-        document.querySelector('[role=dialog],dialog[open],.minipop,[role=menu]') ||
+        document.querySelector('[role=dialog],dialog[open],.minipop,[role=menu],.reader[data-open-panel],.reader[data-utilities],.reader[data-preview]') ||
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||
@@ -320,7 +322,7 @@ export function Player({
           <button className="icon" aria-label="Voltar 5 segundos" onClick={() => seek(t - 5)}>
             <RotateCcw />
           </button>
-          <button className="startbtn" aria-label={running ? 'Pausar' : 'Reproduzir'} onClick={toggle}>
+          <button className="startbtn" data-ng-default aria-label={running ? 'Pausar' : 'Reproduzir'} onClick={toggle}>
             {running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
           </button>
           <button className="icon" aria-label="Avançar 5 segundos" onClick={() => seek(t + 5)}>

@@ -1,0 +1,340 @@
+body:has(.reader[data-ng-reader]) .toast {
+  top: min(154px, 25vh);
+  max-width: min(440px, 85vw);
+  pointer-events: none;
+}
+body:has(.reader[data-ng-reader]) .toast button {
+  pointer-events: auto;
+}
+/* The canvas keeps the user's paper colour. Controls sit on a separate plane. */
+.reader[data-ng-reader] {
+  --room-ink: #f6f7ff;
+  --room-hint: #c9c1fa;
+  --room-focus: #9bf6e8;
+  --room-glass: linear-gradient(116deg, #222943fa, #101527fc 78%);
+}
+.reader[data-ng-reader] .readtop {
+  align-items: center;
+  gap: clamp(4px, 0.6vw, 12px);
+  flex-wrap: nowrap;
+  color: var(--room-ink);
+  background: var(--room-glass);
+  border: 0;
+}
+.reader[data-ng-reader].video-room .readtop {
+  background: linear-gradient(180deg, #050815ed, #090e1d8c 52%, transparent);
+}
+.reader[data-ng-reader] .readtop > .grow {
+  min-width: 0;
+  flex: 1;
+  line-height: 1.35;
+}
+.reader[data-ng-reader] .readtop > .grow b {
+  display: block;
+  font-size: clamp(16px, 1.45vw, 23px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--room-ink);
+}
+.reader[data-ng-reader] .readtop > .grow small {
+  display: block;
+  color: var(--room-hint);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reader[data-ng-reader] .readtop > button:is(.icon, .secondary),
+.reader[data-ng-reader] .readtop .companion > .icon {
+  border: 1px solid #ffffff18;
+  background: #ffffff0e;
+  color: var(--room-ink);
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  min-height: 0;
+  min-width: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.reader[data-ng-reader] .readtop > button:is(.room-search, .room-japanese, .room-loop) {
+  width: auto;
+  gap: 9px;
+  border-radius: 22px;
+  padding: 0 15px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.reader[data-ng-reader] .readtop > button:is(:hover, .on, [aria-expanded='true'], [aria-pressed='true']),
+.reader[data-ng-reader] .readtop .companion > .icon:hover {
+  background: var(--room-hint);
+  color: #17162d;
+}
+.reader[data-ng-reader] .readtop > button svg {
+  width: 19px;
+  height: 19px;
+}
+.reader[data-ng-reader]
+  :is(.readtop, .transport, .passage-preview, .book-player, .reader-sheet, .reader-cues)
+  :is(button, select, input):focus-visible,
+.reader-search button:focus-visible {
+  outline: 3px solid var(--room-focus, #9bf6e8);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px #11183088;
+}
+.reader[data-ng-reader] .reader-utilities {
+  margin: 0;
+  inset: clamp(76px, 12vh, 122px) clamp(18px, 3vw, 58px) auto auto;
+  width: min(340px, 92vw);
+  max-height: 72vh;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 22px;
+  border: 1px solid #ffffff26;
+  background: var(--room-glass);
+  color: var(--room-ink);
+  box-shadow: 0 24px 70px #02041466;
+  text-shadow: none;
+}
+.reader[data-ng-reader] .reader-utilities:popover-open {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.reader-utilities strong {
+  font-size: 18px;
+  padding: 5px 10px 10px;
+}
+.reader[data-ng-reader] .reader-utilities label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--room-hint);
+}
+.reader[data-ng-reader] .reader-utilities :is(select, button.icon) {
+  background: #ffffff0b;
+  border: none;
+  width: 100%;
+  max-width: 100% !important;
+  min-height: 46px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  align-items: center;
+  border-radius: 13px;
+  padding: 9px 13px;
+  color: var(--room-ink);
+  font-size: 15px;
+}
+.reader[data-ng-reader] .reader-utilities select {
+  color-scheme: dark;
+  display: block;
+}
+.reader[data-ng-reader] .reader-utilities :is(button.icon, select):hover {
+  background: #ffffff22;
+}
+.reader[data-ng-reader] .reader-utilities option {
+  background: #171b31;
+}
+.reader[data-ng-reader] .readtop:has(:focus-visible),
+.reader[data-ng-reader][data-utilities] .readtop,
+.reader.video-room:has(.transport :focus-visible) .transport {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+}
+.reader.video-room .cinema .transport {
+  background: linear-gradient(0deg, #060918f7, #050a1777 58%, transparent);
+}
+.reader.video-room .transport .startbtn,
+.reader .book-player .book-play {
+  color: #111629;
+  background: #f2f4ff;
+  border-radius: 50%;
+  box-shadow: 0 4px 22px #0004;
+}
+.reader.video-room .transport .startbtn:hover,
+.reader .book-player .book-play:hover {
+  background: var(--room-focus);
+}
+.reader.video-room .cinema:not(.faded) .subline,
+.reader.video-room .cinema:has(.transport :focus-visible) .subline {
+  bottom: max(112px, calc(120px + var(--jp-lift, 0px)));
+}
+.reader.reading-room .readingtext.spotline .current {
+  border-radius: 12px;
+}
+.reader[data-ng-reader] .reader-sheet,
+.reader[data-ng-reader] .reader-cues,
+.minipop .lexpane {
+  border-radius: 20px;
+  box-shadow: 0 16px 48px #03071833;
+}
+.reader[data-ng-reader] > .passage-preview {
+  background: var(--room-glass);
+  color: var(--room-ink);
+  border: none;
+}
+.reader[data-ng-reader] .preview-descriptor span {
+  background: #9bf6e81f;
+  color: var(--room-focus);
+}
+.reader[data-ng-reader] .passage-actions button {
+  border-radius: 24px;
+}
+.reader[data-ng-reader] .passage-actions button:not(.primary) {
+  color: var(--room-ink);
+  background: #ffffff0e;
+  border-color: #ffffff29;
+}
+.reader[data-ng-reader] .passage-actions button.primary {
+  background: var(--room-ink);
+  color: #14172a;
+}
+.reader[data-ng-reader] .passage-actions button:hover {
+  color: #14172a;
+  background: var(--room-focus);
+}
+.reader[data-ng-reader] .manga-bar {
+  background: var(--room-glass);
+  color: var(--room-ink);
+  border-radius: 32px;
+  border: 1px solid #ffffff21;
+  padding: 8px 14px;
+  box-shadow: 0 12px 34px #080a1850;
+}
+.reader[data-ng-reader] .manga-bar button {
+  color: var(--room-ink);
+  border-radius: 23px;
+}
+.reader[data-ng-reader] .manga-bar button:is(:hover, [aria-pressed='true']) {
+  background: var(--room-hint);
+  color: #101426;
+}
+.reader[data-ng-reader] .manga-bar button:focus-visible {
+  outline: 3px solid var(--room-focus);
+}
+.jp-part {
+  font-size: clamp(15px, 1.35vw, 20px);
+  line-height: 1.55;
+  color: var(--dim);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.jp-hits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.jp-hits .scene-hit {
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 13px;
+}
+.jp-hits .scene-hit b {
+  max-width: 36%;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.jp-hits .scene-hit .grow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-hits .scene-hit .tag {
+  flex: none;
+}
+.jp-hits .scene-hit:hover {
+  background: var(--active);
+}
+.jp-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.jp-pager small {
+  color: var(--dim);
+}
+@media (max-width: 920px) {
+  .jp-hits {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.jp-pager .passage-pages,
+.reader-search .passage-pages {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.reader-search .reader-results {
+  max-height: 46vh;
+  scroll-padding: 6px;
+}
+.reader-search .reader-results button[role='option'] {
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.reader-search .reader-results button[role='option'] > span {
+  font-size: clamp(17px, 1.4vw, 22px);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.reader-search .reader-search-meta {
+  flex-wrap: wrap;
+}
+.minipop .lexpane .lextop {
+  border-radius: 18px 18px 0 0;
+}
+.minipop .lexpane .mine-choice {
+  border-radius: 0 0 18px 18px;
+}
+.minipop .lexpane footer button.primary {
+  border-radius: 22px;
+}
+@media (max-width: 1060px) {
+  .reader[data-ng-reader] .readtop > button:is(.room-search, .room-japanese, .room-loop) {
+    width: 42px;
+    padding: 0;
+    gap: 0;
+  }
+  .reader[data-ng-reader] .readtop > button:is(.room-search, .room-japanese, .room-loop) span,
+  .reader .preview-results span {
+    display: none;
+  }
+}
+@media (max-width: 790px) {
+  .reader[data-ng-reader] .readtop > button:is(.icon, .secondary),
+  .reader[data-ng-reader] .readtop .companion > .icon {
+    width: 34px;
+    height: 34px;
+  }
+  .reader[data-ng-reader] .readtop > svg {
+    display: none;
+  }
+  .reader[data-ng-reader] > .passage-preview {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .reader[data-ng-reader] .passage-actions {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader[data-ng-reader] :is(.readtop, .subline, .transport) {
+    transition: none;
+  }
+}

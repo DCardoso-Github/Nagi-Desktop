@@ -86,6 +86,25 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
   const timer=useRef<number | undefined>(undefined)
   const cache=useRef(new Map<string,Result[]>())
   const [looking, setLooking]=useState(false)
+  const [page,setPage]=useState(0)
+  const pageSize=8
+  const pages=Math.ceil(list.length/pageSize)
+  function backToFeed(){
+    query('')
+    schedule('')
+    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.hub-tile[aria-current=true]')?.focus({preventScroll:true}))
+  }
+  useEffect(()=>{
+    if(!list.length)return
+    function escape(event:KeyboardEvent){
+      if(event.key!=='Escape'||event.isComposing||document.querySelector('dialog[open],[role=dialog]'))return
+      event.stopPropagation()
+      event.preventDefault()
+      backToFeed()
+    }
+    window.addEventListener('keydown',escape,true)
+    return ()=>window.removeEventListener('keydown',escape,true)
+  },[list])
   useEffect(()=>()=>{sequence.current++; window.clearTimeout(timer.current)},[])
   function schedule(value:string, source=provider, immediate=false){
     const id=++sequence.current, term=value.trim()
@@ -94,6 +113,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
     setLooking(false)
     msg('')
     results([])
+    setPage(0)
     if(!term||composing.current||!enabled(api)||busy)return
     const cached=cache.current.get(key)
     if(cached){present(cached);return}
@@ -249,8 +269,17 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
         . A busca envia o título consultado. Seu progresso fica neste dispositivo.
       </p>}
       {notice && <p className="hint">{notice}</p>}
+      {!!list.length && <div className="hub-results-head">
+        <button type="button" onClick={backToFeed}>← Voltar aos destaques</button>
+        <span role="status">{list.length} {list.length===1?'resultado':'resultados'}</span>
+        {pages>1 && <nav aria-label="Páginas da busca">
+          <button type="button" aria-label="Página anterior" disabled={page===0} onClick={()=>setPage(page-1)}>‹</button>
+          <span aria-live="polite">{page+1} / {pages}</span>
+          <button type="button" aria-label="Próxima página" disabled={page+1>=pages} onClick={()=>setPage(page+1)}>›</button>
+        </nav>}
+      </div>}
       <div className="find-grid">
-        {list.map((m) => {
+        {list.slice(page*pageSize,(page+1)*pageSize).map((m) => {
           const Icon = iconOf(m.kind)
           const exists = api.db.works.some((w) => {
             const a = meta(w)
@@ -299,7 +328,6 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
       </div>
     </section>}
     <div hidden={!!list.length}><DiscoverFeed api={api} visit={visit}/></div>
-    {!!list.length && <button className="textbtn" onClick={()=>{results([]);msg('');query('')}}>← Voltar aos destaques</button>}
     </>
   )
 }

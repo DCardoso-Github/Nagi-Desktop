@@ -1,4 +1,5 @@
 // Run after npm run build. Uses a temporary browser profile and an in-memory bridge.
+import { zipSync } from 'fflate'
 import { chromium } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
@@ -9,6 +10,8 @@ const page = await browser.newPage({ viewport: { width: 1366, height: 860 } })
 page.setDefaultTimeout(5500)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+const pages = zipSync({'01.png':pixel,'02.png':pixel})
 const demo = {
   cards: ['日本語', '日本語::N2', 'イマージョン'].map((deck, i) => ({
     id: 'c' + i,
@@ -76,15 +79,67 @@ await page.addInitScript((fixture) => {
     db.settings.push({ key, value })
   }
 
+  const stageTest = location.search.startsWith('?stage')
+  if(stageTest){
+    const episode = { ...db.works[0], kind:'Vídeo', title:'僕のヒーローアカデミア 第7期', part:2, position:231,
+      path:'local.mp4', playback:{duration:1430} }
+    db.works=[episode,{...episode,id:'next',part:3,position:0,added:Date.now()+1,path:'next.mp4'},
+      {...db.works[0],id:'book',title:'戯言シリーズ',part:7}]
+    db.cards=location.search.includes('empty') ? [] : Array.from({length:23},(_,i)=>({
+      ...db.cards[0], id:'c'+i, reps:2, stability:1, term:'語'+i
+    }))
+  }
+  if(location.search==='?stage-grid'){
+    const sample=db.works[0]
+    db.works=Array.from({length:14},(_,i)=>({...sample,id:'series-'+i,title:'星の旅 '+String(i).padStart(2,'0')+' 第1期 第1話',part:1,changed:100-i}))
+    db.works.push({...db.works.at(-1),id:'season2',title:'星の旅 13 第2期 第1話',changed:2})
+    db.sessions=[]
+  }
+  const readerCase=new URLSearchParams(location.search).get('reader')
+  if(readerCase==='manga')Object.assign(db.works[0],{kind:'Mangá',path:'sample.cbz',title:'テスト 第1巻'})
+  if(readerCase==='video')Object.assign(db.works[0],{kind:'Vídeo',path:'sample.mp4',title:'テスト 第1期 第1話',position:2})
+  if(readerCase==='narrated'){
+    // Eight seconds of silent PCM for the real HTML audio clock in the reader.
+    const sample=new Uint8Array(44+64000)
+    sample.set(Uint8Array.from(atob(fixture.audio['clip.wav'].split(',')[1]),c=>c.charCodeAt(0)))
+    sample.fill(128,44)
+    const sizes=new DataView(sample.buffer)
+    sizes.setUint32(4,sample.length-8,true)
+    sizes.setUint32(40,sample.length-44,true)
+    fixture.audio['reading.wav']=URL.createObjectURL(new Blob([sample],{type:'audio/wav'}))
+  }
+  const callbacks=[]
+  let state
+  window.seeks=[]
   window.db = db
   window.actions = []
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-    transformCallback: () => 1,
+    transformCallback: fn => callbacks.push(fn),
     unregisterCallback: () => {},
-    invoke: async (cmd, { action, payload: p } = {}) => {
-      if (cmd === 'plugin:event|listen') return 1
+    invoke: async (cmd, { action, payload: p, event, handler } = {}) => {
+      if (cmd === 'plugin:event|listen') {
+        if(event==='mpv-state')state=callbacks[handler-1]
+        return 1
+      }
+      if(readerCase==='video'&&action==='mpv'&&!p.tile){
+        const emit=(name,value)=>state?.({payload:{key:p.key,name,value}})
+        if(p.op==='start'){emit('duration',180);emit('time-pos',p.time)}
+        if(p.op==='pause')emit('pause',p.value)
+        if(p.op==='time'){window.seeks.push(p.value);emit('time-pos',p.value)}
+        return true
+      }
+      if(readerCase==='video'&&action==='openWork')return {path:'sample.mp4',
+        linked:Array.from({length:12},(_,i)=>({s:1+i*10,e:8+i*10,body:'星を見た。'+(i+1)}))}
+      if(readerCase==='narrated'&&action==='annotations')return {
+        audio:'reading.wav',chapters:[],pages:[],items:[{field:'sync',value:JSON.stringify([
+          {s:0,e:3,body:'強い風が吹く。'},{s:4,e:7,body:'今日は晴れ。'}
+        ])}]}
+      if(readerCase==='manga'&&action==='openWork')return {path:'sample.cbz'}
+      if(readerCase==='manga'&&action==='pageLayout')return null
+      if(readerCase==='manga'&&action==='annotations')return {items:[],pages:[{number:1,body:'夕方'}],chapters:[]}
+      if (action==='levels')return [{term:'強い',reading:'つよい',level:'N4'}]
       if (cmd === 'plugin:dialog|open')return window.nextFile||'C:/samples/Stars - 04.mkv'
       if(action==='explore'){
         ;(window.queries??=[]).push(p.query)
@@ -103,12 +158,23 @@ await page.addInitScript((fixture) => {
       if (action==='addWork'){window.downloadImport=p;return 'new-video'}
       if (action==='identify'&&p.work==='new-video'){window.linkedVideo=p;return true}
       window.actions.push(action)
+      if (action === 'instant') return null
+      if (action === 'jlpt') return {grammar:[],words:[]}
       if (action === 'snapshot') return structuredClone(db)
+      if(action==='readerWindow'){window.readerRequest=p;return true}
+      if(stageTest && action==='mpv' && p.tile)await new Promise(resolve=>setTimeout(resolve,400))
+      if(stageTest && action==='homeSummary')return structuredClone({...db,due:db.cards.length,fresh:0,answers:[]})
       if (action === 'homeSummary') return structuredClone({ ...db, due: 2, fresh: 1, answers: [] })
       if(action==='stream'){
         if(p.op==='feed'){
           const work={id:271,title:{native:'星の旅',romaji:'A trip'},type:'ANIME',countryOfOrigin:'JP',isAdult:false,episodes:145,studios:{nodes:[{name:'Studio A'}]},duration:24,genres:['Drama'],startDate:{year:2026,month:4,day:6}}
-          return {season:{media:[work,...(p.page===2?[{...work,id:272}]:[])],pageInfo:{hasNextPage:p.page===1}},manga:{media:[{...work,id:99,type:'MANGA',episodes:null,title:{native:'空の旅'}}]},releases:{airingSchedules:[{airingAt:Date.now()/1000-5,episode:4,media:work},{airingAt:Date.now()/1000+3600,episode:5,media:work}]}}
+          if(window.simulateFeedOutage)throw Error('Feed offline')
+          if(p.year===2019){
+            if(p.season==='WINTER')await new Promise(resolve=>setTimeout(resolve,360))
+            const media=Array.from({length:16},(_,i)=>({...work,id:600+i,title:{native:p.season+' '+(i+1)},genres:i%2?['Drama']:['Action']}))
+            return {season:{media}}
+          }
+          return {season:{media:[work,...(p.page===2?[{...work,id:272,title:{native:'月の道'}}]:[])],pageInfo:{hasNextPage:p.page===1}},manga:{media:[{...work,id:99,type:'MANGA',episodes:null,title:{native:'空の旅'}}]},releases:{airingSchedules:[{airingAt:Date.now()/1000-5,episode:4,media:work},{airingAt:Date.now()/1000+3600,episode:5,media:work}]}}
         }
         if(p.op==='nyaa'&&p.manga){
           window.mangaRequest=p
@@ -132,14 +198,23 @@ await page.addInitScript((fixture) => {
         for(const op of p.ops)setting('v02:'+op.id, JSON.stringify(op))
       }
       if (action === 'setting') setting(p.key, p.value)
+      if (action === 'grade')return {...p,stamp:Date.now(),due:Date.now()+86400000,stability:2}
       if (action === 'preview')
         return (window.grades || [1, 3]).map((grade) => ({ grade, delay: 60 * grade }))
+      if (action === 'annotations') return { items: [], pages: [], chapters: [] }
       if (action === 'openWork') return { path: 'local.txt', content: '強い風が吹く。\n今日は晴れ。' }
       if (action === 'capture') {
+        if(window.failClip)throw Error('Recorte de teste indisponível.')
         db.examples.push({ ...p, id: 'captured' })
         return { card: p.card, example: 'captured' }
       }
       if (action === 'library') {
+        if(p.op==='passageIndex')return [{work:'sandbox'},{work:'next'},{work:'book'}]
+        if(p.op==='find')return [
+          {body:'底上げする',work:'sandbox',position:39.25,line:2,online:1},
+          {body:'底上げ',work:'next',position:50,line:3,online:0},
+          {body:'底上げ',work:'book',position:885,line:0,online:1}
+        ].filter(x=>p.ids.includes(x.work)&&x.body.includes(p.query)).slice(p.offset,p.offset+p.limit)
         if (p.op==='next')return null
         if (p.op==='scan')return false
         if (p.op==='reset')return 0
@@ -182,6 +257,11 @@ const shot = async (name) => {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
   return page.screenshot({ path: out + '/' + name + '.png' })
 }
+const hub = async key=>{
+  await page.locator('.ng-brand').click()
+  if(['dict','train','cards','review','progress'].includes(key))await page.locator('.ng-hub [data-dest=study]').click()
+  await page.locator('.ng-hub [data-dest="'+key+'"]').click()
+}
 const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
 const key = (key) => page.keyboard.press(key)
 const stable = () =>
@@ -189,13 +269,51 @@ const stable = () =>
 try {
   await page.route('https://nagi.invalid/**', async (route) => {
     const name = new URL(route.request().url()).pathname.slice(1) || 'index.html'
+    if(name==='sample.cbz')return route.fulfill({body:Buffer.from(pages),contentType:'application/zip'})
     if (!/^(?:assets\/[-.A-Za-z0-9_]+|index\.html)$/.test(name)) return route.abort()
     return route.fulfill({ path: 'dist/' + name })
   })
   await page.goto('https://nagi.invalid/')
 
-  await page.locator('[data-origin=playsandbox]').first().waitFor()
-  await click('Descobrir')
+  await page.locator('[data-origin=home-play]').waitFor()
+  const untouched = await stable()
+  await shot('stage')
+  await page.locator('.ng-review').click()
+  await page.locator('.front button.primary').waitFor()
+  // Wake with A already down, then hold a second press across the card flip.
+  await page.evaluate(()=>{
+    const pad={connected:true,axes:[0,0],buttons:Array.from({length:16},(_,i)=>({pressed:i===0}))}
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]})
+    window.setPad=i=>pad.buttons.forEach((b,n)=>b.pressed=i===n)
+    window.dispatchEvent(new Event('gamepadconnected'))
+  })
+  const pressPad=async i=>{
+    await page.evaluate(n=>window.setPad(n),i)
+    await page.waitForTimeout(100)
+  }
+  await page.waitForTimeout(140)
+  assert.ok(await page.locator('.front button.primary').isVisible())
+  await pressPad(-1)
+  await pressPad(0)
+  await page.locator('.grades button').first().waitFor()
+  await page.waitForTimeout(440)
+  assert.ok(await page.locator('.grades').isVisible())
+  assert.equal(await page.evaluate(()=>window.actions.includes('grade')),false)
+  await pressPad(-1)
+  await pressPad(9)
+  await page.locator('dialog.ng-hub').waitFor()
+  await pressPad(-1)
+  await page.evaluate(()=>{
+    delete navigator.getGamepads
+    window.dispatchEvent(new Event('gamepaddisconnected'))
+  })
+  await shot('central')
+  await key('Escape')
+  assert.ok(await page.locator('.grades').isVisible())
+  await key('Escape')
+  await page.locator('[data-origin=home-play]').waitFor()
+  assert.equal(await stable(),untouched)
+  await hub('discover')
   await shot('catalogo')
   await page.getByLabel('Ano do anime').selectOption('2020')
   await page.locator('[data-quarter="3"]').click()
@@ -204,9 +322,34 @@ try {
   await page.locator('[data-quarter="0"][aria-pressed="true"]').waitFor()
   await page.locator('[data-hub=more]').click()
   assert.equal(await page.locator('[data-band=season] .hub-tile').count(),2)
+  await page.locator('.hub-tile').first().focus()
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.locator('.hub-tile[aria-current=true] b').innerText(),await page.locator('.hub-tile b').nth(1).innerText())
+  assert.equal(await page.locator('.hub-focus h2').innerText(),await page.locator('.hub-tile b').nth(1).innerText())
   await page.locator('[data-hub=prevSeason]').click()
   await page.locator('[data-hub=nextSeason]').click()
   assert.equal(await page.locator('[data-band=season] .hub-tile').count(),2)
+  await page.getByLabel('Ano do anime').selectOption('2019')
+  await page.locator('[data-quarter="1"]').click()
+  await page.locator('.hub-focus h2').filter({hasText:'SPRING 1'}).waitFor()
+  await page.waitForTimeout(440)
+  assert.equal(await page.locator('.hub-focus h2').innerText(),'SPRING 1')
+  await page.locator('.hub-tile').first().focus()
+  await page.keyboard.press('End')
+  assert.equal(await page.locator('.hub-focus h2').innerText(),'SPRING 16')
+  await page.locator('[data-filter=manga]').click()
+  await page.locator('[data-filter=season]').click()
+  assert.equal(await page.locator('.hub-focus h2').innerText(),'SPRING 16')
+  await page.getByLabel('Filtrar por gênero').selectOption('Drama')
+  await page.locator('.hub-tile').first().focus()
+  await page.keyboard.press('PageDown')
+  const selectedTitle=await page.locator('.hub-focus h2').innerText()
+  assert.equal(selectedTitle,'SPRING 14')
+  await page.evaluate(()=>window.simulateFeedOutage=true)
+  await page.locator('[data-hub=refresh]').click()
+  await page.locator('.hub-stamp').filter({hasText:'Sem conexão'}).waitFor()
+  assert.equal(await page.locator('.hub-focus h2').innerText(),selectedTitle)
+  await page.evaluate(()=>window.simulateFeedOutage=false)
   await page.locator('[data-hub=today]').click()
   const finder=page.getByLabel('Buscar por título')
   await finder.dispatchEvent('compositionstart')
@@ -245,7 +388,7 @@ try {
   assert.deepEqual(await page.evaluate(()=>[window.downloadImport.kind,window.linkedVideo.local.chapter,window.downloadImport.title]),['Mangá',3,'空の旅 第3話'])
   await page.evaluate(()=>window.nextFile='')
   await page.keyboard.press('Escape')
-  await page.locator('[data-filter=all]').click()
+  await page.locator('[data-filter=recent]').click()
   await page.locator('.hub-strip.wide .hub-tile').first().click()
   assert.equal(await page.locator('.hub-strip.wide .hub-tile').count(),1)
   await page.locator('dialog .stream-meta').filter({hasText:'Studio A'}).waitFor()
@@ -267,6 +410,8 @@ try {
   assert(await page.locator('input[aria-label=Episódio]').isDisabled())
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
+  await page.locator('[data-filter=saved]').click()
+  assert.equal(await page.locator('[data-band=saved] .hub-tile').count(),1)
   await page.getByRole('heading',{name:'Ver depois'}).waitFor()
   await page.locator('.hub-pending summary').click()
   await page.locator('[data-resume]').click()
@@ -286,8 +431,24 @@ try {
   const imported=await page.evaluate(()=>[window.downloadImport.subtitle,window.linkedVideo.local.episode,window.linkedVideo.result.key])
   assert.deepEqual(imported,['C:/samples/Stars.srt',4,'anilist:271'])
   await page.keyboard.press('Escape')
-  await click('Biblioteca')
-  await click('Meu histórico')
+  await hub('library')
+  await hub('immersion')
+  await page.locator('.im-level').waitFor()
+  await shot('imersao')
+  await page.locator('.im-pair [data-words=saved]').click()
+  await page.locator('.im-dialog[open]').waitFor()
+  await page.getByLabel('Filtrar palavras').fill('sem resultado')
+  await page.locator('.im-chips').filter({hasText:'Nenhuma palavra corresponde'}).waitFor()
+  await page.getByLabel('Filtrar palavras').fill('')
+  await page.locator('.im-chips span').first().waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.im-dialog[open]').waitFor({state:'detached'})
+  await page.locator('[data-lens="1"]').click()
+  assert.equal(await page.locator('.im-level').isVisible(),false)
+  await page.locator('.im-recent').waitFor()
+  await page.locator('[data-lens="2"]').click()
+  await page.locator('.im-distribution').waitFor()
+  await page.locator('.im-tabs button').nth(1).click()
   await page.locator('[data-cv=new]').click()
   await page.locator('dialog [name=title]').fill('青空テスト')
   await page.locator('dialog [name=unit]').selectOption('Episódio')
@@ -336,8 +497,13 @@ try {
   await page.locator('.ds-panel').filter({hasText:'Bones'}).waitFor()
   await page.locator('.ds-navigation .work-return').click()
   await page.locator('.ds-parts .is-current').filter({hasText:'Nº 114'}).waitFor()
-  await page.locator('.ds-parts article').nth(24).waitFor()
-  assert.equal(await page.locator('.ds-parts article').count(),25)
+  const partsPager=page.locator('.ds .ng-pagination select')
+  await partsPager.waitFor()
+  assert.ok(await page.locator('.ds-parts article').count()<=12)
+  await partsPager.selectOption({index:(await partsPager.locator('option').count())-1})
+  await page.locator('.ds-parts article').last().filter({hasText:'第25話'}).waitFor()
+  await page.locator('[data-ds=now]').click()
+  await page.locator('.ds-parts .is-current').waitFor()
   await page.getByText('MyAnimeList · Anime #49918',{exact:false}).last().waitFor()
   await shot('episodios')
   assert.equal(await page.locator('[data-ds=spoilers]').count(),0)
@@ -348,9 +514,9 @@ try {
   await click('Explorar obra')
   await page.locator('.ds-panel').filter({hasText:'Bones'}).waitFor()
   assert.equal(await page.getByText(/Arquivos e fontes|Créditos e edições/).count(),0)
-  await click('Início')
+  await hub('home')
   const before = await stable()
-  await click('Revisar')
+  await hub('review')
   await shot('review')
   await page.locator('.titlebar button[aria-label*=Tema]').first().click()
   await shot('review-theme')
@@ -438,30 +604,229 @@ try {
 
   assert.equal(await page.evaluate(() => actions.includes('grade')), false)
   await time('ajustes', async () => {
-    await click('Ajustes')
+    await hub('settings')
     await page.getByRole('searchbox', { name: 'Filtrar ajustes' }).fill('Revisão')
     await page.locator('.n-rail button').filter({ hasText: 'Memória e intervalos' }).first().waitFor()
   })
-  await click('Início')
-  await page.locator('[data-origin=playsandbox]').first().waitFor()
+  await hub('home')
+  await page.locator('[data-origin=home-play]').waitFor()
   await time('retomar', async () => {
-    await page.locator('[data-origin=playsandbox]').first().click()
+    await page.locator('[data-origin=poster-sandbox]').click()
+    await page.locator('[data-origin=home-play]').click()
     await page.locator('.reader [data-character]').first().waitFor()
+  })
+  await time('prévia na obra', async () => {
+    const search=page.getByRole('button',{name:'Buscar na obra',exact:true})
+    await search.click()
+    await page.locator('.scene-find input').fill('晴れ')
+    await page.locator('.reader-results [role=option]').filter({hasText:'今日は'}).click()
+    await page.locator('.preview-descriptor').filter({hasText:'Trecho 2'}).waitFor()
+    await shot('leitor-previa')
+    await page.getByRole('button',{name:'Voltar aos resultados'}).click()
+    assert.equal(await page.locator('.scene-find input').inputValue(),'晴れ')
+    await shot('leitor-busca')
+    await key('Escape')
+    await page.getByRole('button',{name:'Voltar à leitura'}).click()
+    await page.locator('.reader .readtop small').filter({hasText:'Trecho 1'}).waitFor()
+    await page.getByRole('button',{name:'Mais opções da obra'}).click()
+    await page.locator('.reader-utilities:popover-open').waitFor()
+    await key('ArrowDown')
+    await shot('leitor-opcoes')
+    await key('Escape')
+    await page.locator('.reader-utilities').waitFor({state:'hidden'})
+    await page.getByRole('button',{name:'Aparência do leitor'}).click()
+    await page.locator('.reader-sheet').waitFor()
+    await key('ArrowRight')
+    assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('.reader-sheet')),true)
+    await key('Escape')
+    await page.locator('.reader-sheet').waitFor({state:'hidden'})
+    assert.doesNotMatch(await page.locator('body').innerText(), /Cannot read properties/)
+    await shot('leitor-novel')
+    await click('Japonês da obra')
+    await page.locator('.jp-part').waitFor()
+    await page.locator('.scene-stats').waitFor()
+    await shot('leitor-japones')
+    await key('Escape')
   })
   await time('consultar', async () => {
     await page.locator('.reader [data-character]').first().hover()
     await key('Shift')
     await page.locator('.minipop').waitFor()
   })
+  await page.locator('.mine-choice').filter({hasText:'Acepção 1'}).waitFor()
+  await shot('leitor-consulta')
+  await page.evaluate(()=>{window.failClip=true})
+  await click('Adicionar cartão')
+  await page.locator('.minipop [role=alert]').waitFor()
+  assert.equal(await page.locator('.mine-choice').innerText().then(text=>text.includes('Acepção 1')),true)
+  await page.evaluate(()=>{window.failClip=false})
   await time('criar', async () => {
     await click('Adicionar cartão')
-    await page.waitForFunction(() => actions.includes('capture'))
+    await page.waitForFunction(() => db.examples.some(x=>x.id==='captured'))
+    const added=await page.evaluate(()=>db.examples.filter(x=>x.id==='captured'))
+    assert.equal(added.length,1)
+    assert.match(added[0].definition,/力がある/)
+    assert.doesNotMatch(added[0].definition,/丈夫だ/)
   })
+  await page.goto('https://nagi.invalid/?reader=narrated')
+  await page.locator('[data-origin=home-play]').click()
+  await page.waitForFunction(()=>document.querySelector('.book-player audio')?.duration===8)
+  await page.locator('.book-player audio').evaluate(a=>{a.currentTime=1.25})
+  await click('Buscar na obra')
+  await page.locator('.scene-find input').fill('晴れ')
+  await page.locator('.reader-results [role=option]').click()
+  await page.waitForFunction(()=>document.querySelector('.book-player audio').currentTime===4)
+  await click('Voltar à leitura')
+  await page.waitForFunction(()=>document.querySelector('.book-player audio').currentTime===1.25)
+  await shot('leitor-narracao')
+  await page.goto('https://nagi.invalid/?reader=manga')
+  await page.locator('[data-origin=home-play]').click()
+  await page.locator('.manga-bar [title="Ampliar"]').click()
+  await shot('leitor-manga')
+  await click('Buscar na obra')
+  await page.locator('.scene-find input').fill('夕方')
+  await page.locator('.reader-results [role=option]').click()
+  await page.locator('.preview-descriptor').filter({hasText:'Página 2'}).waitFor()
+  await click('Voltar à leitura')
+  await page.locator('.manga-bar button').filter({hasText:'120%'}).waitFor()
+  await page.goto('https://nagi.invalid/?reader=video')
+  await page.locator('[data-origin=home-play]').click()
+  await page.locator('.cinema .subline').filter({hasText:'星'}).waitFor()
+  await shot('leitor-video')
+  if(await page.locator('.startbtn[aria-label=Reproduzir]').count())await click('Reproduzir')
+  await page.locator('.cinema.faded').waitFor()
+  assert.ok(await page.locator('.cinema .subline').isVisible())
+  await page.mouse.move(200,220)
+  await page.locator('.cinema.faded').waitFor({state:'hidden'})
+  await click('Pausar')
+  await click('Ajustes de reprodução')
+  await page.locator('.reader-sheet').waitFor()
+  const seeksBefore=await page.evaluate(()=>seeks.length)
+  await key('ArrowRight')
+  assert.equal(await page.evaluate(()=>seeks.length),seeksBefore)
+  await key('Escape')
+  await click('Buscar na obra')
+  await page.locator('.scene-find input').fill('星')
+  await click('Próximos resultados')
+  await page.locator('.reader-results [role=option]').first().click()
+  await page.waitForFunction(()=>seeks.at(-1)===51)
+  await click('Voltar aos resultados')
+  await page.locator('#passage-5[aria-selected=true]').waitFor()
+  await key('Escape')
+  await click('Voltar à leitura')
+  await page.waitForFunction(()=>seeks.at(-1)===2)
+  // Local-only resume, including an out-of-order frame and an empty queue.
+  await page.goto('https://nagi.invalid/?stage')
+  await page.locator('[data-origin=poster-sandbox]').waitFor()
+  const checkpoint=await stable()
+  assert.equal(await page.locator('.ng-review strong').innerText(),'23')
+  assert.match(await page.locator('.ng-copy').innerText(),/7ª TEMPORADA/i)
+  assert.match(await page.locator('.ng-copy').innerText(),/Episódio 2/)
+  await page.waitForFunction(()=>window.actions.includes('mpv'))
+  await key('ArrowRight')
+  await page.locator('[data-origin=poster-book][aria-pressed=true]').waitFor()
+  await page.waitForTimeout(500)
+  assert.equal(await page.locator('.ng-scene').count(),0)
+  await key('ArrowLeft')
+  await page.locator('.ng-review').click()
+  await page.locator('.front button.primary').waitFor()
+  await key('Escape')
+  await page.locator('[data-origin=poster-sandbox][aria-pressed=true]').waitFor()
+  assert.match(await page.locator('.ng-point').innerText(),/3:51/)
+  assert.equal(await stable(),checkpoint)
+  // Only the dispatch to a separate window uses the native transport in this test.
+  await page.evaluate(()=>{window.isTauri=true})
+  await page.locator('[data-origin=home-play]').click()
+  await page.waitForFunction(()=>window.readerRequest?.id==='sandbox')
+  assert.deepEqual(await page.evaluate(()=>[window.readerRequest.play,window.db.works[0].position]),[true,231])
+  await page.evaluate(()=>{window.isTauri=false})
+  await hub('library')
+  await page.locator('.ng-pick').first().waitFor()
+  assert.equal(await page.locator('.ng-pick').count(),2)
+  await page.getByLabel('Buscar na biblioteca').fill('僕の')
+  await page.locator('.ng-pick').filter({hasText:'僕の'}).waitFor()
+  await shot('grade')
+  await hub('search')
+  await page.getByPlaceholder('Buscar obras, palavras e comandos').fill('底上げ')
+  await page.getByText('Trechos com “底上げ”').click()
+  await page.locator('.ng-hits button').nth(2).waitFor()
+  assert.equal(await page.locator('.ng-hits button:disabled').count(),1)
+  await page.evaluate(()=>{window.isTauri=true})
+  await page.locator('.ng-hits button').first().click()
+  await page.waitForFunction(()=>window.readerRequest?.position===39.25)
+  await page.locator('.ng-fields select').first().selectOption('Novel')
+  await page.locator('.ng-hits button').filter({hasText:'Trecho 1'}).click()
+  await page.waitForFunction(()=>window.readerRequest?.id==='book'&&window.readerRequest?.position===0)
+  assert.equal(await stable(),checkpoint)
+  await shot('trechos')
+  await page.goto('https://nagi.invalid/?stage-grid')
+  await page.locator('.ng-brand').waitFor()
+  await hub('library')
+  const filter=page.getByLabel('Buscar na biblioteca')
+  await filter.fill('星の旅')
+  await page.locator('.ng-formats button').filter({hasText:'Vídeos'}).click()
+  await page.locator('.ng-pagination button').last().click()
+  const family=page.locator('.ng-pick').filter({hasText:'2 temporadas'})
+  await family.click()
+  assert.equal(await page.locator('.ng-pick').count(),2)
+  await page.locator('.ng-pick').first().focus()
+  await key('ArrowRight')
+  assert.match(await page.locator('.ng-pick:focus').innerText(),/Temporada 2/)
+  await key('Enter')
+  await page.locator('.ep-hero').waitFor()
+  await page.locator('.chrome[aria-label="Voltar"]').click()
+  await page.locator('.ng-pick:focus').filter({hasText:'Temporada 2'}).waitFor()
+  await page.getByRole('button',{name:'Voltar à coleção'}).click()
+  await page.locator('.ng-pick:focus').filter({hasText:'2 temporadas'}).waitFor()
+  assert.equal(await filter.inputValue(),'星の旅')
+  assert.equal(await page.locator('.ng-pagination select').inputValue(),'1')
+  assert.equal(await page.locator('.ng-formats [aria-pressed=true]').innerText(),'Vídeos')
+  await page.goto('https://nagi.invalid/?study')
+  await hub('review')
+  await page.locator('[data-origin="deck:日本語"]').click()
+  await page.locator('.ng-day h2').filter({hasText:'日本語'}).waitFor()
+  await click('Começar revisão')
+  await page.locator('.front').waitFor()
+  await key('Space')
+  await page.locator('.grades button').last().waitFor()
+  await key('Escape')
+  await page.locator('.ng-resume').click()
+  await page.locator('.grades button').last().waitFor()
+  await key('2')
+  await page.locator('.ng-finish summary').click()
+  assert.match(await page.locator('.ng-finish').innerText(),/1 de 1 sem erro/)
+  await shot('session-complete')
+  await click('Concluir')
+  await hub('cards')
+  await page.locator('.ng-word-list>button').nth(1).click()
+  await shot('term')
+  await click('Gerenciar lista')
+  await page.getByLabel('Selecionar página').check()
+  await click('Explorar termos')
+  await click('Gerenciar lista')
+  assert.equal(await page.locator('.browser-results tbody :checked').count(),3)
+  await shot('manage-selection')
+  await hub('progress')
+  await page.locator('.study-levels button').last().click()
+  await shot('goal')
+  await page.locator('.study-counts button').first().click()
+  await page.getByLabel('Estado de estudo').selectOption('2')
+  await click('Histórico de imersão')
+  await page.locator('.chrome[aria-label="Voltar"]').click()
+  await page.getByLabel('Estado de estudo').waitFor()
+  assert.equal(await page.getByLabel('Estado de estudo').inputValue(),'2')
+  await page.goto('https://nagi.invalid/?stage-empty')
+  await page.locator('.ng-review').waitFor()
+  assert.match(await page.locator('.ng-review').innerText(),/Em dia/)
+  await page.locator('.ng-review').click()
+  await click('Gerenciar')
+  assert.equal(await page.locator('.front,.grades').count(),0)
   assert.deepEqual(errors, [])
   console.log('V01 · duração em ms com ponte simulada', timings)
 } catch (e) {
+  console.error(e,errors)
   console.error(
-    (await page.locator('body').innerText()).slice(0, 450),
+    (await page.locator('body').innerText().catch(()=>'')).slice(0, 450),
     await page.evaluate(() => [db.works, actions.slice(-8)]),
     timings,
     errors,

@@ -1,9 +1,10 @@
+import {pageWindow, pager} from './catalogWindow.js'
 import {dayAt, totals} from './collectionV2.js'
 import {mountCollection} from './collectionView.js'
 import {storyIndex, resumeOf} from './franchises.js'
 import {cached, identify, pack} from './dossier.js'
 import {genreName, glyph} from './dossierView.js'
-import {periodStart, recommendations, summarize, textMeter, vocabulary, weightedLevel} from './immersionLibrary.js'
+import {periodStart, recommendations, summarize, textMeter, vocabulary, weightedLevel, levelDistribution} from './immersionLibrary.js'
 
 const esc = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const number = n=>n.toLocaleString('pt-BR')
@@ -71,6 +72,9 @@ export function mountImmersion(root, api, state={}){
     root.querySelector('.im-tools select').onchange=e=>{
       state.days=+e.target.value
       state.year=state.month=''
+      state.pages={}
+      state.chosenDay=''
+      state.recentAt=0
       draw()
       root.querySelector('.im-tools select').focus({preventScroll:true})
     }
@@ -90,24 +94,36 @@ export function mountImmersion(root, api, state={}){
     const todayStats=days.get(today())
     const min=Math.floor((todayStats?.seconds||0)/60)
     const goal=Number(api.goal)||30
-    pane.innerHTML='<div class="im-top"><section class="im-lead">'+
+    const lenses=['Resumo','Por obra','Perfil e sugestões']
+    pane.innerHTML='<nav class="im-lenses" aria-label="Analisar imersão">'+lenses.map((name,i)=>
+      '<button type="button" data-lens="'+i+'">'+name+'</button>').join('')+'</nav>'+
+      '<div class="im-top" data-view="0"><section class="im-lead">'+
       (lead?poster(lead):'<span class="im-motif" aria-hidden="true">凪</span>')+
       '<div><small>'+glyph('clock')+(lead?'Última sessão · '+esc(first.story.format):'Sua jornada')+'</small>'+
       (lead?'<h2 lang="ja">'+esc(first.story.title)+'</h2><p>'+esc(lead.title===first.story.title?lead.progress:lead.title)+'</p>'+
-        '<button type="button" data-open>'+glyph(local(lead)?'book':'grid')+(local(lead)&&!lead.archived?'Retomar':'Ver ficha')+'</button>'+
+        '<button type="button" data-open data-ng-default>'+glyph(local(lead)?'book':'grid')+(local(lead)&&!lead.archived?'Retomar':'Ver ficha')+'</button>'+
         '<button type="button" data-detail="0">Meu estudo '+glyph('right')+'</button>':
         '<h2>'+(since?'Sem sessões no período':'Sua primeira obra')+'</h2><p>Abra uma obra da biblioteca ou registre uma sessão na estante.</p>'+
-        '<button type="button" data-shelf>'+glyph('plus')+' Registrar na estante</button>')+
+        '<button type="button" data-shelf data-ng-default>'+glyph('plus')+' Registrar na estante</button>')+
       '</div></section><section class="im-card im-rhythm">'+title('trend','Últimos 7 dias')+
       '<div class="im-goal"></div><div class="im-week"></div></section></div>'+
-      '<div class="im-totals">'+amount('Tempo de imersão',duration(report.seconds))+amount('Dias ativos',report.active)+amount('Revisões',report.reviews)+
+      '<div class="im-totals" data-view="0">'+amount('Tempo de imersão',duration(report.seconds))+amount('Dias ativos',report.active)+amount('Revisões',report.reviews)+
       amount('Caracteres lidos',report.chars)+amount('Páginas de mangá',report.pages)+'</div>'+
-      '<div class="im-pair"><section class="im-card">'+title('book','Vocabulário')+'<div class="im-words">'+strip(words)+'</div></section>'+
+      '<div class="im-pair" data-view="0"><section class="im-card">'+title('book','Vocabulário')+'<div class="im-words">'+strip(words)+'</div></section>'+
       '<section class="im-card">'+title('spark','Dificuldade média')+'<div class="im-level"></div></section></div>'+
-      '<div class="im-columns"><section class="im-list">'+title('clock','Obras recentes')+'<div class="im-recent"></div></section>'+
-      '<section class="im-card im-genres">'+title('film','Gêneros mais consumidos')+'<div></div></section></div>'+
-      '<section class="im-list im-recs">'+title('spark','Para sua próxima sessão')+'<div></div></section>'+
+      '<section class="im-list" data-view="1"><div class="im-row-head">'+title('clock','Obras recentes')+
+        '<nav class="im-pager" aria-label="Páginas de obras"></nav></div><div class="im-recent"></div></section>'+
+      '<div class="im-pair" data-view="2"><section class="im-card im-genres">'+title('film','Gêneros mais consumidos')+'<div></div></section>'+
+        '<section class="im-card">'+title('trend','Tempo por nível')+'<div class="im-distribution"></div></section></div>'+
+      '<section class="im-list im-recs" data-view="2">'+title('spark','Para sua próxima sessão')+'<div></div></section>'+
       '<dialog role="dialog" aria-labelledby="im-dialog-heading" class="im-dialog"></dialog>'
+    function switchView(index){
+      state.lens=index
+      for(const b of pane.querySelectorAll('[data-lens]'))b.setAttribute('aria-pressed',String(+b.dataset.lens===index))
+      for(const panel of pane.querySelectorAll('[data-view]'))panel.hidden=+panel.dataset.view!==index
+    }
+    for(const b of pane.querySelectorAll('[data-lens]'))b.onclick=()=>switchView(+b.dataset.lens)
+    switchView(state.lens||0)
     function week(){
       const reviews=!!state.reviewChart
       const sum=reviews?number(todayStats?.reviews||0)+' revisões':number(min)+' min'
@@ -132,29 +148,44 @@ export function mountImmersion(root, api, state={}){
         '<button type="button" aria-label="Fechar" data-close>'+glyph('close')+'</button></div>'+
         '<div class="im-dialog-body">'+(row?'<p>'+esc(group.format)+' · '+(metric(totals(row.rows))||'Sem duração registrada')+'</p>':'')+
         '<div class="im-words">'+strip(bank)+'</div><p>'+({saved:'Termos únicos dos exemplos salvos no período.',queried:'Últimas consultas deste aparelho, enquanto o histórico estiver ativo.',mastered:'Termos salvos no período que você domina hoje.'})[selected]+'</p>'+
-        '<div class="im-chips"></div><button type="button" class="im-more">Mostrar mais palavras</button>'+
-        (group?'<h3>Partes estudadas</h3><div class="im-parts">'+partIds.map((id,i)=>'<button type="button" data-part="'+i+'"><strong lang="ja">'+esc(byId.get(id).title)+'</strong><small></small></button>').join('')+'</div>':'')+
+        '<div class="im-row-head"><input type="search" aria-label="Filtrar palavras" placeholder="Palavra ou leitura" maxlength="120">'+
+        '<nav class="im-pager" aria-label="Páginas de palavras"></nav></div><div class="im-chips"></div>'+
+        (group?'<div class="im-row-head"><h3>Partes estudadas</h3><nav class="im-pager" aria-label="Páginas de partes"></nav></div><div class="im-parts"></div>':'')+
         '<details><summary>Como estimamos o nível</summary><p>Usamos a faixa do JLPT que cobre 90% das ocorrências identificadas no texto local. São necessárias pelo menos 50 ocorrências e 15 palavras distintas, com cobertura mínima de 25% da amostra. '+
         'A cobertura pessoal indica a proporção do vocabulário que você já domina.</p></details></div>'
       const entriesPane=$('.im-chips')
-      let cursor=0
-      const more=$('.im-more')
-      more.onclick=()=>{
-        const batch=entries.slice(cursor,cursor+60)
-        cursor+=batch.length
-        entriesPane.insertAdjacentHTML('beforeend',batch.map(w=>'<span lang="ja">'+esc(w.term)+(w.reading&&w.reading!==w.term?'<small>'+esc(w.reading)+'</small>':'')+'</span>').join(''))
-        if(!cursor)entriesPane.textContent='Nenhuma palavra neste grupo.'
-        more.hidden=cursor>=entries.length
+      const search=modal.querySelector('input[type=search]')
+      let matches=entries
+      function fillWords(at=0){
+        const view=pageWindow(matches.length,at,24)
+        entriesPane.innerHTML=matches.slice(view.start,view.end).map(w=>'<span lang="ja">'+esc(w.term)+
+          (w.reading&&w.reading!==w.term?'<small>'+esc(w.reading)+'</small>':'')+'</span>').join('')
+        if(!matches.length)entriesPane.textContent=entries.length?'Nenhuma palavra corresponde à busca.':'Nenhuma palavra neste grupo.'
+        pager(modal.querySelector('.im-pager'),view,fillWords)
       }
-      more.onclick()
+      search.hidden=!entries.length
+      search.oninput=()=>{
+        const term=search.value.normalize('NFKC').trim()
+        matches=term?entries.filter(w=>[w.term,w.reading].some(t=>t?.normalize('NFKC').includes(term))):entries
+        fillWords()
+      }
+      fillWords()
+      function fillParts(at=0){
+        const view=pageWindow(partIds.length,at,5)
+        const parts=modal.querySelector('.im-parts')
+        parts.innerHTML=partIds.slice(view.start,view.end).map((id,i)=>'<button type="button" data-part="'+(view.start+i)+'"><strong lang="ja">'+esc(byId.get(id).title)+'</strong><small></small></button>').join('')
+        parts.querySelectorAll('[data-part]').forEach(b=>{
+          const id=partIds[+b.dataset.part]
+          b.dataset.work=id
+          b.onclick=()=>{modal.close();api.open(byId.get(id))}
+        })
+        pager(parts.previousElementSibling.querySelector('nav'),view,fillParts)
+        updateParts()
+      }
+      if(group)fillParts()
       modal.querySelectorAll('[data-words]').forEach(b=>{
         b.setAttribute('aria-pressed',String(b.dataset.words===selected))
         b.onclick=()=>detail(row,b.dataset.words)
-      })
-      modal.querySelectorAll('[data-part]').forEach((b,i)=>{
-        const id=partIds[i]
-        b.dataset.work=id
-        b.onclick=()=>{modal.close();api.open(byId.get(id))}
       })
       modal.querySelector('[data-close]').onclick=()=>modal.close()
       if(!modal.open)modal.showModal()
@@ -173,25 +204,31 @@ export function mountImmersion(root, api, state={}){
       $('[data-open]').onclick=()=>local(lead)&&!lead.archived?api.resume(lead):api.open(lead)
       $('[data-detail]').onclick=()=>detail(first)
     }else $('[data-shelf]').onclick=()=>{state.mode='Estante';draw()}
-    let limit=5
     function fillRecent(){
+      const view=pageWindow(recent.length,state.recentAt,5)
+      state.recentAt=view.start
       const target=$('.im-recent')
-      target.innerHTML=recent.slice(0,limit).map(({story,rows,last},i)=>{
+      target.innerHTML=recent.slice(view.start,view.end).map(({story,rows,last},i)=>{
         const count=words.byStory.get(story.key)?.saved.size||0
-        return '<button type="button" data-detail="'+i+'">'+poster(byId.get(last.work))+
+        return '<button type="button" data-detail="'+(view.start+i)+'">'+poster(byId.get(last.work))+
           '<span><strong lang="ja">'+esc(story.title)+'</strong><small>'+esc([story.format,metric(totals(rows)),count===1?'1 palavra':count+' palavras'].filter(Boolean).join(' · '))+
           '</small></span><b></b>'+glyph('right')+'</button>'
-      }).join('')+(recent.length>limit?'<button type="button" class="im-more">Mais obras</button>':'')
+      }).join('')
       if(!recent.length)target.textContent='As obras aparecem aqui após a primeira sessão.'
       target.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>detail(recent[+b.dataset.detail]))
-      if(recent.length>limit)target.querySelector('.im-more').onclick=()=>{limit+=10;fillRecent();levels()}
+      pager($('.im-list .im-pager'),view,at=>{state.recentAt=at;fillRecent();levels()})
     }
     function levels(){
       const {mean,duration:seconds,total}=weightedLevel(report.consumed,profiles)
       const status=mean?'≈ N'+Math.round(mean):pending?'Analisando…':'Sem estimativa'
       $('.im-level').innerHTML='<strong>'+status+'</strong><small>'+(seconds?percent(seconds/total)+' do tempo com nível estimado · '+duration(seconds):
         pending?'Lendo amostras locais':'Falta tempo registrado com texto suficiente.')+'</small>'+
-        '<small>Média ponderada pelo tempo de cada parte.</small>'
+        '<small>Média das obras ponderada pelo tempo de cada parte. Não mede sua proficiência.</small>'
+      const distribution=levelDistribution(report.consumed,profiles)
+      $('.im-distribution').innerHTML=seconds ? distribution.map(([level,value])=>
+        '<div><b>'+level+'</b><progress value="'+value+'" max="'+total+'"></progress><small>'+duration(value)+'</small></div>').join('')+
+        '<small>'+percent(seconds/total)+' do tempo classificado. Veja a amostra em Por obra.</small>' :
+        pending?'Analisando amostras…':'Não há tempo com texto suficiente para classificar.'
       $('.im-recent').querySelectorAll('[data-detail]').forEach(b=>{
         const row=recent[+b.dataset.detail], p=profiles.get(row.last.work)
         const estimate=weightedLevel(row.rows,profiles)
@@ -214,7 +251,16 @@ export function mountImmersion(root, api, state={}){
       if(!report.ranking.length)lines.textContent='Registre tempo em obras com gêneros identificados para ver suas preferências.'
       const target=$('.im-recs > div')
       const list=recommendations(candidates,report.ranking,profiles,lead?.id).slice(0,3)
-      target.innerHTML=list.map(({work,story,reason})=>'<button type="button">'+poster(work)+'<span><strong lang="ja">'+esc(story.title)+'</strong><small>'+esc(reason)+'</small></span></button>').join('')
+      // A suggestion must not move while the user is about to open it.
+      if(target.contains(document.activeElement)){
+        target.onfocusout=()=>queueMicrotask(()=>{if(live()&&!target.contains(document.activeElement))choices()})
+        return list
+      }
+      target.innerHTML=list.map(({work,story,reason})=>{
+        const p=profiles.get(work.id)
+        const note=[reason,p?.level?'≈ '+p.level:''].filter(Boolean).join(' · ')
+        return '<button type="button">'+poster(work)+'<span><strong lang="ja">'+esc(story.title)+'</strong><small>'+esc(note)+'</small></span></button>'
+      }).join('')
       if(!list.length)target.textContent='Adicione outra obra à biblioteca para receber sugestões.'
       target.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>api.open(list[i].work))
       return list

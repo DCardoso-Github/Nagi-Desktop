@@ -1,0 +1,800 @@
+/* The collection and franchise use the same grid and a stable amount of space. */
+.shell.top-shell main.page:has(> .ng-catalog),
+body[data-page='library'] #app:has(.ng-catalog) {
+  padding: 0;
+  margin: 0;
+  max-width: none;
+  display: block;
+  width: 100%;
+}
+body[data-page='library'] #app > .stack:has(.ng-catalog) {
+  gap: 0;
+}
+.titlebar:has(+ .top-shell .ng-catalog),
+body:is([data-page='library'], [data-page='passages']) > header {
+  background: #0b1020;
+  color: #fafaff;
+  border-color: transparent;
+  --ink: #fafaff;
+  --line: #ffffff36;
+  --dim: #d4dbed;
+  --hover: #ffffff19;
+}
+body:is([data-page='library'], [data-page='passages']) > header :is(#brand, #theme, #settings) {
+  color: #fafaff;
+}
+.ng-catalog {
+  --fg: #fafbff;
+  --shade: #c4cce3;
+  --edge: #ffffff25;
+  --pill: #ffffff0e;
+  --accent-ng: #a2ffeb;
+  --inset: clamp(24px, 4.7vw, 108px);
+  --sgap: clamp(14px, 1.45vw, 32px);
+  --shelf-bar: var(--bar-h, 58px);
+  --budget: calc(100vh - var(--shelf-bar) - 236px);
+  min-height: calc(100vh - var(--shelf-bar));
+  min-height: calc(100dvh - var(--shelf-bar));
+  padding: clamp(21px, 3.3vh, 44px) var(--inset) 16px;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 2.4vh, 30px);
+  isolation: isolate;
+  position: relative;
+  min-width: 0;
+  color: var(--fg);
+  background:
+    radial-gradient(ellipse at 76% 10%, #28365d, transparent 64%),
+    linear-gradient(140deg, #10162c, #0b1020 70%);
+}
+.ng-catalog,
+.ng-catalog * {
+  box-sizing: border-box;
+}
+.ng-sky,
+.ng-sky img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+}
+.ng-sky img {
+  object-fit: cover;
+  object-position: center 30%;
+  filter: blur(70px);
+  opacity: 0.15;
+}
+.ng-shelf-head,
+.ng-shelf-line,
+.ng-formats,
+.ng-search,
+.ng-pagination,
+.ng-catalog .ng-format-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ng-catalog .ng-shelf-head {
+  display: flex;
+  position: static;
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  gap: 14px;
+  min-height: 0;
+  height: auto;
+}
+.ng-catalog .ng-shelf-head h1 {
+  margin: 0;
+  min-width: 0;
+  max-width: 60%;
+  color: var(--fg);
+  font:
+    800 clamp(28px, 2.8vw, 50px)/1.24 'Manrope Variable',
+    Manrope,
+    sans-serif;
+  letter-spacing: -0.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ng-catalog .ng-shelf-head small {
+  color: var(--shade);
+  font-size: 0.93rem;
+  font-weight: 600;
+}
+.ng-spacer {
+  flex: 1;
+}
+.ng-catalog :is(.ng-shelf-head, .ng-shelf-line, .ng-pagination) :is(button, select),
+.ng-catalog .ng-search,
+.ng-catalog .ng-empty button,
+.ng-pagination :is(button, select) {
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  background: var(--pill, #ffffff0e);
+  color: var(--fg, inherit);
+  border-radius: 60px;
+  border: 1px solid var(--edge, #ffffff2a);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  gap: 9px;
+  padding: 0 16px;
+  font:
+    650 0.94rem/1.2 'Manrope Variable',
+    Manrope,
+    sans-serif;
+  cursor: pointer;
+}
+.ng-catalog :is(.ng-shelf-head, .ng-shelf-line) button svg,
+.ng-catalog .ng-search svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.ng-catalog :is(.ng-shelf-head, .ng-shelf-line) button.ng-white {
+  background: #fbfbff;
+  color: #161a32;
+  border-color: transparent;
+}
+.ng-catalog .ng-shelf-head label.ng-search {
+  display: flex;
+  flex-flow: row nowrap;
+  cursor: text;
+  width: clamp(210px, 25vw, 370px);
+  height: 44px;
+  justify-content: flex-start;
+}
+.ng-catalog .ng-search input {
+  flex: 1;
+  min-width: 96px;
+  width: 100%;
+  height: 38px;
+  font: inherit;
+  color: inherit;
+  box-shadow: none !important;
+  padding: 0;
+  min-height: 36px;
+  background: none;
+  outline: 0 !important;
+  margin: 0;
+  border: 0;
+}
+.ng-catalog .ng-search input::placeholder {
+  color: var(--shade);
+  opacity: 0.92;
+}
+.ng-catalog .ng-search:focus-within {
+  outline: 2px solid var(--accent-ng);
+}
+.ng-shelf-grid > .ng-tile-work .ng-pick:hover .ng-caption b {
+  color: #fafbff;
+}
+.ng-catalog .ng-tile-work .ng-check {
+  pointer-events: none;
+}
+.ng-catalog .ng-shelf-line .ng-formats button {
+  padding: 0 14px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--shade);
+}
+.ng-catalog .ng-shelf-line .ng-formats button[aria-pressed='true'] {
+  background: #c9c0ff;
+  color: #231c49;
+}
+.ng-catalog .ng-shelf-line select,
+.ng-catalog .ng-pagination select {
+  appearance: auto;
+  max-width: 190px;
+  background-image: none;
+}
+.ng-catalog select option,
+.ng-pagination select option {
+  background: #171d34;
+  color: #fff;
+}
+.ng-catalog .ng-shelf-line button:hover,
+.ng-catalog .ng-shelf-head button:hover,
+.ng-pagination button:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.ng-catalog .ng-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--shade);
+}
+.ng-filter-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 18px;
+  padding-block: 14px;
+}
+.ng-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--shelf-cols), minmax(0, 1fr));
+  gap: var(--sgap);
+  min-width: 0;
+  padding-top: 4px;
+}
+.ng-catalog .ng-tile-work {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  display: block;
+  background: none;
+  isolation: isolate;
+  border: none;
+  padding: 0;
+  border-radius: 18px;
+  box-shadow: none;
+}
+.ng-catalog .ng-tile-work button.ng-pick {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 0;
+  height: auto;
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  white-space: normal;
+  border: none;
+  box-shadow: none;
+  min-width: 0;
+  max-width: none;
+  cursor: pointer;
+  border-radius: 16px;
+}
+.ng-catalog .ng-cover {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  isolation: isolate;
+  border-radius: clamp(13px, 1.25vw, 24px);
+  height: clamp(
+    135px,
+    calc((var(--budget) + var(--sgap)) / var(--shelf-rows) - 66px - var(--sgap)),
+    33vw
+  );
+  box-shadow: 0 10px 26px #0206125e;
+  background: linear-gradient(140deg, #534a9b, #1f274b);
+}
+.ng-catalog .ng-cover :is(.work-art, .book-jacket, img, .cover) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+  object-fit: cover;
+  object-position: 50% 27%;
+  font:
+    800 3.6rem/1.2 'Yu Mincho',
+    serif;
+  color: white;
+  margin: 0;
+  max-height: none;
+  aspect-ratio: auto;
+}
+.ng-cover:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #0307195e, transparent 32%, transparent 63%, #05071966);
+  pointer-events: none;
+}
+.ng-catalog .ng-cover i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 5px;
+  background: var(--accent-ng);
+  z-index: 2;
+}
+.ng-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 60px);
+  padding: 7px 10px;
+  background: #0b1020d9;
+  backdrop-filter: blur(14px);
+  color: #fff;
+  font-size: clamp(11px, 0.86vw, 15px);
+  font-weight: 750;
+  line-height: 1.2;
+  border-radius: 10px;
+}
+.ng-tag svg {
+  width: 15px;
+  height: 15px;
+}
+.ng-catalog .ng-caption {
+  display: grid;
+  text-align: left;
+  gap: 4px;
+  padding: 12px 2px 0;
+  width: 100%;
+  min-width: 0;
+}
+.ng-catalog .ng-caption :is(b, small) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ng-catalog .ng-caption b {
+  font-size: clamp(15px, 1.15vw, 21px);
+  line-height: 1.4;
+  color: var(--fg);
+  font-weight: 750;
+}
+.ng-catalog .ng-caption small {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--shade);
+  font-weight: 500;
+}
+.ng-catalog .ng-tile-work :is(button.ng-options, button.ng-play, .ng-check) {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-width: 0;
+  min-height: 0;
+  line-height: 1;
+  font-size: 20px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #ffffff3d;
+  border-radius: 50%;
+  color: #fff;
+  background: #0e1124c9;
+  backdrop-filter: blur(12px);
+  box-shadow: none;
+  cursor: pointer;
+}
+.ng-catalog .ng-tile-work button.ng-play {
+  top: auto;
+  bottom: 70px;
+  background: #fcfcff;
+  color: #13162a;
+  width: 42px;
+  height: 42px;
+  box-shadow: 0 4px 12px #080a203b;
+}
+.ng-catalog .ng-tile-work :is(.ng-play, .ng-options) svg {
+  width: 19px;
+  height: 19px;
+}
+.ng-catalog .ng-tile-work button:focus-visible,
+.ng-pagination :focus-visible,
+.ng-catalog .ng-shelf-head button:focus-visible,
+.ng-catalog .ng-shelf-line button:focus-visible {
+  outline: 3px solid var(--accent-ng, #a2ffeb) !important;
+  outline-offset: 4px;
+}
+.ng-catalog .ng-tile-work .ng-pick:focus-visible {
+  outline: 0 !important;
+}
+.ng-catalog .ng-pick:focus-visible .ng-cover,
+.ng-catalog .ng-pick:hover .ng-cover {
+  box-shadow:
+    0 0 0 3px #11182e,
+    0 0 0 6px #fff,
+    0 15px 34px #080817a6;
+}
+.ng-catalog .ng-pick[aria-pressed='true'] .ng-cover {
+  box-shadow: 0 0 0 4px var(--accent-ng);
+}
+.ng-catalog .ng-tile-work[data-chosen] .ng-check {
+  background: var(--accent-ng);
+  color: #12182b;
+  pointer-events: none;
+}
+.ng-check {
+  pointer-events: none;
+}
+.ng-catalog .ng-shelf-list .ng-pick {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 18px !important;
+  padding-block: 5px !important;
+}
+.ng-catalog .ng-shelf-list .ng-cover {
+  height: 80px;
+  width: 62px;
+  flex: none;
+  border-radius: 9px;
+}
+.ng-catalog .ng-shelf-list .ng-tag {
+  display: none;
+}
+.ng-catalog .ng-shelf-list .ng-caption {
+  padding: 0 120px 0 0;
+}
+.ng-catalog .ng-shelf-list .ng-tile-work button.ng-play {
+  top: 21px;
+  right: 58px;
+}
+.ng-catalog .ng-shelf-list .ng-tile-work button.ng-options {
+  top: 24px;
+}
+.ng-pagination {
+  flex-wrap: nowrap;
+  justify-content: center;
+  margin-top: auto;
+}
+.ng-pagination:empty {
+  display: none;
+}
+.ng-pagination button,
+.ng-catalog .ng-pagination button {
+  width: 44px;
+  font-size: 23px;
+}
+.ng-pagination button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ng-catalog .ng-cover,
+  .ng-catalog .ng-options,
+  .ng-catalog .ng-play {
+    transition:
+      transform 0.16s,
+      box-shadow 0.16s;
+  }
+  .ng-catalog button.ng-pick:hover .ng-cover,
+  .ng-catalog button.ng-pick:focus-visible .ng-cover {
+    transform: translateY(-3px);
+  }
+  .ng-catalog .ng-tile-work :is(button.ng-options, button.ng-play):hover {
+    transform: scale(1.1);
+  }
+}
+/* Busca da Central e páginas da ficha */
+.shell.top-shell main.page:has(> .ng-passage-host),
+body[data-page='passages'] #app {
+  padding: 0;
+  margin: 0;
+  max-width: none;
+  width: 100%;
+}
+.ng-fields {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1.2fr;
+  gap: 10px;
+}
+.ng-passages :is(.ng-fields input, .ng-fields select) {
+  background: #ffffff10;
+  color: #f9fbff;
+  border: 1px solid #ffffff30;
+  min-width: 0;
+  width: 100%;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font: inherit;
+}
+.ng-passages .ng-fields select {
+  appearance: auto;
+  color-scheme: dark;
+}
+.ng-passages :is(input, select):focus-visible,
+.ng-hits button:focus-visible {
+  outline: 3px solid #9bf6e8;
+  outline-offset: 2px;
+}
+.ng-passages input::placeholder {
+  color: #bbc4e1;
+}
+.ng-hits {
+  display: grid;
+  gap: 9px;
+  max-width: 1160px;
+  width: 100%;
+  align-self: center;
+}
+.ng-passages .ng-hits button {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  background: #ffffff0d;
+  color: #fff;
+  padding: 13px 18px;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 15px;
+}
+.ng-hits button b,
+.ng-hits small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.45;
+}
+.ng-hits button b {
+  font-size: clamp(18px, 1.5vw, 24px);
+}
+.ng-hits button small,
+.ng-passages .ng-shelf-line small {
+  font-size: 14px;
+  color: #c3cce7;
+}
+.ng-hits button mark {
+  background: transparent;
+  color: #9bf6e8;
+}
+.ng-passages .ng-hits button:is(:hover, [aria-current]) {
+  background: #c3bfff24;
+  border-color: #c3bfff90;
+}
+.ng-pagination[hidden] {
+  display: none;
+}
+.ds.ds-grid-mode .ds-panel > .ng-pagination:not(:empty) {
+  margin: 8px 0 14px;
+  --edge: currentColor;
+  --pill: transparent;
+}
+.ds.ds-grid-mode .ds-panel > .ds-parts.ep-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--parts-cols), minmax(0, 1fr));
+}
+@media (max-width: 850px) {
+  .ng-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ng-catalog.ng-passages {
+    padding: 18px 14px;
+    gap: 12px;
+  }
+  .ng-passages :is(.ng-fields input, .ng-fields select) {
+    height: 45px;
+    padding: 0 9px;
+    font-size: 14px;
+  }
+  .ng-passages .ng-hits button {
+    padding: 12px;
+  }
+  .ng-hits button b {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+}
+
+#app .ng-catalog {
+  --bar-h: 58px;
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+#app .ng-catalog .ng-shelf-head #choose-works {
+  width: 44px;
+  padding: 0;
+}
+#app .ng-catalog .ng-shelf-head .primary,
+#app .ng-catalog button.ng-white {
+  color: #181b2e;
+  background: white;
+}
+#app .ng-catalog #study-routes:empty,
+#app .ng-catalog #chosen:empty {
+  display: none;
+}
+#app .ng-catalog #study-routes:not(:empty) {
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 18px;
+}
+#app .ng-catalog .stream-filters {
+  background: none;
+  border: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  min-width: 0;
+  color: var(--shade);
+}
+#app .ng-catalog .stream-filters summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 650;
+  color: inherit;
+}
+#app .ng-catalog .stream-filters[open] {
+  width: 100%;
+  display: grid;
+  gap: 12px;
+}
+#app .ng-catalog .stream-filters .cv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: none;
+}
+#app .ng-catalog .stream-filters button.is-current {
+  background: #c9c0ff;
+  color: #231c49;
+}
+#app .ng-catalog .ng-cover > svg {
+  position: absolute;
+  left: 25%;
+  top: 25%;
+  height: 50%;
+  width: 50%;
+  opacity: 0.65;
+}
+.ng-catalog .ng-empty {
+  grid-column: 1/-1;
+}
+.ng-catalog .ng-check {
+  pointer-events: none;
+}
+#app .ng-catalog .ng-tile-work .ng-check {
+  pointer-events: none;
+}
+#app .ng-catalog .ng-empty .tile {
+  width: 100%;
+  margin: 8px 0;
+  min-height: 72px;
+}
+#app .ng-catalog .ng-empty .tile small {
+  color: var(--shade);
+}
+#app .ng-catalog .ng-cover img {
+  object-fit: cover;
+}
+@media (max-width: 950px) {
+  #app .ng-catalog {
+    --inset: clamp(13px, 3.8vw, 26px);
+    --sgap: 14px;
+    gap: 14px;
+    padding-top: 15px;
+    --budget: calc(100dvh - 330px);
+  }
+  #app .ng-catalog .ng-shelf-head {
+    gap: 8px;
+  }
+  #app .ng-catalog .ng-shelf-head h1 {
+    font-size: clamp(23px, 5.4vw, 32px);
+  }
+  #app .ng-catalog .ng-shelf-head button {
+    padding: 0 13px;
+  }
+  #app .ng-catalog .ng-shelf-line .ng-formats {
+    gap: 2px;
+  }
+  #app .ng-catalog .ng-shelf-line .ng-formats button {
+    padding: 0 clamp(7px, 1.5vw, 15px);
+    font-size: 14px;
+  }
+  #app .ng-catalog .ng-shelf-head label.ng-search {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 100%;
+  }
+  #app .ng-catalog .ng-cover {
+    max-height: 48vw;
+  }
+  #app .ng-catalog .ng-caption {
+    padding-top: 8px;
+    gap: 2px;
+  }
+  #app .ng-catalog .ng-caption small {
+    font-size: 13px;
+  }
+  #app .ng-catalog .ng-tag {
+    top: 7px;
+    left: 6px;
+    padding: 6px 7px;
+    font-size: 11px;
+    max-width: calc(100% - 51px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  #app .ng-catalog .ng-tile-work button.ng-play {
+    height: 38px;
+    width: 38px;
+    bottom: 56px;
+    right: 6px;
+  }
+  #app .ng-catalog .ng-tile-work button.ng-options {
+    right: 6px;
+    top: 6px;
+  }
+}
+@media (max-width: 620px) {
+  #app .ng-catalog .ng-shelf-line {
+    gap: 5px;
+  }
+  #app .ng-catalog .stream-filters {
+    margin: 0;
+  }
+  #app .ng-catalog .stream-filters summary {
+    min-height: 32px;
+    font-size: 14px;
+  }
+  #app .ng-catalog .ng-shelf-line .ng-formats button {
+    min-height: 37px;
+  }
+  #app .ng-catalog .ng-cover {
+    height: clamp(142px, calc(var(--budget) / var(--shelf-rows) - 51px), 57vw);
+  }
+  #app .ng-catalog .ng-shelf-head button.primary {
+    font-size: 0;
+    gap: 0;
+    width: 44px;
+    padding: 0;
+  }
+  #app .ng-catalog .ng-shelf-head button.primary svg {
+    width: 23px;
+    height: 23px;
+  }
+  #app .ng-catalog .ng-shelf-head button.primary:focus-visible {
+    outline: 3px solid var(--accent-ng);
+  }
+  #app .ng-catalog .ng-shelf-head h1 {
+    max-width: calc(100% - 110px);
+  }
+}
+
+.shell.top-shell .ng-catalog .ng-shelf-grid .ng-cover {
+  max-height: calc(132vw / var(--shelf-cols));
+}
+.ds .ep-tools {
+  gap: 10px;
+}
+.ds .ep-tools select[aria-label='Temporada'] {
+  min-width: 147px;
+}
+.ng-batch {
+  display: grid;
+  gap: 10px;
+  max-height: 40vh;
+  overflow: auto;
+}
+.ng-batch > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: #9384ff1c;
+}

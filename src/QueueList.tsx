@@ -18,6 +18,7 @@ import {
 import { coverage, groupOf, jobFacts, queueView, type QueueFilter } from './queueModel'
 import type { Job } from './processing'
 import './queue.css'
+import { Pages, usePanelState } from './StageControls'
 
 const filters = [
   ['all', 'Todas', ListChecks],
@@ -26,9 +27,10 @@ const filters = [
   ['attention', 'Atenção', CircleAlert],
   ['done', 'Prontas', CheckCircle2],
 ] as const
-const chunk = 40
+const chunk = 8
 
 type Props = {
+  route?:object
   jobs: Job[]
   paused: boolean
   origins: Map<string, string>
@@ -51,22 +53,24 @@ function Vocabulary({ report, known }: { report: string; known: Set<string> }) {
   )
 }
 
-export function QueueList({ jobs, known, busy, change, open, origins, paused }: Props) {
-  const [expanded, expand] = useState('')
+export function QueueList({ route, jobs, known, busy, change, open, origins, paused }: Props) {
+  const [expanded, expand] = usePanelState(route,'receipt','')
   const [notice, inform] = useState('')
-  const [filter, pick] = useState<QueueFilter>('all')
-  const [query, set] = useState('')
-  const [limit, show] = useState(chunk)
+  const [filter, pick] = usePanelState<QueueFilter>(route,'filter','all')
+  const [query, set] = usePanelState(route,'query','')
+  const [page, turn] = usePanelState(route,'page',0)
   const ordered = useMemo(()=>{
     const rank={running:0,attention:1,queued:2,done:3}
     return [...jobs].sort((a,b)=>rank[groupOf(a)]-rank[groupOf(b)])
   },[jobs])
-  const { counts, total, visible, failures } = useMemo(
-    () => queueView(ordered, filter, query, limit),
-    [ordered, filter, query, limit],
+  const { counts, total, visible: matches } = useMemo(
+    () => queueView(ordered, filter, query, ordered.length),
+    [ordered, filter, query],
   )
-  const ready=visible.filter(j=>groupOf(j)==='done')
-  const focus=ordered.find(j=>groupOf(j)!=='done')
+  const current=Math.min(page,Math.max(0,Math.ceil(total/chunk)-1))
+  const visible=matches.slice(current*chunk,(current+1)*chunk)
+  const failures=visible.filter(j=>j.online&&j.state==='error').map(j=>j.work)
+  const focus=visible.find(j=>j.work===expanded) || visible.find(j=>groupOf(j)!=='done') || visible[0]
   const completed=ordered.filter(j=>groupOf(j)==='done').length
   function renderJob(j:Job){
           const group = groupOf(j)
@@ -93,7 +97,7 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
               </span>
               <div className="queue-summary">
                 {open ? (
-                  <button className="queue-title" onClick={() => open(j.work)}>
+                  <button className="queue-title" data-origin={'queue-'+j.work} onClick={() => open(j.work)}>
                     {j.title}
                     <ArrowUpRight />
                   </button>
@@ -210,16 +214,27 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
   function reset() {
     set('')
     pick('all')
-    show(chunk)
+    turn(0)
+    expand('')
   }
   return (
     <div className="queue-board">
-      <section className="task-focus">
+      <section className="task-focus ops-hero">
         <div>
           <small>{paused?'Fila pausada':focus?jobFacts(focus,paused).state:'Processamento local'}</small>
-          <h2>{focus?.title || (completed?'Tudo pronto':'Prepare sua biblioteca')}</h2>
+          <h2>{focus?.title || (jobs.length?'Nenhum resultado':'Prepare sua biblioteca')}</h2>
           <span>{focus ? focus.total>0 && focus.state==='running' ? jobFacts(focus,paused).units :
-            jobFacts(focus,paused).next : completed?'Os resultados estão disponíveis nas obras.':'Importe uma obra ou escolha uma pasta para acompanhar.'}</span>
+            jobFacts(focus,paused).next : jobs.length?'Mude o filtro para encontrar outras tarefas.':'Importe uma obra ou escolha uma pasta para acompanhar.'}</span>
+          {focus && <button className="ops-cta" aria-expanded={expanded===focus.work} onClick={()=>{
+            expand(expanded===focus.work?'':focus.work)
+            if(expanded!==focus.work)requestAnimationFrame(()=>{
+              const row=document.querySelector<HTMLElement>('.queue-item:has(.queue-receipt)')
+              const group=row?.closest('details')
+              if(group)group.open=true
+              row?.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus({preventScroll:true})
+              row?.scrollIntoView({block:'nearest'})
+            })
+          }}>{expanded===focus.work?'Fechar detalhes':'Ver processamento'} <ChevronDown/></button>}
         </div>
         <div className="task-meter">
           <b>{completed} / {jobs.length}</b><span>concluídas</span>
@@ -234,7 +249,7 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
             aria-pressed={key === filter}
             onClick={() => {
               pick(key)
-              show(chunk)
+              turn(0);expand('')
             }}
           >
             <Icon />
@@ -253,7 +268,7 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
             value={query}
             onChange={(e) => {
               set(e.target.value)
-              show(chunk)
+              turn(0);expand('')
             }}
           />
           {query && (
@@ -262,7 +277,7 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
               aria-label="Limpar busca"
               onClick={() => {
                 set('')
-                show(chunk)
+                turn(0);expand('')
               }}
             >
               <X />
@@ -279,14 +294,10 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
             Repetir falhas visíveis ({failures.length})
           </button>
         )}
+        <Pages page={current} size={chunk} total={total} set={n=>{turn(n);expand('')}}/>
       </div>
       <div className="queue-items" role="list" aria-label="Tarefas de processamento">
-        {visible.filter(j=>groupOf(j)!=='done').map(renderJob)}
-        {ready.length>0 && (filter==='all'&&!query ?
-          <details className="task-completed">
-            <summary>Concluídas · {counts.done}</summary>
-            {ready.map(renderJob)}
-          </details> : ready.map(renderJob))}
+        {visible.map(renderJob)}
       </div>
       {!total && (
         <div className="queue-empty">
@@ -300,11 +311,6 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
             <small>Adicione uma obra ou monitore uma pasta para começar.</small>
           )}
         </div>
-      )}
-      {visible.length < total && (
-        <button className="textbtn" onClick={() => show(limit + chunk)}>
-          Mostrar mais · {visible.length} de {total}
-        </button>
       )}
     </div>
   )

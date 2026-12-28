@@ -119,7 +119,7 @@ export function NovelReader({
       if (
         e.isComposing ||
         e.defaultPrevented ||
-        document.querySelector('[role=dialog],.minipop,.reader-look') ||
+        document.querySelector('[role=dialog],.minipop,.reader-look,.reader[data-utilities],.reader[data-preview]') ||
         e.ctrlKey ||
         e.altKey ||
         e.target instanceof HTMLInputElement ||
@@ -270,7 +270,7 @@ export function BookBar({
   useEffect(() => {
     function arrow(e: KeyboardEvent) {
       if (!['ArrowLeft','ArrowRight'].includes(e.key) || e.defaultPrevented || e.isComposing ||
-        e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role=dialog],.minipop,[role=menu]') ||
+        e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role=dialog],.minipop,[role=menu],.reader[data-open-panel],.reader[data-utilities],.reader[data-preview]') ||
         (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable=true],[role=slider]'))) return
       const el = ref.current?.querySelector('audio')
       if (!el) return
@@ -380,7 +380,7 @@ export function BookBar({
           <RotateCcw />
           <span>10</span>
         </button>
-        <button className="book-play" aria-label={on ? 'Pausar' : 'Ouvir narração'} onClick={togglePlay}>
+        <button className="book-play" data-ng-default aria-label={on ? 'Pausar' : 'Ouvir narração'} onClick={togglePlay}>
           {on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </button>
         <button

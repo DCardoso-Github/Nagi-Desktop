@@ -76,7 +76,9 @@ export function useCloudSync(api:Services,enabled:boolean){
     return ()=>{disposed=true;clearTimeout(timer);clearInterval(interval);window.removeEventListener('online',tick)}
   },[enabled,background])
 }
+import { Modes } from './StageControls'
 export function CloudSync({api}:{api:Services}){
+  const [section,select]=useState(0)
   const [localOpen,openNetwork]=useState(false)
   const [account,set]=useState<Account>()
   const [sources,local]=useState<Resource[]>([])
@@ -127,9 +129,11 @@ export function CloudSync({api}:{api:Services}){
       <span data-on={connected}>{connected?'Conta conectada':'Somente local'}</span></div>
     <Progress lane="cloud"/>
     <div className="sync-totals">{stats.map(({Icon,label,count})=><div key={label}><Icon/><span>{label}</span><strong>{count.toLocaleString('pt-BR')}</strong></div>)}</div>
-    <fieldset disabled={!!busy||!account}>
+    {section!==0 && (error||!!account?.report?.conflicts?.length) && <button className="textbtn" onClick={()=>select(0)}>Ver pendências da conta</button>}
+    <Modes label="Sincronização" items={['Conta','Recursos','Rede local']} value={section} choose={select}/>
+    <fieldset hidden={section===2} disabled={!!busy||!account}>
       <div className="cloud-options">
-        <section><h3><RefreshCw/> Sincronização automática</h3>
+        <section hidden={section!==0}><h3><RefreshCw/> Sincronização automática</h3>
           <div className="sync-line"><Layers3/><div><strong>Estudo</strong><p>Cartões, etiquetas, preferências e histórico de revisões.</p></div></div>
           <div className="sync-line"><LibraryBig/><div><strong>Biblioteca</strong><p>Metadados, posição, marcadores e sessões de imersão, mesmo sem o arquivo.</p></div></div>
           {!connected?<div className="cloud-services">{([['google','Google Drive',Triangle],['microsoft','OneDrive',Cloud]] as const).map(([k,name,Icon])=>
@@ -142,7 +146,7 @@ export function CloudSync({api}:{api:Services}){
             <button onClick={()=>run('sync',{key:row.key,use:'local'})}>Manter local · {row.local}</button>
             <button onClick={()=>run('sync',{key:row.key,use:'remote'})}>Usar nuvem · {row.remote}</button></div>)}
         </section>
-        <section><h3><Cloud/> Recursos neste dispositivo</h3>
+        <section hidden={section!==1}><h3><Cloud/> Recursos neste dispositivo</h3>
           <p>O envio e o download são automáticos. Na primeira sincronização, os arquivos maiores podem levar mais tempo.</p>
           <div className="sync-inventory">{resources.map(({Icon,label,detail,count})=>
             <div key={label} className="sync-line"><Icon/><div><strong>{label}</strong><p>{detail}</p></div>
@@ -150,7 +154,7 @@ export function CloudSync({api}:{api:Services}){
         </section>
       </div>
     </fieldset>
-    <div className="sync-local"><Wifi/><div><h3>Obras pela rede local</h3><p>Envie vídeos, volumes, livros, legendas e audiolivros diretamente entre dispositivos.</p></div>
+    <div className="sync-local" hidden={section!==2}><Wifi/><div><h3>Obras pela rede local</h3><p>Envie vídeos, volumes, livros, legendas e audiolivros diretamente entre dispositivos.</p></div>
       <button className="secondary" disabled={!!busy} onClick={()=>openNetwork(true)}>Transferir obras <ArrowRight/></button>
     </div>
     {localOpen&&<Exchange api={api} network initial="" close={()=>openNetwork(false)}/>}

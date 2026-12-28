@@ -1,5 +1,7 @@
-import { useMemo, useState, useEffect } from 'react'
-import { FolderPlus, Pause, Play, RefreshCw, Trash2, Cpu, ChevronDown, ListChecks } from 'lucide-react'
+import { useMemo, useState, useEffect, useRef } from 'react'
+import { FolderPlus, Pause, Play, RefreshCw, Trash2, Cpu, ListChecks } from 'lucide-react'
+import { mountPassages, type PassageState, type Passage } from './passageDesk.js'
+import { usePanelState } from './StageControls'
 import { QueueList } from './QueueList'
 import { open } from '@tauri-apps/plugin-dialog'
 import { time, call, notifyError, mastery, type Cue } from './core'
@@ -21,21 +23,32 @@ export type QueueStatus = {
   problems: Notice[]
   proposals: Proposal[]
 }
-type Props={
-  api:Services
-  state?:QueueStatus
-  reload:()=>Promise<void>
-  hardware:()=>void
-  acceleration:string
-  device?:string
-  busy:boolean
-  open:(id:string)=>void
+type Props = {
+  route?:object
+  api: Services
+  state?: QueueStatus
+  reload: () => Promise<void>
+  hardware: () => void
+  acceleration: string
+  device?: string
+  busy: boolean
+  open: (id: string) => void
 }
-export function LibraryQueue({api,state,reload,hardware,acceleration,device,busy,open:showWork}:Props) {
-  const [expanded,toggle]=useState(true)
-  const [pending,lock]=useState(false)
+export function LibraryQueue({
+  route,
+  api,
+  state,
+  reload,
+  hardware,
+  acceleration,
+  device,
+  busy,
+  open: showWork,
+}: Props) {
+  const [folders, showFolders] = usePanelState(route,'folders',false)
+  const [pending, lock] = useState(false)
   async function change(op: string, params: object = {}) {
-    if(pending)return
+    if (pending) return
     lock(true)
     try {
       if (op === 'watch') {
@@ -46,61 +59,101 @@ export function LibraryQueue({api,state,reload,hardware,acceleration,device,busy
         })
         if (!path) return
         params = { path }
-        toggle(true)
+        showFolders(true)
       }
       if (op === 'resolve') {
         await call('resolveExample', params)
         await api.refresh()
-      } else if(op==='batch'){
-        const count=await library<number>('batch',params)
-        api.msg(!count?'A fila já mudou. Confira o estado atual.':
-          count===1?'Uma tarefa atualizada.':count+' tarefas atualizadas.')
+      } else if (op === 'batch') {
+        const count = await library<number>('batch', params)
+        api.msg(
+          !count
+            ? 'A fila já mudou. Confira o estado atual.'
+            : count === 1
+              ? 'Uma tarefa atualizada.'
+              : count + ' tarefas atualizadas.',
+        )
       } else if (op !== 'scan') await library(op, params)
       wake()
       await reload()
     } catch (e) {
       api.msg(notifyError(e))
-    } finally {lock(false)}
+    } finally {
+      lock(false)
+    }
   }
   const jobs = state?.jobs || []
-  const origins = useMemo(()=>new Map(api.db.works.map(w=>[w.id,w.path])),[api.db.works])
-  const known = useMemo(()=>new Set(
-    api.db.cards
-      .filter((c) => c.kind === 'term' && mastery(c) === 'Dominado')
-      .map((c) => c.term + ' ' + c.reading),
-  ),[api.db.cards])
-  const issues=(state?.proposals.length||0)+(state?.problems.length||0)
+  const origins = useMemo(() => new Map(api.db.works.map((w) => [w.id, w.path])), [api.db.works])
+  const known = useMemo(
+    () =>
+      new Set(
+        api.db.cards
+          .filter((c) => c.kind === 'term' && mastery(c) === 'Dominado')
+          .map((c) => c.term + ' ' + c.reading),
+      ),
+    [api.db.cards],
+  )
+  const issues = (state?.proposals.length || 0) + (state?.problems.length || 0)
   return (
     <section className="panel queue-panel" aria-label="Fila de processamento">
       <div className="queue-top">
-        <button className="queue-heading" onClick={()=>toggle(!expanded)} aria-expanded={expanded}>
-          <ListChecks/>Fila de processamento<ChevronDown/>
+        <button className="queue-heading" onClick={() => showFolders(false)} aria-pressed={!folders}>
+          <ListChecks/> Processamento
         </button>
-        <button className="secondary" onClick={()=>change('watch')} disabled={pending}>
-          <FolderPlus/>Monitorar pasta
+        <button className="queue-heading" onClick={() => showFolders(true)} aria-pressed={folders}>
+          <FolderPlus/> Pastas e pendências {issues>0?'· '+issues:''}
         </button>
-        <button className="secondary" disabled={pending||!state} onClick={()=>change('pause',{value:!state?.paused})}>
-          {state?.paused?<Play/>:<Pause/>}
-          {state?.paused?'Retomar fila':'Pausar fila'}
+        <button className="secondary" onClick={() => change('watch')} disabled={pending}>
+          <FolderPlus />
+          Monitorar pasta
+        </button>
+        <button
+          className="secondary"
+          disabled={pending || !state}
+          onClick={() => change('pause', { value: !state?.paused })}
+        >
+          {state?.paused ? <Play /> : <Pause />}
+          {state?.paused ? 'Retomar fila' : 'Pausar fila'}
         </button>
       </div>
       <div className="queue-device">
-        <span>{!state?'Consultando fila…':state.paused?(jobs.some(j=>j.state==='running')?'Pausando após a etapa atual':'Fila pausada'):
-          expanded?'':jobs.filter(j=>j.state==='done').length+' de '+jobs.length+' tarefas concluídas'}
-          {issues>0&&' · '+issues+' para conferir'}
+        <span>
+          {!state
+            ? 'Consultando fila…'
+            : state.paused
+              ? jobs.some((j) => j.state === 'running')
+                ? 'Pausando após a etapa atual'
+                : 'Fila pausada'
+              : ''}
+          {issues > 0 && (state?.paused?' · ':'') + issues + ' para conferir'}
         </span>
-        <button className="textbtn" onClick={hardware} disabled={busy} title={device||'Configurar processamento local'}>
-          <Cpu/>{acceleration}
+        <button
+          className="textbtn"
+          onClick={hardware}
+          disabled={busy}
+          title={device || 'Configurar processamento local'}
+        >
+          <Cpu />
+          {acceleration}
         </button>
       </div>
-      {expanded && state && (
+      {state && (
         <div className="queue-body">
-          <QueueList jobs={jobs} known={known} change={change} busy={pending} open={showWork}
-            origins={origins} paused={state.paused}/>
+          {!folders ? <QueueList route={route}
+            jobs={jobs}
+            known={known}
+            change={change}
+            busy={pending}
+            open={showWork}
+            origins={origins}
+            paused={state.paused}
+          /> : <div className="ops-watch">
           <div className="queue-folders">
             <div>
               <b>Pastas monitoradas · {state.folders.length}</b>
-              <small>Verificação automática com a Nagi aberta. A pausa ocorre entre páginas ou etapas.</small>
+              <small>
+                Verificação automática com a Nagi aberta. A pausa ocorre entre páginas ou etapas.
+              </small>
             </div>
             <button className="textbtn" onClick={() => change('scan')}>
               <RefreshCw />
@@ -122,7 +175,7 @@ export function LibraryQueue({api,state,reload,hardware,acceleration,device,busy
               </button>
             </div>
           ))}
-          {issues>0&&<h3>Conferir arquivos e exemplos</h3>}
+          {issues > 0 && <h3>Conferir arquivos e exemplos</h3>}
           {state.problems.map((f) => (
             <div key={f.path} style={{ overflowWrap: 'anywhere' }}>
               <b>{f.warning || 'Aguardando a cópia estabilizar'}</b>
@@ -168,128 +221,37 @@ export function LibraryQueue({api,state,reload,hardware,acceleration,device,busy
               </button>
             </div>
           ))}
+          </div>}
         </div>
       )}
     </section>
   )
 }
-type Passage = {
-  work: string
-  title: string
-  kind: string
-  position: number
-  body: string
-  line: number
-  online: number
-}
 export function PassageSearch({
   api,
-  seed = '',
+  state,
   read,
 }: {
   api: Services
-  seed?: string
+  state: PassageState
   read: (w: import('./core').Work) => void
 }) {
-  const [query, change] = useState(seed),
-    [work, select] = useState(''),
-    [matches, show] = useState<Passage[]>(),
-    [busy, lock] = useState(false)
-  const sources = api.db.works.filter((w) => w.path)
-  async function find() {
-    const term = query.trim()
-    if (!term) return
-    lock(true)
-    try {
-      const imported = await library<Passage[]>('find', { query: term, work })
-      show(imported)
-    } catch (e) {
-      api.msg(notifyError(e))
-    } finally {
-      lock(false)
-    }
-  }
-  useEffect(() => {
-    if (seed) void find()
-  }, [seed])
-  return (
-    <details open className="panel" style={{ padding: '14px 18px', marginTop: 10 }}>
-      <summary>Buscar frases nas obras</summary>
-      <form
-        className="line filters"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          await find()
-        }}
-      >
-        <input
-          lang="ja"
-          aria-label="Palavra ou trecho"
-          placeholder="Palavra ou trecho em japonês"
-          disabled={busy}
-          value={query}
-          onChange={(e) => {
-            change(e.target.value)
-            show(undefined)
-          }}
-        />
-        <select
-          disabled={busy}
-          aria-label="Buscar em"
-          value={work}
-          onChange={(e) => {
-            select(e.target.value)
-            show(undefined)
-          }}
-        >
-          <option value="">Todas as obras processadas</option>
-          {sources.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.title}
-            </option>
-          ))}
-        </select>
-        <button className="primary" disabled={!query.trim() || busy}>
-          Buscar frases
-        </button>
-      </form>
-      {matches && (
-        <div style={{ maxHeight: 320, overflow: 'auto' }}>
-          <small>
-            {matches.length > 100 ? 'Primeiros 100 resultados' : matches.length + ' resultado(s)'} ·
-            Busca exata e local
-          </small>
-          {matches.slice(0, 100).map((m) => (
-            <button
-              key={m.work + '-' + m.line}
-              disabled={!m.online}
-              className="row widebtn"
-              onClick={() => {
-                const item = sources.find((w) => w.id === m.work)
-                if (item) read({ ...item, position: m.position })
-              }}
-            >
-              <div style={{ whiteSpace: 'normal', textAlign: 'left' }}>
-                <small>
-                  {m.title} ·{' '}
-                  {['Vídeo', 'Escuta'].includes(m.kind)
-                    ? time(m.position)
-                    : (m.kind === 'Mangá' ? 'Página ' : 'Trecho ') + (m.line + 1)}
-                  {!m.online ? ' · Desconectado' : ''}
-                </small>
-                <div lang="ja">
-                  {m.body.split(query.trim()).map((part, i) => (
-                    <span key={i}>
-                      {i > 0 && <mark>{query.trim()}</mark>}
-                      {part}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-    </details>
+  const ref = useRef<HTMLDivElement>(null)
+  const action = useRef(read)
+  action.current = read
+  const { works, settings } = api.db
+  useEffect(
+    () =>
+      mountPassages(ref.current!, {
+        works: works.filter((w) => !w.archived && w.kind !== 'Estudo'),
+        settings,
+        state,
+        index: async () =>
+          (await library<{ work: string }[]>('passageIndex', {})).map((row) => row.work),
+        load: (query, ids, offset, limit) => library<Passage[]>('find', { query, ids, offset, limit }),
+        open: (w, jumpTo) => action.current({ ...w, jumpTo }),
+      }),
+    [works, settings, state],
   )
+  return <div className="ng-passage-host" ref={ref} />
 }

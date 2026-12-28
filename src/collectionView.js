@@ -1,3 +1,4 @@
+import { pageWindow, pager } from './catalogWindow.js'
 import { dayAt, project, totals, uuid } from './collectionV2.js'
 
 const escape = x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -228,11 +229,11 @@ export function mountCollection(root,api,state={}){
       select('level','Nível',[['','Todos'],...new Set(works.map(w=>w.personal.level).filter(Boolean))],state.level)+
       select('year','Ano',[['','Todos'],...new Set(sessions.map(s=>s.day.slice(0,4)))],state.year)+
       select('month','Mês',[['','Todos'],...Array.from({length:12},(_,i)=>[String(i+1).padStart(2,'0'),new Date(2020,i,1).toLocaleString('pt-BR',{month:'short'})])],state.month)+'</div>'+
-      '<div class="cv-summary" role="status"></div><div class="cv-content"></div>'
+      '<div class="cv-heading"><div class="cv-summary" role="status"></div><nav class="im-pager" aria-label="Páginas da coleção"></nav></div><div class="cv-content"></div>'
     on(section,'new',()=>entry())
     on(section,'filters',()=>{state.filters=!state.filters;render()})
     tabNames.forEach((t,i)=>on(section,'tab'+i,()=>{state.mode=t;render()}))
-    for(const field of section.querySelectorAll('input,select'))field.onchange=field.oninput=()=>{state[field.name]=field.value;draw()}
+    for(const field of section.querySelectorAll('input,select'))field.onchange=field.oninput=()=>{state[field.name]=field.value;state.pages={};state.chosenDay='';draw()}
     draw()
   }
   function draw(){
@@ -261,6 +262,13 @@ export function mountCollection(root,api,state={}){
     }
     const line=(s,i)=>'<button type="button" class="cv-entry" data-log="'+i+'"><small>'+(s.approx?'≈ ':'')+date(s.day)+'</small><span><strong lang="ja">'+escape(byId.get(s.work)?.title)+'</strong><small>'+escape([s.part,s.note,s.complete?'Concluída':''].filter(Boolean).join(' · '))+'</small></span><em>'+escape(metric(s))+'</em></button>'
     content.className='cv-content '+(mode==='Estante'?'cv-shelf':'cv-journal')
+    state.pages??={}
+    const range=(count,size)=>{
+      const view=pageWindow(count,state.pages[mode],size)
+      state.pages[mode]=view.start
+      pager(el('.im-pager'),view,at=>{state.pages[mode]=at;draw()})
+      return view
+    }
     if(mode==='Calendário'){
       const months=new Map()
       rows.forEach((s,i)=>{
@@ -270,10 +278,12 @@ export function mountCollection(root,api,state={}){
         if(!days.has(d))days.set(d,[])
         days.get(d).push(i)
       })
-      content.innerHTML=Array.from(months,([m,days])=>{
+      const {start,end}=range(months.size,1)
+      content.innerHTML=[...months].sort(([a],[b])=>b.localeCompare(a)).slice(start,end).map(([m,days])=>{
         const [y,n]=m.split('-').map(Number)
         const month=new Date(y,n-1,1)
-        const latest=Math.max(...days.keys())
+        const day=state.chosenDay?.startsWith(m+'-') ? Number(state.chosenDay.slice(8)) : 0
+        const latest=days.has(day) ? day : Math.max(...days.keys())
         const title=month.toLocaleString('pt-BR',{month:'long',year:'numeric'})
         const summary=metric(totals([...days.values()].flat().map(i=>rows[i])))
         const grid=Array.from({length:new Date(y,n,0).getDate()},(_,i)=>{
@@ -286,7 +296,13 @@ export function mountCollection(root,api,state={}){
           [...'DSTQQSS'].map(d=>'<small>'+d+'</small>').join('')+'<span></span>'.repeat(month.getDay())+grid+'</div>'+
           '<div class="cv-date-rows" aria-live="polite">'+days.get(latest).map(i=>line(rows[i],i)).join('')+'</div></article>'
       }).join('')
-    }else content.innerHTML=mode==='Estante'?filtered.map(card).join(''):rows.map(line).join('')
+    }else{
+      const shelf=mode==='Estante'
+      const list=shelf?filtered:rows
+      const {start,end}=range(list.length,section.clientWidth<600?4:shelf?8:7)
+      const renderRow=shelf?card:line
+      content.innerHTML=list.slice(start,end).map((item,i)=>renderRow(item,start+i)).join('')
+    }
     if(!content.children.length)content.innerHTML='<div class="cv-empty"><b>'+(!works.length?'Sua estante começa aqui':'Nenhum registro para exibir')+'</b><small>Registre uma obra sem arquivo ou ajuste os filtros da coleção.</small></div>'
     content.onclick=e=>{
       const b=e.target.closest('button')
@@ -295,6 +311,7 @@ export function mountCollection(root,api,state={}){
       if(index!=null)profile(filtered[index])
       if(log!=null)entry(byId.get(rows[log].work),rows[log])
       if(day){
+        state.chosenDay=rows[day.split(',')[0]].day
         const month=b.closest('article')
         month.querySelectorAll('[data-day]').forEach(d=>d.setAttribute('aria-pressed',String(d===b)))
         el('.cv-date-rows',month).innerHTML=day.split(',').map(i=>line(rows[i],i)).join('')

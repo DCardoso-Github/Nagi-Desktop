@@ -136,6 +136,7 @@ export function MarkList({
   )
 }
 export function Inspector({
+  part,
   sentences,
   through = Infinity,
   positions,
@@ -143,6 +144,7 @@ export function Inspector({
   close,
   open,
 }: {
+  part: string
   sentences: string[]
   through?: number
   positions?: number[]
@@ -182,7 +184,10 @@ export function Inspector({
     ? suggestions(data,sentences,future ? Infinity : through,goal,knowledge.current) : [],
     [data,origin,future,through,goal])
   const showing = subset.filter((h) => !status || h.state === status)
-  const [limit, more] = useState(50)
+  const [page, changePage] = useState(0)
+  const pageSize = 6
+  const pages = Math.ceil(showing.length / pageSize)
+  const start = Math.min(page, Math.max(0,pages-1)) * pageSize
   const total = subset.reduce((n, x) => n + x.count, 0),
     known = subset.filter((x) => x.state === 'Dominado').length
   function select(hit: Hit) {
@@ -205,6 +210,7 @@ export function Inspector({
   )
   return (
     <Modal title="Japonês da obra" heading={<span className="dialog-name"><ChartNoAxesCombined/>Japonês da obra</span>} wide close={close}>
+      <div className="jp-part" title={part}>{part}</div>
       <div className="switch scene-sections">
         {['term', 'grammar', 'picks'].map((k) => (
           <button
@@ -213,6 +219,7 @@ export function Inspector({
             className={origin === k ? 'active' : ''}
             onClick={() => {
               kind(k)
+              changePage(0)
               chooseLevel('')
             }}
           >
@@ -240,14 +247,14 @@ export function Inspector({
           </button>)}
       </section> : <>
       <div className="line filters">
-        <select aria-label="Cartões do trecho" value={status} onChange={(e) => filter(e.target.value)}>
+        <select aria-label="Cartões do trecho" value={status} onChange={(e) => { filter(e.target.value); changePage(0) }}>
           <option value="">Todos os estágios</option>
           {['Sem cartão', 'Com cartão', 'Dominado', 'Leitura incerta'].map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>
         {origin === 'term' && (
-          <select value={level} aria-label="Nível JLPT" onChange={(e) => chooseLevel(e.target.value)}>
+          <select value={level} aria-label="Nível JLPT" onChange={(e) => { chooseLevel(e.target.value); changePage(0) }}>
             <option value="">Todos os níveis</option>
             {['N1', 'N2', 'N3', 'N4', 'N5'].map((x) => (
               <option key={x}>{x}</option>
@@ -265,8 +272,16 @@ export function Inspector({
             <span><strong>{num(known)}</strong>Dominados</span>
             <span><strong>{total ? Math.round(100*subset.filter(x=>x.state==='Dominado').reduce((n,x)=>n+x.count,0)/total)+'%' : '—'}</strong>Cobertura</span>
           </div>
-          <small className="hint">Estimativa pelas leituras identificadas. Escolha um termo para ver exemplos e criar um cartão.</small>
-          {showing.slice(0, limit).map((h) => (
+          <div className="jp-pager">
+            <small>Cobertura estimada pelas leituras identificadas</small>
+            {pages>1&&<nav className="passage-pages" aria-label="Páginas de vocabulário">
+              <button className="icon" aria-label="Termos anteriores" disabled={!start} onClick={()=>changePage(page-1)}><ChevronLeft/></button>
+              <span>{page+1} / {pages}</span>
+              <button className="icon" aria-label="Próximos termos" disabled={page+1>=pages} onClick={()=>changePage(page+1)}><ChevronRight/></button>
+            </nav>}
+          </div>
+          <div className="jp-hits">
+          {showing.slice(start, start+pageSize).map((h) => (
             <button key={h.term} className="row widebtn hit scene-hit" onClick={() => select(h)}>
               <b lang="ja">{h.term}</b>
               <div className="grow">
@@ -279,11 +294,7 @@ export function Inspector({
               <ChevronRight />
             </button>
           ))}
-          {showing.length > limit && (
-            <button className="textbtn" onClick={() => more(limit + 50)}>
-              Carregar mais
-            </button>
-          )}
+          </div>
           {!showing.length && <p>Nenhum item nesta seleção.</p>}
         </>
       )}

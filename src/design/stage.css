@@ -1,0 +1,23 @@
+.titlebar button.ng-brand{
+  display:flex;align-items:center;justify-content:flex-start;width:auto;min-height:38px;
+  color:var(--ink);background:transparent;border:none;border-radius:10px;box-shadow:none;cursor:pointer;
+  padding:0 10px;gap:9px;font:800 21px/1 'Manrope Variable',sans-serif;letter-spacing:-1px;
+}
+.titlebar button.ng-brand:hover{background:var(--hover)}
+.titlebar button.ng-brand img{width:31px;height:31px}
+.titlebar button.ng-brand svg{width:15px;height:15px}
+.shell.top-shell:not(.readingmode):not(.focus) main.page[data-space='Início']{
+  margin:0;padding:0;max-width:none;min-width:0;gap:0;width:100%;display:block;
+}
+.ng-home .ng-stage{display:contents}
+.ng-home .ng-top{z-index:1}
+.ng-home .ng-rail:empty{display:none}
+.ng-home .ng-rail:empty+.ng-copy{max-width:670px}
+.titlebar:has(+.top-shell main[data-space='Início']){
+  background:#0b1020;color:#fafaff;border-color:transparent;--ink:#fafaff;--line:#ffffff36;--dim:#d4dbed;--hover:#ffffff19;
+}
+.titlebar:has(+.top-shell main[data-space='Início']) :is(.ng-brand,.chrome,.n-context){color:inherit}
+@media(max-width:1150px) and (min-width:961px){
+  .ng-home .ng-rail{max-width:55%}
+  .ng-home .ng-top{max-width:34%}
+}

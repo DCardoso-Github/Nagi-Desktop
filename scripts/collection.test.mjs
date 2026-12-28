@@ -96,7 +96,8 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await page.getByRole('searchbox',{name:'Buscar na biblioteca'}).fill('夏')
     await button('Filtros e ordenação').click()
     await button('Lista').click()
-    await page.locator('.collection-list .workbtn').waitFor()
+    await button('Ver resultados').click()
+    await page.locator('.ng-shelf-list .ng-pick').waitFor()
     await button('Adicionar obra').click()
     await page.locator('.batch-entry').click()
     await button('Adicionar arquivos').click()
@@ -127,6 +128,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await fits()
     // A second import exercises the direct shortcut, edits scoped to one
     // edition, a swap, and the route from the result to the source files.
+    await button('Filtros e ordenação').click()
     await button('Importar em lote').click()
     await button('Adicionar arquivos').click()
     await button('Identificar e importar 6').waitFor()

@@ -1,3 +1,4 @@
+import { Pages } from './StageControls'
 import { useState, useEffect } from 'react'
 import { ChevronUp, ChevronDown, ChevronsUp, Trash2, LoaderCircle, Check } from 'lucide-react'
 import { Modal, type Services } from './ui'
@@ -82,10 +83,15 @@ export function Frequency({
 }
 type Packs = Data['packages']
 export function DictionarySettings({ api, pending }: { api: Services; pending: boolean }) {
+  const [query,filter]=useState('')
+  const [page,turn]=useState(0)
   const original = api.db.packages
   const [busy, wait] = useState(false),
     [items, change] = useState(original)
   useEffect(() => change(original), [original])
+  const clean=(s:string)=>s.normalize('NFKC').trim().toLowerCase()
+  const matches=items.map((p,i)=>({p,i})).filter(({p})=>clean(p.title).includes(clean(query)))
+  const start=Math.min(page,Math.max(0,Math.ceil(matches.length/6)-1))*6
   const locked = pending || busy
   const [removing, confirmRemove] = useState<Packs[number]>()
   const removed = api.db.removedPackages ?? []
@@ -124,6 +130,7 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
     const a = [...items]
     const [x] = a.splice(from, 1)
     a.splice(to, 0, x)
+    turn(Math.floor(a.slice(0,to).filter(p=>clean(p.title).includes(clean(query))).length/6))
     commit(a)
   }
   if (!items.length && !removed.length) return <p>Importe os seus dicionários Yomitan v3 para começar.</p>
@@ -154,7 +161,12 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
           Ativar todos
         </button>
       </div>
-      {items.map((p, i) => (
+      {items.length>0 && <div className="ops-search">
+        <input type="search" value={query} placeholder="Buscar pelo nome" aria-label="Filtrar dicionários" onChange={e=>{filter(e.target.value);turn(0)}}/>
+        <Pages page={page} size={6} total={matches.length} set={turn}/>
+      </div>}
+      {!!items.length&&!matches.length&&<p role="status">Nenhum dicionário com esse nome.</p>}
+      {matches.slice(start,start+6).map(({p,i}) => (
         <div key={p.title} className={'row dictrow' + (p.enabled ? '' : ' inactive')}>
           <button
             role="switch"

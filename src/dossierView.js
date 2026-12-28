@@ -323,7 +323,8 @@ function overview(w, api, snap, story) {
     (summary || info(m.key?'Sinopse indisponível.':'Vincule a obra ao catálogo para consultar a sinopse.'))+
     '</div>'+relatedCards(w,api,d,story)
 }
-function partsView(w, api, d, season, episodes, story, hasMore) {
+import { pager, rangeFor } from './catalogGrid.js'
+function partsView(w, api, d, season, episodes, story, hasMore, view) {
   const m=identify(w),films=story.format==='Filmes'
   const family=story.grouped||films ? story.items : api.works.filter(a=>m.video?episodeFamily(w,a):sameFamily(w,a))
   const seasons = [
@@ -341,6 +342,10 @@ function partsView(w, api, d, season, episodes, story, hasMore) {
   const other=manga && family.find(a=>identify(a).chapter!==m.chapter)
   const items = buildParts(w, related, m.chapter?{...d,total:d.chapters}:d, episodes, season, m.video ? episode : undefined, story)
   const known = items.filter((r) => r.w)
+  const columns=innerWidth<600?2:innerWidth<930?3:innerWidth<1280?4:innerWidth<1700?5:6
+  const capacity=columns*(innerHeight>=790 && (m.video || innerWidth<600) ? 2:1)
+  const current=items.findIndex(x=>x.w?.id===w.id)
+  view.range=rangeFor(items.length,view.page??Math.floor(current/capacity),capacity)
   const select = !films && m.video && seasons.length
     ? '<select aria-label="Temporada">' +
       seasons
@@ -363,10 +368,10 @@ function partsView(w, api, d, season, episodes, story, hasMore) {
   return (
     '<div class="ep-tools"><h3>'+esc(label)+'</h3><span>'+esc(count)+'</span>'+select+
     (other?btn('choose-'+index.get(other.id),m.chapter?'Ver volumes':'Ver capítulos'):'')+
-    (m.video && items.findIndex(x=>x.w?.id===w.id)>3 ? btn('now','Ir ao atual'):'')+
+    (current>=0 && (current<view.range.start || current>=view.range.end) ? btn('now','Ir ao atual'):'')+
     (!m.key ? btn('edit','Vincular ao catálogo'):'')+'</div>'+
-    '<div class="ds-parts ep-grid">' +
-    items
+    '<div class="ng-pagination"></div><div class="ds-parts ep-grid" style="--parts-cols:'+columns+'">' +
+    items.slice(view.range.start,view.range.end)
       .map(({ w: a, n, abs, detail: e, partTitle }) => {
 
         const i=a?index.get(a.id):-1
@@ -419,7 +424,8 @@ export function mountDossier(root, api, tab = 'overview') {
   let disposeStills = () => {}
   let alive = true,
     serial = 0,
-    season = Number(pref(w, 'season')) || story.parts.find(p=>p.work.id===w.id)?.season || episode(w).season || 1
+    season = story.parts.find(p=>p.work.id===w.id)?.season || episode(w).season || Number(pref(w, 'season')) || 1
+  const view={}
   let snapshot,
     episodes = [],
     more = false,
@@ -435,7 +441,7 @@ export function mountDossier(root, api, tab = 'overview') {
     root.classList.add('ds')
     root.classList.toggle('ds-grid-mode',tab==='parts')
     root.classList.toggle('ds-book-mode',w.kind==='Mangá' || w.kind==='Novel')
-    const content = tab==='parts' ? partsView(w, api, data, season, episodes, story, more) : overview(w, api, snapshot, story)
+    const content = tab==='parts' ? partsView(w, api, data, season, episodes, story, more, view) : overview(w, api, snapshot, story)
     root.innerHTML =
       '<section class="ds-panel">' +
       content +
@@ -450,7 +456,15 @@ export function mountDossier(root, api, tab = 'overview') {
       (key ? btn('refresh', 'Atualizar') : '') +
       '</footer></section>'
     if(tab==='parts') disposeStills=paintStills(root,api.works,api.frame)
-    button(root, 'now', ()=>root.querySelector('.ep-card.is-current')?.scrollIntoView({block:'center'}))
+    function flip(page){
+      view.page=page
+      draw()
+      const target=root.querySelector('.ep-card.is-current .ep-main') || root.querySelector('.ep-main')
+      target?.focus({preventScroll:true})
+      target?.scrollIntoView({block:'nearest'})
+    }
+    if(tab==='parts')pager(root.querySelector('.ng-pagination'),view.range,flip)
+    button(root, 'now', ()=>flip(undefined))
     button(root, 'edit', () => {
       editing = true
       serial++
@@ -474,9 +488,10 @@ export function mountDossier(root, api, tab = 'overview') {
     })
     for(const node of root.querySelectorAll('[data-ds="transfer"]'))node.onclick=()=>api.transfer?.()
     for(const el of root.querySelectorAll('[data-get-episode]'))el.onclick=()=>api.acquire(+el.dataset.getEpisode,season)
-    const select = root.querySelector('select')
+    const select = root.querySelector('.ep-tools select')
     if (select)
       select.onchange = () => {
+        view.page=undefined
         season = +select.value
         remember(w, 'season', season)
         const item = story.parts.find(p=>p.season===season)?.work ||
@@ -571,7 +586,18 @@ export function mountDossier(root, api, tab = 'overview') {
   }
   draw()
   void load()
+  let resizeTimer
+  const resize=()=>{
+    clearTimeout(resizeTimer)
+    resizeTimer=setTimeout(()=>{
+      if(view.page!=null && view.range)view.page=undefined
+      draw()
+    },150)
+  }
+  if(tab==='parts')window.addEventListener('resize',resize)
   return () => {
+    clearTimeout(resizeTimer)
+    window.removeEventListener('resize',resize)
     disposeStills()
     alive = false
     serial++

@@ -1,40 +1,17 @@
-import { RailHeading } from './RailHeading'
-import { useState, useRef, useMemo } from 'react'
-import {
-  ArrowDown,
-  ArrowUp,
-  BookOpen,
-  ChevronRight,
-  Clock3,
-  Flame,
-  Layers3,
-  CheckCheck,
-  Play,
-  SlidersHorizontal,
-  Sparkles,
-  ArrowRight,
-  Headphones,
-  FolderSync,
-  Plus,
-  FileStack,
-  BookOpenCheck,
-} from 'lucide-react'
+import { useLayoutEffect, useState, useRef, useMemo, type MutableRefObject } from 'react'
+import { ArrowDown, ArrowUp, Clock3, Flame, Layers3, CheckCheck, SlidersHorizontal, Sparkles, Plus, ChartNoAxesCombined, FileStack } from 'lucide-react'
 import { usePreference } from './preferences'
-import {
-  defaultMetrics,
-  indicators,
-  shiftItem,
-  dashboardLists,
-  reviewTotals,
-  type Indicator,
-} from './navigation'
-import { type Services, Modal, iconOf } from './ui'
-import { type Work, num } from './core'
+import { defaultMetrics, indicators, shiftItem, reviewTotals, type Indicator } from './navigation'
+import { type Services, Modal } from './ui'
+import { type Work, num, url, call } from './core'
 import { activity, setting } from './jlpt'
 import { Goals } from './StudyPath'
-import { Artwork } from './Artwork'
-import { partOf } from './series'
-import { titleOf, type Go } from './Shelves'
+import { coverOf } from './Artwork'
+import type { Go } from './Shelves'
+import { mountStage, homeRows } from './focusHub.js'
+import { stillTime } from './episodes.js'
+import { stillOf } from './WorkDossier'
+import { scheduled, optionsFor } from './deckOptions'
 
 function duration(minutes: number) {
   if (minutes < 60) return minutes + ' min'
@@ -184,236 +161,59 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
   )
 }
 
-type Row = ReturnType<typeof dashboardLists>['recent'|'arrivals'][number]
-type HomeActions = Omit<Actions, 'api'> & { add: (value: true | 'batch') => void }
-
-function ResumeCard({
-  row,
-  layout,
-  open,
-  stage,
-  go,
-}: Pick<HomeActions, 'open' | 'stage' | 'go'> & {
-  row: Row
-  layout: 'featured' | 'resume' | 'recent'
-}) {
-  const { current, series, newest, update } = row
-  const work = layout === 'recent' ? newest : current ?? (newest.importBatch ? series.resume : newest)
-  const Icon = iconOf(work.kind)
-  const name = series.items.length > 1 ? series.title : titleOf(work)
-  const cover =
-    work.cover || work.autoCover ? work : (series.items.find((x) => x.cover || x.autoCover) ?? work)
-  const part = partOf(work)
-  const missing = !!work.path && work.fileOnline === 0
-  const featured = layout === 'featured'
-  const position = [part.number != null ? part.label : null, work.progress || work.status]
-    .filter(Boolean)
-    .join(' · ')
-  const detail = () => open(work)
-  const action = work.status === 'Concluída' && !missing ? 'Rever' : missing
-    ? 'Reconectar arquivo'
-    : current
-      ? featured
-        ? 'Continuar'
-        : 'Retomar'
-      : 'Começar'
-  const poster = (
-    <button
-      className="n-poster"
-      data-origin={'poster-' + work.id}
-      onClick={detail}
-      aria-label={'Abrir ficha de ' + name + ' · ' + work.kind}
-    >
-      <Artwork work={cover} />
-    </button>
-  )
-  const badge = (
-    <span className="n-work-type">
-      <Icon aria-hidden />
-      {work.kind}
-      {(work.linkedAudio || !!work.narrated) && <Headphones aria-label="Com narração" />}
-    </span>
-  )
-  if (layout === 'recent')
-    return (
-      <article className="n-arrival" data-work-id={work.id}>
-        {poster}
-        <button className="n-work-link" data-origin={'recent-'+work.id} onClick={detail} title={name} lang="ja">
-          {name}
-        </button>
-        <div>
-          {badge}
-          <small>{missing ? 'Indisponível' : part.number != null ? part.label : ''}</small>
-        </div>
-      </article>
-    )
-  return (
-    <article className={'n-resume n-resume--' + layout} data-work-id={work.id}>
-      {featured && (
-        <div className="n-backdrop" aria-hidden>
-          <Artwork work={cover} />
-        </div>
-      )}
-      {poster}
-      <div className="n-resume-info">
-        <div className="n-type-line">
-          {badge}
-          {update && <span>Nova parte disponível</span>}
-        </div>
-        {featured ? (
-          <h2 title={name} lang="ja">
-            {name}
-          </h2>
-        ) : (
-          <button className="n-work-link" data-origin={work.id} onClick={detail} title={name} lang="ja">
-            {name}
-          </button>
-        )}
-        <p>{position}</p>
-        {missing ? (
-          <small className="n-file-status" title={work.path}>
-            Arquivo indisponível
-          </small>
-        ) : (
-          work.processingState === 'running' && (
-            <button className="textbtn" onClick={() => go('Biblioteca', 'tarefas')}>
-              Em processamento · Ver fila
-            </button>
-          )
-        )}
-        <div className="n-resume-actions">
-          {!!work.path && (
-            <button
-              className={featured ? 'primary' : 'n-play'}
-              data-origin={'play' + work.id}
-              title={action + ' · ' + name}
-              aria-description={name + ' · ' + position}
-              onClick={() => stage(work)}
-            >
-              {missing ? <FolderSync /> : <Play fill="currentColor" />}
-              {action}
-            </button>
-          )}
-          {(featured || !work.path) && (
-            <button
-              className="textbtn"
-              data-origin={featured ? work.id : 'detail-' + work.id}
-              onClick={detail}
-            >
-              Ver obra <ChevronRight />
-            </button>
-          )}
-        </div>
-      </div>
-    </article>
-  )
+type HomeActions = Actions & {
+  now:number
+  add:(value:true|'batch')=>void
+  selected:MutableRefObject<string>
+  review:()=>void
 }
 
-function Rail({
-  rows,
-  title,
-  recent = false,
-  ...actions
-}: Pick<HomeActions, 'go' | 'open' | 'stage'> & {
-  rows: Row[]
-  title: string
-  recent?: boolean
-}) {
-  const list = useRef<HTMLDivElement>(null)
-  if (!rows.length) return null
-  return (
-    <section className="n-home-rail" aria-label={title}>
-      <RailHeading list={list} count={rows.length} title={title}>
-        {recent && (
-          <button className="textbtn" onClick={() => actions.go('Biblioteca')}>
-            Ver biblioteca <ArrowRight />
-          </button>
-        )}
-      </RailHeading>
-      <div className={'n-rail-content' + (recent ? ' n-arrivals' : '')} ref={list}>
-        {rows.map((row) => (
-          <ResumeCard
-            key={row.series.key}
-            layout={recent ? 'recent' : 'resume'}
-            row={row}
-            {...actions}
-          />
-        ))}
-      </div>
-    </section>
-  )
-}
-
-function FirstVisit({ go, add, empty }: Pick<HomeActions, 'go' | 'add'> & { empty: boolean }) {
-  return (
-    <section className="n-welcome">
-      <div className="n-intro-icon">
-        <BookOpen />
-      </div>
-      <h2>{empty ? 'Comece sua biblioteca' : 'Escolha a próxima obra'}</h2>
-      <p>
-        {empty
-          ? 'Abra um mangá, livro, vídeo ou áudio do computador.'
-          : 'Suas obras continuam na biblioteca. Escolha uma para retomar a imersão.'}
-      </p>
-      <div className="n-start-actions">
-        {empty ? (
-          <button className="primary" onClick={() => add(true)}>
-            <Plus />
-            Adicionar obra
-          </button>
-        ) : (
-          <button className="primary" onClick={() => go('Biblioteca')}>
-            Ver biblioteca <ArrowRight />
-          </button>
-        )}
-        <button className="textbtn" onClick={() => go('Cartões', 'anki')}>
-          <FileStack />
-          Importar do Anki
-        </button>
-        <button className="textbtn" onClick={() => go('Dicionários')}>
-          <BookOpenCheck />
-          Dicionários
-        </button>
-      </div>
-    </section>
-  )
-}
-
-export function Home({ api, now, add, ...actions }: Actions & { now: number; add: HomeActions['add'] }) {
-  const { ongoing, recent, viewed, arrivals } = useMemo(
-    () => dashboardLists(api.db),
-    [api.db.works, api.db.sessions, api.db.settings],
-  )
-  const first = ongoing[0] ?? recent[0]
-  const rest = viewed.slice(0, 16)
-  const added = arrivals.slice(0, 16)
-  const drafts = api.db.drafts ?? 0
-  return (
-    <div className="study-home n-home">
-      <div className="home-today">
-        {first ? (
-          <ResumeCard row={first} layout="featured" {...actions} />
-        ) : (
-          <FirstVisit empty={!api.db.works.length} go={actions.go} add={add} />
-        )}
-        <Summary api={api} go={actions.go} now={now} />
-      </div>
-      {drafts > 0 && (
-        <button className="n-pending" onClick={() => add('batch')}>
-          <FileStack />
-          <span>{drafts === 1 ? 'Uma importação pendente' : drafts + ' importações pendentes'}</span>
-          Retomar lote
-          <ChevronRight />
-        </button>
-      )}
-      {first && !added.length && (
-        <button className="textbtn n-library-link" onClick={() => actions.go('Biblioteca')}>
-          Ver biblioteca <ArrowRight />
-        </button>
-      )}
-      <Rail title="Vistas recentemente" rows={rest} {...actions} />
-      <Rail title="Adicionadas recentemente" recent rows={added} {...actions} />
+export function Home(props:HomeActions) {
+  const {api,go,now,add,review,selected}=props
+  const {db}=api
+  const [summary,show]=useState(false)
+  const stage=useRef<HTMLDivElement>(null)
+  const latest=useRef(props)
+  latest.current=props
+  const rows=useMemo(()=>homeRows(db.works,db.sessions,db.settings),[db.works,db.sessions,db.settings])
+  const minute=Math.floor(now/60000)
+  const count=useMemo(()=>{
+    if(db.homeTotals)return db.homeTotals.due+db.homeTotals.fresh
+    const options=optionsFor(db,'')
+    const length=scheduled(db,db.cards,now,options).length
+    return options.limit?Math.min(options.limit,length):length
+  },[db,minute])
+  useLayoutEffect(()=>{
+    const node=stage.current!
+    const origin=node.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.origin:''
+    const dispose=mountStage(node,rows,{
+      selected:selected.current, select:id=>{selected.current=id},
+      cover:coverOf,
+      artwork:async w=>{
+        if(w.kind==='Vídeo')return stillOf(w,stillTime(w))
+        if(!w.path.toLowerCase().endsWith('.epub'))return ''
+        const file=await call<string>('identify',{op:'bookCover',work:w.id})
+        return file?url(file):''
+      },
+      open:w=>latest.current.stage(w), details:w=>latest.current.open(w),
+      add:()=>latest.current.add(true), library:()=>latest.current.go('Biblioteca'),
+      restore:()=>latest.current.go('Configurações','panel-8')
+    })
+    if(origin)node.querySelector<HTMLElement>('[data-origin="'+CSS.escape(origin)+'"]')?.focus({preventScroll:true})
+    return dispose
+  },[rows,selected])
+  return <section className="ng-home" aria-label="Início">
+    <div className="ng-top">
+      {!!db.drafts && <button title="Retomar importação" onClick={()=>add('batch')}><FileStack/>{db.drafts}</button>}
+      {!!rows.length && <button className="ng-round" aria-label="Adicionar obra" title="Adicionar obra" onClick={()=>add(true)}><Plus/></button>}
+      <button className="ng-round" aria-label="Seu dia" title="Seu dia" onClick={()=>show(true)}><ChartNoAxesCombined/></button>
+      <button className="ng-review" data-origin="home-review" onClick={count ? review : ()=>go('Revisão')}>
+        {count ? <>Revisar <strong>{num(count)}</strong></> : 'Em dia · Baralhos'}
+      </button>
     </div>
-  )
+    <div className="ng-stage" ref={stage}/>
+    {summary && <Modal title="Atividade de hoje" close={()=>show(false)}>
+      <Summary api={api} go={(...args)=>{show(false);go(...args)}} now={now}/>
+    </Modal>}
+  </section>
 }

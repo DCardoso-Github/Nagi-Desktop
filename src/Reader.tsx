@@ -1,4 +1,5 @@
-import {Timer} from 'lucide-react'
+import './design/readingStage.css'
+import {Ellipsis, Timer} from 'lucide-react'
 import {desktopQueue} from './Playlists'
 import {Exchange} from './Exchange'
 import {playerQueue,type Controller} from './queueView.js'
@@ -100,6 +101,8 @@ type Page = { src: string; text: string[]; bubbles?: import('./book').Bubble[] }
 export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { autoPlay?:boolean;work: Work; api: Services; exit: () => void; initialPosition?: number|null }) {
   const chapterReport = useReport(w, api.db, true)
   const startAt = initialPosition != null && initialPosition >= 0 ? initialPosition : Math.max(0,w.position)
+  const [search, setSearch] = useState({ query: '', result: 0 })
+  const [utilities, setUtilities] = useState(false)
   const [preview, setPreview] = useState<Preview>()
   const previewRef = useRef<Preview|undefined>(undefined)
   const sequence = useRef(0)
@@ -156,11 +159,13 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       timer = window.setTimeout(() => idle(true), 2700)
     }
     active()
+    window.addEventListener('nagi-wake-reader', active)
     window.addEventListener('pointermove', active)
     window.addEventListener('pointerdown', active)
     window.addEventListener('keydown', active)
     return () => {
       clearTimeout(timer)
+      window.removeEventListener('nagi-wake-reader', active)
       window.removeEventListener('pointermove', active)
       window.removeEventListener('pointerdown', active)
       window.removeEventListener('keydown', active)
@@ -207,9 +212,15 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
         document.querySelector('select:open')
       )
         return
+      if(e.key === 'Escape' && utilities){
+        e.preventDefault()
+        document.getElementById('reader-utilities')?.hidePopover()
+        return
+      }
       if(e.ctrlKey&&!e.altKey&&e.code==='KeyF'&&ready){
         e.preventDefault()
         closeDrawer()
+        document.getElementById('reader-utilities')?.hidePopover()
         selectTool('search')
         return
       }
@@ -239,7 +250,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', outside)
     }
-  }, [panel, drawer, timed, ready])
+  }, [panel, drawer, timed, ready, utilities])
   const screen = useRef<Transport | null>(null),
     image = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null)
@@ -1068,7 +1079,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
     const limit = timed ? screen.current?.duration ?? 0 : comic ? numPages : lines.length
     if(!resolvePosition(position,limit,timed))return api.msg('Este trecho fica fora da obra.')
     const state={origin:previewRef.current?.origin??progress.current,
-      audioAt:previewRef.current?.audioAt??screen.current?.currentTime,hit}
+      audioAt:previewRef.current?.audioAt??screen.current?.currentTime,hit,source:tool}
     previewRef.current=state
     setPreview(state)
     close()
@@ -1472,8 +1483,12 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             ? 'video-room'
             : comic
               ? 'manga-room'
-              : 'reading-room' + (pinned?' n-split':'') + (quiet && !drawer ? ' quiet' : '') + (vertical ? ' upright' : ''))
+              : 'reading-room' + (pinned?' n-split':'') + (quiet && !drawer && !utilities ? ' quiet' : '') + (vertical ? ' upright' : ''))
       }
+      data-ng-reader="true"
+      data-open-panel={drawer || (panel ? 'transcript' : undefined)}
+      data-preview={preview ? 'true' : undefined}
+      data-utilities={utilities ? 'true' : undefined}
       data-palette={!timed ? bookLook.theme : undefined}
       style={!timed ? styleLook(bookLook) : undefined}
       onPointerDown={() => (last.current = Date.now())}
@@ -1483,7 +1498,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       {network&&<Exchange api={{...api,db:{...api.db,works:network}}} network initial="" close={()=>showNetwork(undefined)}/>}
       {novel&&pinned&&<aside ref={dock}/>}
       {preview && <ReaderPreview preview={preview} location={timed?time(t):(comic?'Página ':'Trecho ')+(i+1)}
-        restore={()=>endPreview(false)} keep={()=>endPreview(true)} lookup={consultHit}/>}
+        results={()=>selectTool(preview.source==='inspect'?'inspect':'search')} restore={()=>endPreview(false)} keep={()=>endPreview(true)} lookup={consultHit}/>}
       <div className="readtop" data-tauri-drag-region>
         <button className="icon" onClick={quit} aria-label="Voltar à biblioteca">
           <ArrowLeft />
@@ -1496,8 +1511,40 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             {timed ? time(t) : comic ? 'Página ' + (i + 1) : 'Trecho ' + (i + 1)}
           </small>
         </div>
+        {ready&&timed&&!listening&&!drill&&<>
+          <Companion key={w.id} msg={api.msg} current={()=>{
+            const at=screen.current?.currentTime??t
+            const before=cues.findLast(c=>!c.skip&&c.s+delay<(cue?cue.s+delay:at)-.02)
+            return {line:cue?.body||'',ms:Math.max(0,Math.round(at*1000)),
+              previous:()=>{if(before)seek(before.s)}}
+          }}/>
+        </>}
+        {ready&&timed&&!drill&&<button className="icon" aria-label="Fila de reprodução" title="Playlist · Page Up / Page Down" onClick={()=>{closeDrawer();transcribe(false);queue.current?.open()}}><ListMusic/></button>}
+        {ready&&!timed&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
+        {(!timed || listening || (ready && !drill)) && <>
+        {ready&&!drill&&<button className="icon room-search" title="Buscar na obra · Ctrl+F" aria-label="Buscar na obra"
+          onClick={()=>{closeDrawer();selectTool('search')}}><Search/><span>Buscar</span></button>}
+        <button
+          className="icon room-japanese"
+          title="Japonês da obra"
+          aria-label="Japonês da obra"
+          onClick={()=>{closeDrawer();selectTool('inspect')}}
+        >
+          <ChartNoAxesCombined /><span>Japonês</span>
+        </button></>}
+        {ready && !drill && <>
+          <button className="icon" aria-label="Mais opções da obra" title="Mais opções da obra"
+            popoverTarget="reader-utilities" aria-expanded={utilities}
+            onClick={()=>{closeDrawer();transcribe(false)}}>
+            <Ellipsis />
+          </button>
+          <section className="reader-utilities" id="reader-utilities" aria-label="Opções da obra"
+            popover="auto" onToggle={e=>setUtilities(e.currentTarget.matches(':popover-open'))}
+            onClick={e=>{if((e.target as Element).closest('button')) e.currentTarget.hidePopover()}}
+            onChange={e=>e.currentTarget.hidePopover()}>
+            <strong>Opções da obra</strong>
         {novel && layout && layout.chapters.length > 0 && (
-          <select
+          <label>Capítulo do livro<select
             className="chapter-choice"
             aria-label="Capítulo"
             value={layout.chapters.findLast((x) => x.line <= i)?.line ?? 0}
@@ -1511,22 +1558,10 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
                   : c.title}
               </option>
             ))}
-          </select>
+          </select></label>
         )}
-        {ready&&novel&&!!lines.length&&<button className={'icon'+(pinned?' on':'')} aria-label="Fixar consulta" aria-pressed={pinned}
-          title="Fixar consulta" onClick={()=>{adapt(true);pin(!pinned)}}><PanelRightOpen/></button>}
-        {ready&&timed&&!listening&&!drill&&<>
-          <Companion key={w.id} msg={api.msg} current={()=>{
-            const at=screen.current?.currentTime??t
-            const before=cues.findLast(c=>!c.skip&&c.s+delay<(cue?cue.s+delay:at)-.02)
-            return {line:cue?.body||'',ms:Math.max(0,Math.round(at*1000)),
-              previous:()=>{if(before)seek(before.s)}}
-          }}/>
-        </>}
-        {ready&&timed&&!drill&&<button className="icon" aria-label="Fila de reprodução" title="Playlist · Page Up / Page Down" onClick={()=>{closeDrawer();transcribe(false);queue.current?.open()}}><ListMusic/></button>}
-        {ready&&!timed&&!drill&&<NextPart w={w} msg={api.msg} pause={()=>pauseMedia(screen.current)} quit={quit}/>}
         {!!info.chapters?.length && activeAudio && (
-          <select
+          <label>Capítulo do áudio<select
             aria-label="Capítulo do áudio"
             style={{ maxWidth: '25vw' }}
             value={
@@ -1556,27 +1591,18 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
                 {n + 1} · {item.title} · {time(item.start)}
               </option>
             ))}
-          </select>
+          </select></label>
         )}
-        {(!timed || listening || (ready && !drill)) && <>
-        {ready&&!drill&&<button className="icon" title="Buscar na obra · Ctrl+F" aria-label="Buscar na obra"
-          onClick={()=>{closeDrawer();selectTool('search')}}><Search/></button>}
         <button
           className="icon"
           title="Marcadores"
           aria-label="Marcadores"
           onClick={()=>{closeDrawer();selectTool('marks')}}
         >
-          <Bookmark />
+          <Bookmark /> Marcadores
         </button>
-        <button
-          className="icon"
-          title="Japonês da obra"
-          aria-label="Japonês da obra"
-          onClick={()=>{closeDrawer();selectTool('inspect')}}
-        >
-          <ChartNoAxesCombined />
-        </button></>}
+        {ready&&novel&&!!lines.length&&<button className={'icon'+(pinned?' on':'')} aria-label="Fixar consulta" aria-pressed={pinned}
+          title="Fixar consulta" onClick={()=>{adapt(true);pin(!pinned)}}><PanelRightOpen/>{pinned?'Soltar consulta':'Fixar consulta'}</button>}
         {(listening || (!timed && !comic)) && (
           <button
             className="icon"
@@ -1587,9 +1613,12 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
               selectTool('sync')
             }}
           >
-            <AudioLines />
+            <AudioLines /> Sincronizar narração
           </button>
         )}
+
+          </section>
+        </>}
         {timed && drill && (
           <>
             <small>
@@ -1622,7 +1651,8 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
         {timed && ready && !drill && (
           <>
             <button
-              className={'secondary ' + (repeating ? 'on' : '')}
+              aria-pressed={repeating} title="Repetir fala"
+              className={'secondary room-loop ' + (repeating ? 'on' : '')}
               onClick={() => {
                 const selectedCue=excerpt?.cue??cue
                 if (!repeating && !selectedCue) return api.msg('Selecione uma fala para repetir.')
@@ -1636,7 +1666,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
               }}
             >
               <Repeat />
-              Repetir
+              <span>Repetir</span>
             </button>
             {listening && (
               <button className="secondary" onClick={() => toggleDrawer('tracks')}>
@@ -1736,7 +1766,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
               tracks={() => toggleDrawer('tracks')}
               toggleSubs={() => (cues.length ? setVisibility(!hidden) : toggleDrawer('tracks'))}
               subtitles={!!cues.length && !hidden}
-              hold={!!drawer || panel || !!dialog || !!tool || switching || !!drill}
+              hold={utilities || !!drawer || panel || !!dialog || !!tool || switching || !!drill}
               cycle={cycle}
               resume={resume}
               failed={() => {
@@ -1940,7 +1970,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
         </div>
       )}
       {ready && comic && (
-        <MangaReader series={scope}
+        <MangaReader series={scope} previewOrigin={preview?.origin}
           id={w.id}
           pages={pages}
           index={i}
@@ -2129,7 +2159,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           />
         </BookBar>
       )}
-      {tool==='search'&&<ReaderSearch title={displayName} rows={searchRows}
+      {tool==='search'&&<ReaderSearch selection={search} select={setSearch} title={displayName} rows={searchRows}
         unit={timed?'Fala':comic?'Página':'Trecho'} close={close}
         current={timed?passageCursor(cues,t-delay):i} position={timed?t:undefined}
         pageCount={comic?numPages:undefined}
@@ -2221,6 +2251,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       )}
       {tool === 'inspect' && (
         <Inspector
+          part={displayName+(comic?' · Página '+(i+1):'')}
           api={api}
           through={comic || w.status === 'Concluída' ? Infinity : timed
             ? cues.reduce((last,c,n)=>c.s+delay<=t ? n : last,-1) : i}
@@ -2229,7 +2260,8 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           sentences={timed ? cues.map((a) => a.body) : comic ? [...(pages[i]?.text || []), body] : lines}
           open={(h) => {
             close()
-            if (timed) seek(cues[h.line].s)
+            if (timed && cues[h.line]) previewAt(Math.max(0,cues[h.line].s+delay))
+            else if(novel && h.line !== i && !pinned) previewAt(h.line)
             // Let the inspector release its modal guard before opening the card.
             requestAnimationFrame(() =>
               capture(h.sentence, h.at, comic ? i : h.line, timed ? cues[h.line] : undefined, h))

@@ -43,6 +43,15 @@ export function textMeter(reference, known) {
   }
 }
 
+export function levelDistribution(rows,profiles) {
+  const buckets = new Map(levels.map(level=>[level,0]))
+  for(const row of rows){
+    const level=profiles.get(row.work)?.level
+    if(buckets.has(level))buckets.set(level,buckets.get(level)+(row.seconds||0))
+  }
+  return [...buckets]
+}
+
 export function weightedLevel(rows, profiles) {
   let duration=0, weighted=0, total=0
   for(const s of rows){

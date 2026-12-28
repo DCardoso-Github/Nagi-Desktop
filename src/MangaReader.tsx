@@ -17,6 +17,7 @@ import type { Bubble } from './book'
 type Page = { src: string; bubbles?: Bubble[] }
 type Props = {
   series?: string
+  previewOrigin?: number
   id: string
   pages: Page[]
   index: number
@@ -93,7 +94,7 @@ function useEnhanced(
   return active && mode === output.mode && source === output.src ? output.url : source
 }
 export function MangaReader({
-  series='',id,
+  series='',id,previewOrigin,
   pages,
   index,
   total,
@@ -126,6 +127,13 @@ export function MangaReader({
       n: number
     } | null>(null)
   const timer = useRef(0)
+  const scroll = useRef({left:0,top:0})
+  const savedView = useRef<{index:number;zoom:number;left:number;top:number} | null>(null)
+  useEffect(()=>{
+    if(previewOrigin!=null && !savedView.current){
+      savedView.current={index:previewOrigin,zoom,...scroll.current}
+    }
+  },[previewOrigin,zoom])
   function change(patch: Partial<typeof defaults>) {
     const v = { ...config, ...patch }
     set(v)
@@ -137,10 +145,17 @@ export function MangaReader({
   const enlarge = (n: number) => scale((v) => Math.min(4, Math.max(0.5, Math.round((v + n) * 10) / 10)))
   useEffect(() => {
     let live = true
-    if (!config.rememberZoom) scale(1)
+    const saved = savedView.current
+    if (saved && previewOrigin == null && index === saved.index) {
+      scale(saved.zoom)
+      requestAnimationFrame(()=>{if(live)view.current?.scrollTo({left:saved.left,top:saved.top})})
+    } else if (previewOrigin != null || !saved) {
+      if (!config.rememberZoom) scale(1)
+      view.current?.scrollTo({ top: 0, left: 0 })
+    }
+    if(previewOrigin == null)savedView.current=null
     layout(null)
     hover.current = null
-    view.current?.scrollTo({ top: 0, left: 0 })
     if (!hasNext) return
     const load = () =>
       call<Layout | null>('pageLayout', { work: id, page: index + 1 })
@@ -158,7 +173,7 @@ export function MangaReader({
       live = false
       window.removeEventListener('nagi-page', refresh)
     }
-  }, [id, index, hasNext])
+  }, [id, index, hasNext, previewOrigin])
   function inspect() {
     const h = hover.current
     if (side || !h || !h.element.isConnected || document.querySelector('[role=dialog]')) return
@@ -181,7 +196,7 @@ export function MangaReader({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.isComposing) return
+      if (e.isComposing || e.defaultPrevented || document.querySelector('.reader[data-utilities],.reader[data-preview],.minipop,dialog[open]')) return
       if (e.key === 'Escape' && side && !document.querySelector('[role=dialog]')) {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -224,11 +239,13 @@ export function MangaReader({
       if (config.hide) t = window.setTimeout(() => hide(true), 2200)
     }
     wake()
+    window.addEventListener('nagi-wake-reader', wake)
     window.addEventListener('pointermove', wake)
     window.addEventListener('keydown', wake)
     return () => {
       clearTimeout(t)
       clearTimeout(timer.current)
+      window.removeEventListener('nagi-wake-reader', wake)
       window.removeEventListener('pointermove', wake)
       window.removeEventListener('keydown', wake)
     }
@@ -261,6 +278,7 @@ export function MangaReader({
       <div
         className="manga-scroll"
         ref={view}
+        onScroll={e=>{ scroll.current={left:e.currentTarget.scrollLeft,top:e.currentTarget.scrollTop} }}
         onWheel={(e) => {
           if (e.ctrlKey) enlarge(e.deltaY < 0 ? 0.2 : -0.2)
         }}
@@ -329,7 +347,7 @@ export function MangaReader({
         <button title="Reduzir" onClick={() => enlarge(-0.2)}>
           <ZoomOut />
         </button>
-        <button onClick={() => scale(1)}>{Math.round(zoom * 100)}%</button>
+        <button aria-label="Restaurar zoom" onClick={() => scale(1)}>{Math.round(zoom * 100)}%</button>
         <button title="Ampliar" onClick={() => enlarge(0.2)}>
           <ZoomIn />
         </button>

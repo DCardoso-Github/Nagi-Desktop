@@ -1,4 +1,7 @@
-import { useState, useEffect, type ReactElement } from 'react'
+import { useState, useEffect, useRef, type ReactElement } from 'react'
+import { installFocus } from './focusInput.js'
+import { openHub } from './focusHub.js'
+import { call } from './core'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
@@ -38,7 +41,7 @@ export function WindowBar({
   back,
   forward,
   navigation,
-  toggleNavigation,
+  central,
   palette,
   capture,
   reading,
@@ -48,7 +51,7 @@ export function WindowBar({
   back?: () => void
   forward?: () => void
   navigation?: ReactElement
-  toggleNavigation?: ReactElement
+  central?: () => void
   capture?: () => void
   palette: () => void
   reading: boolean
@@ -56,6 +59,21 @@ export function WindowBar({
   msg: (s: string) => void
 }) {
   const win = isTauri() ? getCurrentWindow() : null
+  const showCentral = central ?? (()=>openHub({
+    area:reading?'library':'study',
+    dispatch:destination=>void call('toolWindow',{page:'Central',destination}).catch(e=>msg(notifyError(e)))
+  }))
+  const current = useRef(showCentral)
+  current.current=showCentral
+  useEffect(()=>installFocus({
+    menu:()=>current.current(),
+    back:()=>{
+      const dialog=document.querySelector<HTMLDialogElement>('dialog[open]')
+      if(dialog){
+        if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close()
+      }else (document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))
+    },
+  }),[])
   const [max, m] = useState(false),
     [full, f] = useState(false),
     [themes, setThemes] = useState<Record<string, boolean>>({})
@@ -150,11 +168,10 @@ export function WindowBar({
   }, [full, reading])
   return (
     <div className="titlebar" data-tauri-drag-region>
-      <div className="brand" data-tauri-drag-region>
+      <button className="brand ng-brand" aria-label="Central Nagi" aria-haspopup="dialog" title="Central Nagi · Ctrl Shift B" onClick={showCentral}>
         <img src={logo} alt="" />
-        Nagi
-      </div>
-      {!reading && toggleNavigation}
+        Nagi <ChevronRight size={15} style={{transform:'rotate(90deg)'}}/>
+      </button>
       {!reading && (back || forward || capture) && (
         <div className="journey">
           <button title="Voltar" aria-label="Voltar" disabled={!back} className="chrome" onClick={back}>
@@ -207,7 +224,7 @@ export function Finder({
   db: Data
   close: () => void
   open: (w: Work) => void
-  find: (tab: 'Cartões' | 'Dicionários', q: string) => void
+  find: (tab: 'Cartões' | 'Dicionários' | 'Biblioteca', q: string) => void
 }) {
   const [q, change] = useState('')
   const key = q.trim().toLowerCase()
@@ -229,7 +246,8 @@ export function Finder({
       .toLowerCase()
   const matches = commands.filter((x) => norm(x.name).includes(norm(key))).slice(0, key ? 8 : 5)
   const results = [
-    ...matches.map((x) => ({
+    ...(!key?[{label:'Trechos',badge:'Buscar nas obras',run:()=>find('Biblioteca','frases'),Icon:Search}]:[]),
+    ...matches.filter(x=>!!key||x.name!=='Trechos').map((x) => ({
       label: x.name,
       badge: x.keys,
       run: () => {
@@ -247,6 +265,12 @@ export function Finder({
     })),
     ...(key
       ? [
+          {
+            label: 'Trechos com “' + q.trim() + '”',
+            badge: 'Biblioteca',
+            run: () => find('Biblioteca', 'frases:' + q.trim()),
+            Icon: Search,
+          },
           {
             label: 'Consultar “' + q.trim() + '”',
             badge: 'Dicionário',

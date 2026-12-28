@@ -1,0 +1,155 @@
+/* Full-bleed stage and command overlay shared with the WebView. */
+.ng-home,dialog.ng-hub{
+  --night:#0b1020;--ng-text:#fafbff;--ng-tint:#a2ffeb;--ng-line:#ffffff36;
+  --ng-pill:#151e34cb;--ng-fade:#0b1020ec;--ng-inset:clamp(22px,5.6vw,128px);
+  color:var(--ng-text);isolation:isolate;box-sizing:border-box;
+  font-family:'Manrope Variable',Manrope,'Inter Variable',Inter,'Yu Gothic UI',sans-serif;
+}
+.ng-home *,dialog.ng-hub *{box-sizing:border-box}
+.ng-home{
+  min-width:0;position:relative;overflow:hidden;display:flex;flex-direction:column;
+  padding:clamp(26px,6vh,90px) var(--ng-inset) clamp(36px,9vh,126px);gap:clamp(20px,4vh,60px);
+  min-height:calc(100vh - var(--bar-h,0px));min-height:calc(100dvh - var(--bar-h,0px));
+  background:radial-gradient(ellipse at 87% 22%,#4657a9 0,transparent 46%),
+    radial-gradient(ellipse at 60% 90%,#713e90 0,transparent 58%),#18214b;
+}
+.ng-canvas,.ng-canvas::after,.ng-canvas img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ng-canvas{z-index:-1}
+.ng-canvas::before{
+  content:'凪';font:600 clamp(260px,44vw,900px)/1.1 'Yu Mincho',serif;color:#cfcaff25;
+  position:absolute;right:7%;top:12%;transform:rotate(-7deg)
+}
+.ng-canvas img{object-fit:cover;object-position:center}
+.ng-canvas .ng-jacket{left:auto;width:60%;object-position:50% 27%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 47%);mask-image:linear-gradient(90deg,transparent,#000 47%)}
+.ng-canvas .ng-book{display:none}
+@media(min-width:961px) and (min-height:541px){
+  .ng-canvas:has(.ng-book) .ng-jacket{filter:blur(24px);opacity:.68;width:80%}
+  .ng-canvas .ng-book{
+    display:block;inset:auto var(--ng-inset) 8% auto;width:auto;height:auto;
+    height:70%;max-width:32%;object-fit:contain;
+    border-radius:clamp(14px,1.6vw,26px);box-shadow:0 24px 60px #03071988;z-index:1;
+  }
+  .ng-home:has(.ng-book) .ng-copy{max-width:58%}
+}
+.ng-canvas::after{
+  content:'';background:linear-gradient(90deg,var(--night),var(--ng-fade) 22%,#0a102078 54%,transparent 85%),
+    linear-gradient(0deg,var(--night),#0b10208a 24%,transparent 66%,#0b102091);
+}
+.ng-home .ng-top,.ng-home .ng-actions,dialog.ng-hub .ng-actions,dialog.ng-hub .ng-line,.ng-home .ng-rail,.ng-home .ng-pages{
+  display:flex;align-items:center;flex-wrap:wrap;gap:12px
+}
+.ng-home .ng-top{justify-content:flex-end;position:absolute;top:clamp(26px,6vh,90px);right:var(--ng-inset);max-width:39%;gap:10px}
+.ng-home button,dialog.ng-hub button{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;border:1px solid var(--ng-line);
+  border-radius:999px;padding:0 20px;min-width:0;min-height:48px;width:auto;height:auto;box-shadow:none;
+  font:650 1rem/1.25 'Manrope Variable',Manrope,Inter,'Yu Gothic UI',sans-serif;letter-spacing:-.015em;
+  color:var(--ng-text);background:var(--ng-pill);cursor:pointer;transition:transform .16s,box-shadow .16s,background .16s;
+}
+.ng-home button svg{width:19px;height:19px;flex:none}
+.ng-home button.ng-review strong{padding:4px 8px;font-size:.88rem;background:#cec1ff;color:#25154c;border-radius:9px}
+.ng-home button.ng-round{padding:0;width:48px}
+.ng-home .ng-rail{gap:clamp(12px,1.5vw,27px);max-width:60%;align-self:flex-start;min-height:5px}
+.ng-home button.ng-poster{
+  position:relative;aspect-ratio:.77;width:clamp(68px,min(9.3vw,15vh),164px);border-radius:clamp(10px,1.2vw,21px);
+  padding:0;border:0;background:linear-gradient(140deg,#6554a6,#222c51);
+  color:#eee9ff;box-shadow:0 8px 22px #05091c4a;min-height:0;font-size:clamp(25px,4vw,62px);
+}
+.ng-poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.ng-home button.ng-poster[aria-pressed=true],dialog.ng-hub button.ng-tile:focus{
+  transform:scale(1.055);box-shadow:0 0 0 3px var(--night),0 0 0 6px var(--ng-text),0 13px 40px #03081573
+}
+.ng-home .ng-pages{gap:5px}
+@media(min-width:961px) and (max-width:1150px){
+  .ng-home .ng-rail{gap:14px}
+  .ng-home button.ng-poster{width:min(8vw,14vh)}
+}
+.ng-home .ng-pages button{font:400 1.7rem/1 Inter,sans-serif;width:44px;min-height:44px;padding:0}
+.ng-home .ng-copy{
+  margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;gap:clamp(10px,1.8vh,24px);
+  max-width:min(64%,1000px);overflow-wrap:anywhere;
+}
+.ng-home .ng-label{font-weight:800;letter-spacing:.14em;font-size:clamp(.85rem,1.08vw,1.15rem);text-transform:uppercase;color:var(--ng-tint)}
+.ng-home h1.ng-title{
+  font:800 clamp(2.4rem,4vw,5rem)/1.2 'Manrope Variable',Manrope,'Yu Gothic UI',sans-serif;
+  color:inherit;letter-spacing:-.04em;margin:0;white-space:normal;text-wrap:balance;text-shadow:0 2px 18px #05091d55
+}
+.ng-home .ng-chapter{font-weight:650;font-size:clamp(1.1rem,1.5vw,1.65rem);line-height:1.5;max-width:100%}
+.ng-home .ng-point{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:1rem;font-weight:550;color:#e3e7f6;font-variant-numeric:tabular-nums}
+.ng-home .ng-track{height:5px;width:clamp(128px,17vw,310px);border-radius:6px;background:#fff3}
+.ng-home .ng-track i{display:block;height:100%;background:var(--ng-tint);border-radius:inherit}
+.ng-home .ng-primary{background:var(--ng-text);color:var(--night);min-height:60px;font-size:1.18rem;font-weight:800;padding:0 34px;box-shadow:0 10px 30px #070e234a}
+.ng-home .ng-more{background:transparent;border-color:transparent}
+.ng-home button:hover,dialog.ng-hub button:hover{transform:translateY(-2px);box-shadow:0 0 0 2px var(--ng-text)}
+.ng-home button:focus-visible,dialog.ng-hub button:focus-visible{outline:3px solid var(--ng-tint)!important;outline-offset:5px!important}
+dialog.ng-hub{
+  position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;
+  border:none;border-radius:0;overflow:auto;background:linear-gradient(0deg,#0b1020fc,#111731cf);z-index:10000;
+}
+dialog.ng-hub[open]{display:flex}
+dialog.ng-hub::backdrop{background:#0d142643;backdrop-filter:blur(23px)}
+dialog.ng-hub .ng-inner{display:grid;gap:clamp(25px,5vh,58px);width:min(100%,1560px);padding:54px var(--ng-inset);margin:auto;min-width:0}
+dialog.ng-hub .ng-line{justify-content:space-between}
+dialog.ng-hub h2{font:750 clamp(1.85rem,3.6vw,3.9rem)/1.2 'Manrope Variable',Manrope,sans-serif;letter-spacing:-.045em;color:inherit;margin:0}
+dialog.ng-hub .ng-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(15px,1.8vw,34px)}
+dialog.ng-hub .ng-tile{
+  flex-direction:column;gap:clamp(10px,2vh,28px);min-height:clamp(142px,16vw,248px);
+  padding:16px 3px;border-radius:clamp(15px,1.55vw,28px);font-size:clamp(1rem,1.38vw,1.6rem);
+  background:radial-gradient(ellipse at 78% -10%,var(--tone,#815ff0),transparent 115%),#293355;
+  position:relative;
+}
+.ng-tile:nth-child(2){--tone:#297cb7}
+.ng-tile:nth-child(3){--tone:#b74d85}
+.ng-tile:nth-child(4){--tone:#158679}
+.ng-tile:nth-child(5){--tone:#ac6238}
+dialog.ng-hub .ng-symbol{font:600 clamp(2.5rem,4.75vw,5.5rem)/1.26 'Yu Mincho','Noto Serif CJK JP',serif;text-shadow:0 5px 16px #15204455}
+dialog.ng-hub .ng-tile[aria-current]::after{position:absolute;content:'';height:3px;width:20px;border-radius:2px;bottom:8px;background:currentColor}
+dialog.ng-hub .ng-actions:empty{display:none}
+dialog.ng-hub .ng-actions:last-child button{background:#ffffff19}
+html:is([data-theme=light],[data-theme=Claro]) dialog.ng-hub{--night:#f5f4fc;--ng-text:#15182e;--ng-pill:#ffffffcf;--ng-line:#20234b22;--ng-tint:#5547b8;background:linear-gradient(0deg,#f4f5fffa,#dadff5d9)}
+html:is([data-theme=light],[data-theme=Claro]) dialog.ng-hub .ng-tile{color:white}
+@media(max-width:960px){
+  .ng-home .ng-top{position:static;order:-1;max-width:100%;align-self:flex-end}
+  .ng-home .ng-rail{max-width:100%}
+  .ng-home .ng-copy{max-width:86%}
+}
+@media(max-width:700px){
+  .ng-home{gap:27px;padding-block:24px max(44px,7vh)}
+  .ng-home .ng-copy{max-width:100%;gap:10px}
+  .ng-home .ng-top{gap:7px;align-self:stretch;justify-content:space-between}
+  .ng-home button,.ng-home button.ng-primary,dialog.ng-hub button{font-size:.94rem;min-height:48px;gap:7px;padding:0 16px}
+  .ng-home button.ng-primary{min-height:52px;padding:0 24px}
+  .ng-home .ng-rail{gap:14px}
+  .ng-home button.ng-poster{width:min(17.8vw,96px)}
+  .ng-home .ng-actions{gap:8px}
+  .ng-home .ng-more{padding-inline:6px}
+  .ng-home .ng-pages{flex-basis:100%}
+  .ng-home h1.ng-title{font-size:clamp(1.8rem,7.8vw,2.65rem)}
+  .ng-home .ng-chapter{font-size:1.06rem}
+  .ng-home .ng-point{font-size:.88rem}
+  .ng-canvas::after{background:linear-gradient(0deg,var(--night) 19%,var(--ng-fade) 34%,#10142b35 68%,#10142bbb)}
+  .ng-canvas .ng-jacket,.ng-canvas .ng-scene{height:76%;width:100%;object-position:58% 27%;-webkit-mask-image:none;mask-image:none}
+  dialog.ng-hub .ng-tiles{grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+  dialog.ng-hub .ng-tile{grid-column:span 2;min-height:114px;padding:12px 0;gap:8px;font-size:clamp(.8rem,3.8vw,1rem)}
+  dialog.ng-hub .ng-tile:nth-child(n+4){grid-column:span 3}
+  dialog.ng-hub .ng-line h2{font-size:1.65rem}
+  dialog.ng-hub .ng-inner{padding-block:40px;gap:26px}
+  dialog.ng-hub .ng-actions{gap:9px}
+}
+@media(max-height:540px) and (min-width:701px){
+  .ng-home{padding-block:20px;gap:16px}
+  .ng-home .ng-top{position:absolute;top:20px;max-width:45%}
+  .ng-home h1.ng-title{font-size:2rem}
+  .ng-home .ng-copy{gap:5px}
+  .ng-home button.ng-poster{width:58px}
+  .ng-home .ng-rail{max-width:54%}
+  .ng-home .ng-primary{min-height:48px}
+  dialog.ng-hub .ng-inner{gap:20px;padding-block:20px}
+  dialog.ng-hub .ng-tile{min-height:105px;gap:5px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .ng-canvas img{animation:ng-art .22s ease-out}
+  .ng-home .ng-title,dialog.ng-hub .ng-tiles{animation:ng-arrive .18s ease-out}
+}
+@media(prefers-reduced-motion:reduce){.ng-home button,dialog.ng-hub button{transition:none}}
+@keyframes ng-arrive{from{opacity:.6;transform:translateY(7px)}}
+@keyframes ng-art{from{opacity:.15}}

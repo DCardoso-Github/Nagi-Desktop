@@ -1,3 +1,4 @@
+import { queueTitle } from './studySession'
 import { Exchange } from './Exchange'
 import { CardSources } from './CardSources'
 import { Play } from 'lucide-react'
@@ -172,6 +173,7 @@ function Options({
             ).map(([key, label]) => (
               <label key={key}>
                 {label}
+                {deck && <small>Padrão · {optionsFor(db, parentDeck(deck))[key] || 'sem limite'}</small>}
                 <input
                   type="number"
                   min={0}
@@ -369,7 +371,10 @@ function Options({
     </Modal>
   )
 }
-export function ReviewHub({ api, now, go, start }: { api: Services; now: number; go: Nav; start: () => void }) {
+export function ReviewHub({ api, now, go, start, paused, resume }: {
+  api: Services; now: number; go: Nav; start: (deck:string) => void
+  paused?: {id:string;deck:string;time:number;done:number;reps:number}; resume:()=>void
+}) {
   const { db } = api
   const [importing, showImport] = useState(false)
   const [manage, tools] = useState(false)
@@ -410,20 +415,29 @@ export function ReviewHub({ api, now, go, start }: { api: Services; now: number;
   const visible = rows.filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()))
   const [collapsed, toggle] = useState<string[]>([])
   const total = statsFor(db.cards)
-  const pending = total.reduce((a, b) => a + b, 0)
+  const [selection, highlight] = useState('')
+  const [offset, turn] = useState(0)
+  const deck = groups.has(selection) ? selection : ''
+  const cards = deck ? [...groups.get(deck)!] : db.cards
+  const opts = optionsFor(db, deck)
+  const breakdown = useMemo(() => deck ? counts(scheduled(db,cards,now,opts),db,now) : total,[deck,available])
+  const blocked = !breakdown.some(Boolean) && cards.some(c=>eligible(c,db.instant,now))
+  const pending = breakdown.reduce((a, b) => a + b, 0)
   const midnight = new Date(now).setHours(0, 0, 0, 0)
   const answers = db.reviews.filter((r) => r.stamp >= midnight && r.stamp <= now).length
-  const limit = optionsFor(db, '').limit
+  const limit = opts.limit
   const count = limit ? Math.min(limit, pending) : pending
   const estimate = useMemo(() => sessionEstimate(db.reviews, now, count), [db.reviews, now, count])
   const folders = new Map<string, typeof visible>()
-  for (const row of visible) {
+  const pageSize = 8
+  const page = Math.min(offset,Math.max(0,Math.ceil(visible.length/pageSize)-1))
+  for (const row of visible.slice(page*pageSize,(page+1)*pageSize)) {
     const root = row.name.split('::')[0]
     if (!folders.has(root)) folders.set(root, [])
     folders.get(root)!.push(row)
   }
   return (
-    <section className="deck-home">
+    <section className="deck-home ng-study">
       {modal}
       {outgoing && <Exchange api={api} initial={outgoing} close={() => exportDeck(undefined)} />}
       {importing && <CardSources api={api} close={()=>showImport(false)} navigate={id=>go('Cartões',id)}/>}
@@ -436,38 +450,25 @@ export function ReviewHub({ api, now, go, start }: { api: Services; now: number;
           <button onClick={()=>{tools(false);openTrash()}}><Trash2/> Lixeira dos cartões</button>
         </div>
       </Modal>}
-      <div className="review-day">
+      <div className="review-day ng-day">
         <section>
-          <div className="review-today">
-            <BookOpenCheck /> Sessão de hoje
-          </div>
-          <h2>
-            {pending
-              ? num(pending) + (pending === 1 ? ' cartão disponível' : ' cartões disponíveis')
-              : db.cards.length
-                ? 'Revisão em dia'
-                : 'Comece seu primeiro baralho'}
-          </h2>
-          {count > 0 && (estimate || count < pending) && <p>{[count < pending && num(count)+' nesta sessão',estimate].filter(Boolean).join(' · ')}</p>}
+          <div className="ng-kicker"><BookOpenCheck /> Sessão de hoje <span>·</span> {num(answers)} {answers===1?'resposta':'respostas'}</div>
+          <h2>{deck ? deck.replaceAll('::',' › ') : db.cards.length ? 'Todos os baralhos' : 'Seu primeiro baralho'}</h2>
+          <p aria-live="polite">{[queueTitle(cards.length,blocked,pending),count < pending && num(count)+' nesta sessão',estimate].filter(Boolean).join(' · ')}</p>
           <div className="line wrap">
-            {count > 0 && <button className="primary" onClick={start}><Play/> Começar revisão</button>}
-            {db.cards.length ? (
-              <button className={count?'textbtn':'secondary'} onClick={() => go('Revisão', 'all')}>
-                <ListFilter /> Personalizar
-              </button>
-            ) : <button className="primary" onClick={()=>showImport(true)}>
-              <ArrowDownToLine/> Importar cartões
-            </button>}
+            {paused && (!deck || deck===paused.deck) &&
+              <button className="primary ng-resume" data-ng-default="" onClick={resume} title={paused.deck}>
+                <RotateCcw/> Retomar <span>{paused.deck.replaceAll('::',' › ')}</span>
+              </button>}
+            {count > 0 && <button className="primary" data-ng-default="" onClick={()=>start(deck)}><Play/> Começar revisão</button>}
+            {!cards.length ? <button className="secondary" onClick={()=>showImport(true)}><ArrowDownToLine/> Importar cartões</button> :
+              <button className="secondary" onClick={() => go('Revisão', deck?'deck:'+deck:'all')}><ListFilter /> Personalizar</button>}
+            {deck && <button className="textbtn" onClick={()=>highlight('')}><Layers3/> Todos</button>}
           </div>
         </section>
         <section className="review-breakdown">
-          <div className="line spread wrap">
-            <b>Fila de estudo</b>
-            <small>
-              <CheckCheck /> {num(answers)} {answers === 1 ? 'resposta' : 'respostas'} hoje
-            </small>
-          </div>
-          <QueueSummary total={total} />
+          <div className="ng-card-art" aria-hidden="true"><i/><i/><i>語</i></div>
+          <QueueSummary total={breakdown} />
         </section>
       </div>
       <div className="line wrap deck-caption">
@@ -482,9 +483,14 @@ export function ReviewHub({ api, now, go, start }: { api: Services; now: number;
             placeholder="Buscar baralho"
             aria-label="Buscar baralho"
             value={query}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => {search(e.target.value);turn(0)}}
           />
         </label>
+        {visible.length>pageSize && <div className="line">
+          <button className="icon" aria-label="Baralhos anteriores" disabled={!page} onClick={()=>turn(page-1)}>‹</button>
+          <small>{page+1} / {Math.ceil(visible.length/pageSize)}</small>
+          <button className="icon" aria-label="Próximos baralhos" disabled={(page+1)*pageSize>=visible.length} onClick={()=>turn(page+1)}>›</button>
+        </div>}
       </div>
       <div className="deck-table">
         <div className="deck-line deck-thead">
@@ -565,7 +571,12 @@ export function ReviewHub({ api, now, go, start }: { api: Services; now: number;
                       className={grouped ? 'deck-name child' : 'deck-name'}
                       aria-label={name}
                       data-origin={'deck:' + name}
-                      onClick={() => go('Revisão', 'deck:' + name)}
+                      aria-pressed={deck===name}
+                      onClick={() => {
+                        highlight(deck===name?'':name)
+                        document.querySelector('.ng-day')?.scrollIntoView({block:'nearest'})
+                        requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.ng-day button:not(.ng-resume)')?.focus({preventScroll:true}))
+                      }}
                     >
                       <span className="deck-mark">
                         <Layers3 />
@@ -607,16 +618,7 @@ export function ReviewHub({ api, now, go, start }: { api: Services; now: number;
               : 'Importe um baralho ou crie cartões durante a imersão.'}
           </p>
         )}
-        {!query && !!names.length && (
-          <div className="deck-line deck-total">
-            <button className="textbtn" onClick={() => go('Revisão', 'all')}>
-              Todos os cartões <ChevronRight />
-            </button>
-            {total.map((n, i) => (
-              <b key={i}>{num(n)}</b>
-            ))}
-          </div>
-        )}
+        {deck && <button className="textbtn" onClick={()=>highlight('')}><CheckCheck/> Todos os baralhos</button>}
       </div>
       {rename !== undefined && (
         <Modal title={rename ? 'Renomear ou mover' : 'Criar baralho'} close={() => setRename(undefined)}>

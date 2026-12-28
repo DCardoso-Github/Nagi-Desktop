@@ -53,6 +53,7 @@ export async function exerciseDefinition(browser, base) {
   const play = page.locator('.clip-play')
   try {
     await page.goto(base + '?light')
+    await button('Gerenciar lista').click()
     await page.locator('.clip-wave').waitFor()
     expect(await page.getByText(/Nota pessoal|Expressões relacionadas/).count()).toBe(0)
     await shot('editor')
@@ -158,6 +159,7 @@ export async function exerciseDefinition(browser, base) {
     expect(saved).not.toHaveProperty('related')
     await page.goto(base + '?dark')
     await page.setViewportSize({ width: 690, height: 740 })
+    await button('Editar').click()
     await chooser()
     await dict()
     await sense(2).click()

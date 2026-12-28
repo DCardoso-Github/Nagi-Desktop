@@ -78,8 +78,12 @@ await page.addInitScript((fixture) => {
   const bin = new Map()
   window.db = db
   window.actions = []
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
   window.__TAURI_INTERNALS__ = {
-    invoke: async (_, args) => {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    unregisterCallback: () => {},
+    invoke: async (_, args = {}) => {
       const { action, payload: p } = args
       if (action === 'bookmark') {
         db.sources = [{ id: 'web', kind: 'Estudo', title: p.title }]
@@ -116,6 +120,19 @@ await page.addInitScript((fixture) => {
         }
         return true
       }
+      if (action === 'recycleList') return [
+        ...(db.trash || []).map(w=>({kind:'work',name:w.title,id:w.id,stamp:1,amount:1})),
+        ...Array.from(bin.values(), x=>x.item),
+      ]
+      if(action==='recycleItems' && p.op==='restore'){
+        for(const item of p.items){
+          if(item.kind==='work'){
+            db.works.push(...db.trash.filter(w=>w.id===item.id))
+            db.trash=db.trash.filter(w=>w.id!==item.id)
+          }else bin.delete(item.id)
+        }
+        return true
+      }
       if (action === 'cardTrashList') return Array.from(bin.values(), (x) => x.item)
       if (action === 'cardTrash') {
         if (p.op === 'restore') {
@@ -140,6 +157,7 @@ await page.addInitScript((fixture) => {
         }
         return true
       }
+      if (action === 'homeSummary') return structuredClone({ ...db, due: db.cards.length, fresh: 0, answers: [] })
       if (action === 'snapshot') {
         const hidden = new Set(Array.from(bin.values()).flatMap((x) => x.ids))
         return structuredClone({
@@ -181,21 +199,32 @@ const shot = async (name) => {
   )
   return page.screenshot({ path: '.test-output/' + name + '.png' })
 }
+const hub = async key=>{
+  await page.locator('.ng-brand').click()
+  if(['dict','train','cards','review','progress'].includes(key))await page.locator('.ng-hub [data-dest=study]').click()
+  await page.locator('.ng-hub [data-dest="'+key+'"]').click()
+}
 const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
 try {
-  await page.goto(process.env.NAGI_URL || 'http://127.0.0.1:1420')
+  if(!process.env.NAGI_URL) await page.route('https://nagi.invalid/**', async route => {
+    const name = new URL(route.request().url()).pathname.slice(1) || 'index.html'
+    if (!/^(?:assets\/[-.A-Za-z0-9_]+|index\.html)$/.test(name)) return route.abort()
+    return route.fulfill({ path: 'dist/' + name })
+  })
+  await page.goto(process.env.NAGI_URL || 'https://nagi.invalid/')
   if (process.env.NAGI_LIGHT) await click('Tema claro')
   const noArchive = async () => {
     assert.doesNotMatch(
-      (await page.locator('body').innerText()).replace(/Consultar “[^”]+”/g, ''),
+      (await page.locator('body').innerText()).replace(/(?:Consultar|Trechos com) “[^”]+”/g, ''),
       /Aprender|Praticar|Provas anteriores|Simulados JLPT|Consulta antiga|Antigo JLPT|Consultar gramática|Consultar lição/,
     )
   }
-  await page.getByRole('button', { name: 'Revisar', exact: true }).waitFor()
+  await page.locator('.ng-home').waitFor()
+  await page.keyboard.press('Control+Shift+b')
   await noArchive()
-  await page.locator('.rail-pin').filter({ hasText: 'Vídeos' }).waitFor()
-  assert.equal(await page.locator('.rail-pin').count(), 1)
-  await page.getByTitle('Personalizar atalhos').click()
+  assert.equal(await page.locator('[data-dest^=pin-]').count(), 1)
+  assert.equal(await page.locator('[data-dest^=pin-]').innerText(),'Vídeos')
+  await page.locator('[data-dest=pins]').click()
   await page.getByRole('dialog').waitFor()
   await noArchive()
   await page.getByRole('dialog').getByRole('button', { name: 'Mangás', exact: true }).click()
@@ -222,29 +251,29 @@ try {
   await page.keyboard.press('Control+8')
   await page.getByRole('heading', { level: 1, name: 'Descobrir' }).waitFor()
   await page.keyboard.press('Control+1')
-  await page.getByRole('heading', { level: 1, name: 'Início' }).waitFor()
-  await click('Imersão')
+  await page.locator('.ng-home').waitFor()
+  await hub('immersion')
   await page.getByRole('heading', { level: 1, name: 'Imersão' }).waitFor()
   await page.locator('.im-tabs [aria-pressed=true]').waitFor()
   await page.locator('[data-week]').click()
   await page.getByRole('button', { name: 'Ver minutos de imersão' }).waitFor()
-  await click('Biblioteca')
+  await hub('library')
   await page.getByRole('heading', { level: 1, name: 'Biblioteca' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Estúdio', exact: true }).count(), 0)
   await shot('immersao191')
-  await page.locator('.tile').first().click({ button: 'right' })
+  await page.locator('.hy-main').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Excluir obra' }).click()
   await click('Mover para a lixeira')
-  await page.locator('.tile').waitFor({ state: 'hidden' })
-  await click('Lixeira da coleção')
-  await click('Restaurar')
+  await page.locator('.hy-main').waitFor({ state: 'hidden' })
+  await hub('bin')
+  await click('Restaurar Teste de leitura')
   await page.keyboard.press('Escape')
-  await page.locator('.tile').first().waitFor()
-  await page.locator('.tile').first().click({ button: 'right' })
+  await page.locator('.hy-main').first().waitFor()
+  await page.locator('.hy-main').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Preparar áudio e legendas' }).click()
   await page.locator('.studio').waitFor()
   await page.keyboard.press('Escape')
-  await click('Dicionários')
+  await hub('dict')
   await page.locator('input[placeholder^="Pesquisar grafia"]').fill('強い')
   await page.locator('.mainpitch .pitch').waitFor()
   assert.match(await page.locator('.mainpitch .pitch').getAttribute('title'), /Nakadaka/)
@@ -256,12 +285,15 @@ try {
   await page.keyboard.press('Escape')
   await shot('dict20')
   if (fixture) {
-    await click('Revisar')
+    await hub('review')
     await page.locator('.deck-line [data-origin]').first().click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Opções do baralho' }).click()
     await shot('options20')
     await page.keyboard.press('Escape')
+    await click('Gerenciar')
     await click('Explorar cartões')
+    await page.locator('.ng-feature').waitFor()
+    await click('Gerenciar lista')
     await page.locator('.browser-results tbody tr').first().waitFor()
     await shot('browser21')
     const firstCheck = page.locator('.browser-results tbody input[type=checkbox]').first()
@@ -314,7 +346,7 @@ try {
     await page.locator('.modal .grammar-info').waitFor()
     await page.keyboard.press('Escape')
   }
-  await click('Revisar')
+  await hub('review')
   await click('Gerenciar')
   await click('Importar e exportar')
   await click('Baralhos prontos')
@@ -323,17 +355,17 @@ try {
   assert.equal(await page.locator('.deck-options-grid button.secondary').count(), 2)
   await noArchive()
   await shot('baralhos191')
-  await click('Progresso')
+  await hub('progress')
   await page.getByRole('button',{name:'Jōyō Kanji',exact:true}).waitFor()
   await shot('progress21')
-  await click('Histórico de imersão')
+  await hub('immersion')
   await page.getByText('Caracteres lidos').waitFor()
   await page.locator('.im-level').waitFor()
   assert.equal(await page.locator('.im-tabs button').count(), 4)
   await shot('history21')
   if (fixture) {
     for (const name of ['Gramática', 'Vocabulário']) {
-      await click('Revisar')
+      await hub('review')
       const folder = page.locator('.deck-folder button').filter({ hasText: name })
       if ((await folder.count()) && (await folder.getAttribute('aria-expanded')) === 'false')
         await folder.click()
@@ -341,7 +373,7 @@ try {
         .locator('[data-origin^="deck:Nagi · ' + name + '"]')
         .first()
         .click()
-      await click('Iniciar revisão')
+      await click('Começar revisão')
       await click('Ampliar cartão')
       await page.getByText('110%', { exact: true }).waitFor()
       await click('Diminuir cartão')
@@ -390,9 +422,9 @@ try {
   const mine = fixture?.cards.find((c) => c.deck === 'Imersão')
   if (mine) {
     for (const interrupt of [false, true]) {
-      await click('Revisar')
+      await hub('review')
       await page.locator('[data-origin="deck:Imersão"]').click()
-      await click('Iniciar revisão')
+      await click('Começar revisão')
       await page.evaluate(() => (window.plays = []))
       await page.keyboard.press('Space')
       await page.waitForFunction(() => window.plays.length >= 1)
@@ -423,10 +455,10 @@ try {
       window.actions.some((a) => ['practiceHistory', 'pitchBank', 'workbook'].includes(a)),
     )),
   )
-  await click('Início')
+  await hub('home')
   await click('Adicionar obra')
   await click('Fontes externas')
-  await click('YouTube')
+  await page.getByRole('button', {name:/^YouTube/}).click()
   await page.getByLabel('Endereço do vídeo').fill('https://youtu.be/FakeClip000')
   await page.getByLabel('Legenda própria').setInputFiles({
     name: 'clip.srt',
@@ -434,7 +466,7 @@ try {
     buffer: Buffer.from('1\n00:00:03,000 --> 00:00:07,000\n窓が開いている。'),
   })
   await page.getByTitle('Salvar trecho').click()
-  await click('Marcadores')
+  await page.getByRole('button', {name:/^Marcadores/}).click()
   await page.getByText('窓が開いている。').first().waitFor()
   const panel = await browser.newPage()
   panel.setDefaultTimeout(20000)

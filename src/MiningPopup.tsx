@@ -266,15 +266,17 @@ function Pane({
     }
     return Array.from(matches)
   }, [forms])
-  const [single, setSingle] = useState(nested ? '' : initialRef || '')
-  const specific = !!current && current.ref === single
+  // Undefined follows the first available sense as dictionaries load.
+  // An empty string explicitly selects the complete article.
+  const [single, setSingle] = useState<string | undefined>(nested ? '' : initialRef || undefined)
+  const specific = !!current && (single === undefined || (!!single && current.ref === single))
   const chosen = useMemo(
     () => (!current || specific ? current : wholeArticle(groups[groupIndex].source.items)),
     [current, specific, groups, groupIndex],
   )
   const choose = useCallback(
     (entry: Entry, jump?: 'sense' | 'source' | 'form') => {
-      setSingle(jump === 'source' || jump === 'form' ? '' : entry.ref)
+      setSingle(entry.ref || undefined)
       pick(entry)
       report('')
       if (!jump) return
@@ -413,7 +415,7 @@ function Pane({
     return () => document.removeEventListener('keydown', key, true)
   })
   const reset = () => {
-    setSingle('')
+    setSingle(undefined)
     view.reset()
     list.current?.scrollTo(0, 0)
     report('')

@@ -25,7 +25,7 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
   const all=list||[]
   const root=all.filter(r=>!r.batch)
   const matches=trashView(all,tab,query,order,deck?.id)
-  const size=50
+  const size=8
   const start=Math.min(page,Math.max(0,Math.ceil(matches.length/size)-1))*size
   const visible=matches.slice(start,start+size)
   const selected=matches.filter(r=>picks.has(key(r)))
@@ -68,6 +68,11 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
           <button className="primary erase" disabled={busy} onClick={()=>void apply(pending,true)}><Trash2/>{busy?'Apagando…':'Apagar definitivamente'}</button>
         </footer>
       </section> : <>
+        {!!root.length && <div className="ops-hero ops-topic bin-stage">
+          <Undo2/><div><small>{selected.length?'Seleção atual':'Recuperação'}</small>
+          <h2>{selected.length||total} {(selected.length||total)===1?'item':'itens'}</h2></div>
+          {!!selected.length && <button className="ops-cta" disabled={busy} onClick={()=>void apply(selected)}>Restaurar seleção</button>}
+        </div>}
         <div className="bin-categories" role="group" aria-label="Filtrar por tipo">
           {categories.map(([k,title,Icon])=><button key={k} disabled={busy} aria-pressed={tab===k} onClick={()=>section(k)}>
             <Icon/>{title}<small>{num(k==='all'?root.length:all.filter(r=>r.kind===k).length)}</small>
@@ -108,7 +113,7 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
                 <small>{r.kind==='deck'?amount(r.amount):r.deck}{r.stamp>1?' · '+new Date(r.stamp).toLocaleDateString('pt-BR'):''}</small></span>
               </label>
               {r.kind==='deck' && !!r.amount && <button className="textbtn" disabled={busy} onClick={()=>section('card',r)}>Ver cartões<ChevronRight/></button>}
-              <button className="icon" disabled={busy} aria-label={'Restaurar '+r.name} title="Restaurar" onClick={()=>void apply([r])}><Undo2/></button>
+              <button className="textbtn bin-recover" disabled={busy} aria-label={'Restaurar '+r.name} title="Restaurar" onClick={()=>void apply([r])}><Undo2/><span>Restaurar</span></button>
               <button className="icon erase" disabled={busy} aria-label={'Apagar '+r.name} title="Apagar definitivamente" onClick={()=>confirm([r])}><Trash2/></button>
             </article>
           })}
@@ -121,7 +126,7 @@ export function RecycleBin({api,close,changed,initial}:{api:Services;close:()=>v
             <button className="textbtn" aria-label="Limpar seleção" disabled={busy} onClick={()=>pick(new Set())}><X/>{num(selected.length)} {selected.length===1?'selecionado':'selecionados'}</button>
             <span className="grow"/>
             <button className="secondary erase" disabled={busy} onClick={()=>confirm(selected)}><Trash2/> Apagar</button>
-            <button className="primary" disabled={busy} onClick={()=>void apply(selected)}><Undo2/> Restaurar</button>
+
           </>}
         </footer>
         </>}

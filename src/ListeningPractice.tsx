@@ -23,6 +23,12 @@ function Dictation({ex,card}:{ex:Prompt;card:Pick<Card, 'term'|'reading'>}) {
   return <form className="dictation" onSubmit={e=>{e.preventDefault();compare(checkDictation(ex,card,answer))}}>
     <label>Escreva o que ouviu
       <textarea lang="ja" autoComplete="off" spellCheck={false} maxLength={440} rows={2}
+        onKeyDown={e=>{
+          if(e.key==='Enter' && e.ctrlKey && !e.repeat && !e.nativeEvent.isComposing && e.keyCode!==229 && answer.trim()){
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }
+        }}
         value={answer} onChange={e=>{write(e.target.value);compare(undefined)}}/>
     </label>
     <button className="secondary" disabled={!answer.trim()}>Conferir escrita</button>

@@ -9,6 +9,7 @@ import { url, num } from './core'
 import { reinforcement } from './practice'
 import type { Services } from './ui'
 
+const wave = [10,17,23,14,44,51,71,37,22,16,31,58,80,94,66,54,36,14,25,36,65,56,74,39,26,13,21,37,46,37,15,11,6]
 const icons = { listen: Headphones, shadow: Mic, write: PenLine, reinforce: Sparkles }
 export function Training({
   api,
@@ -69,22 +70,26 @@ export function Training({
       </div>
     )
   return (
-    <section className="v1-hub ear-hub">
-      <div className="v1-row">
-        <p>Treine sem mudar os intervalos dos cartões.</p>
-        {last && (
-          <button className="secondary" onClick={() => go(last.mode)}>
+    <section className="v1-hub ng-training ng-study">
+      <div className="ng-sound">
+        <div className="ng-kicker"><Headphones/> Prática livre</div>
+        <h2>{last ? activities[last.mode][0] : 'Escuta'}</h2>
+        <p>{last ? activities[last.mode][1] : activities.listen[1]}</p>
+        {last ? (
+          <button className="primary" data-ng-default="" onClick={() => go(last.mode)}>
             <RotateCcw /> Retomar {activities[last.mode][0].toLowerCase()}
           </button>
-        )}
+        ) : <button className="primary" data-ng-default="" onClick={() => go('listen')}><Headphones/> Começar escuta</button>}
+        <div className="ng-wave" aria-hidden="true">{wave.map((h,i)=><i key={i} style={{height:h+'%'}}/>)}</div>
       </div>
+      <div className="ng-modes-head"><h2>Modalidades</h2><small>Os intervalos dos cartões permanecem iguais.</small></div>
       <div className="v1-modes">
         {(Object.keys(activities) as Mode[]).map((key) => {
           const [title, description] = activities[key],
             Icon = icons[key]
           const count = key === 'reinforce' ? stats!.errors : stats!.audio
           return (
-            <button key={key} data-origin={'train-' + key} aria-label={title} onClick={() => go(key)}>
+            <button key={key} data-mode={key} data-origin={'train-' + key} aria-label={title} onClick={() => go(key)}>
               <span className="v1-row">
                 <i>
                   <Icon />

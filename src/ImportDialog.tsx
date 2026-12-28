@@ -44,6 +44,7 @@ export function BatchImport(props: ImportProps) {
   const [discard, confirm] = useState('')
   const [selection, select] = useState('')
   const [tab, filter] = useState<Tab>('all')
+  const [groupPath, chooseGroup] = useState('')
   const [page, turn] = useState(0)
   const [sorted, order] = useState(true)
   const [wizard, showWizard] = useState<{groups:ImportRow[][]; step:number; picks:Map<string,Candidate>}>()
@@ -64,13 +65,16 @@ export function BatchImport(props: ImportProps) {
     ['done', LibraryBig, unit(completed.length, 'importado')],
   ]
   const currentTab = groups[tab].length ? tab : 'all'
-  const list = groups[currentTab]
+  const preview=useMemo(()=>catalogGroups(groups[currentTab]),[groups[currentTab]])
+  const activeGroup=preview.find(group=>group.some(row=>row.path===groupPath))
+  const list = activeGroup??groups[currentTab]
   const ordered = useMemo(() => (sorted ? [...list].sort(compareRows) : list), [list, sorted])
   const current = Math.min(page, Math.max(0, Math.ceil(ordered.length / perPage) - 1))
   const visible = ordered.slice(current * perPage, (current + 1) * perPage)
   const focus = visible.find((r) => r.path === selection) ?? visible[0]
   function reset(next: Tab = 'all') {
     filter(next)
+    chooseGroup('')
     turn(0)
     select('')
   }
@@ -387,6 +391,13 @@ export function BatchImport(props: ImportProps) {
                   </div>
                 )}
                 <div className="int-filters" role="group" aria-label="Filtrar lote">
+                  {preview.length>1&&<select aria-label="Obra no lote" value={activeGroup?.[0]?.path??''}
+                    onChange={e=>{chooseGroup(e.target.value);turn(0);select('')}}>
+                    <option value="">Todas as obras · {preview.length} grupos</option>
+                    {preview.map(([r,...others])=><option key={r.path} value={r.path}>
+                      {[r.plan.title||r.title,r.kind,r.plan.season && 'T'+r.plan.season,r.plan.edition,unit(others.length+1,'arquivo')].filter(Boolean).join(' · ')}
+                    </option>)}
+                  </select>}
                   {counts.map(
                     ([key, Icon, label]) =>
                       (key === 'all' || !!groups[key].length) && (

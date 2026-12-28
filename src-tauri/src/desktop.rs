@@ -6,6 +6,14 @@ use tauri::Emitter;
 
 pub fn tool(app: &tauri::AppHandle, p: &Value) -> Result<Value> {
     let (label, title, width) = match required(p, "page")? {
+        "Central" => {
+            let destination = required(p, "destination")?;
+            ensure!(matches!(destination, "home" | "library" | "discover" | "immersion" |
+                "review" | "train" | "cards" | "dict" | "progress" | "search" | "tasks" | "settings"));
+            crate::tray::restore(app)?;
+            app.emit_to("main", "nagi-destination", destination)?;
+            return Ok(Value::Null);
+        }
         "Capturas" => ("captures", "Capturas da imersão", 660.),
         "Cartões" => ("cards", "Explorador de cartões", 1350.),
         "Dicionários" => ("dictionary", "Dicionários", 1020.),

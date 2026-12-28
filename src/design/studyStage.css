@@ -1,0 +1,177 @@
+/* Shared by the study pages on desktop and Android. */
+.ng-study .ng-day,.ng-study .ng-sound,.ng-finish.ng-finish,.ng-feature {
+  --glow:#574bb1;--shine:#b0a8ff;
+  display:grid;position:relative;isolation:isolate;overflow:hidden;
+  align-items:center;gap:clamp(16px,3vw,52px);min-width:0;
+  background:
+    radial-gradient(ellipse at 83% 110%,color-mix(in srgb,var(--glow),transparent 6%),transparent 50%),
+    linear-gradient(111deg,#0c1123 0%,#171b36 52%,#262552 100%);
+  color:#fff;border:1px solid #ffffff1a;border-radius:clamp(20px,2.2vw,36px);
+  padding:clamp(24px,3.1vw,52px);box-shadow:0 16px 40px -25px #0c112380;
+}
+.ng-study .ng-day {grid-template-columns:minmax(0,1.25fr) minmax(310px,1fr)}
+.ng-study .ng-day>:first-child,.ng-study .ng-sound {display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0}
+.ng-study .ng-day :is(h2,#ng-deck),.ng-study .ng-sound h2,.ng-finish.ng-finish h2 {
+  color:white;font-size:clamp(29px,3.5vw,62px);letter-spacing:-.045em;
+  line-height:1.12;overflow-wrap:anywhere;font-weight:780;margin:0;max-width:100%;
+}
+.ng-study .ng-day #ng-deck {background-color:transparent;color-scheme:dark;border:0;padding:3px 1.5em 3px 0;height:auto;width:auto;text-overflow:ellipsis}
+.ng-kicker,.ng-study .ng-kicker {display:flex;align-items:center;gap:9px;color:#c7c6fc;font-weight:680;letter-spacing:.05em;text-transform:uppercase;font-size:12px;line-height:1.5}
+.ng-kicker svg{width:18px;height:18px;flex:none}
+.ng-study .ng-day p,.ng-study .ng-sound p,.ng-finish.ng-finish p {margin:0 0 8px;color:#d8ddf3;line-height:1.5;font-size:clamp(15px,1.25vw,20px)}
+.ng-study .ng-day button,.ng-study .ng-sound button,.ng-finish.ng-finish button,.ng-feature button{
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;width:auto;max-width:100%;
+  background:#ffffff12;color:white;border:1px solid #ffffff40;padding:12px 20px;min-height:46px;border-radius:99px;font-weight:700;
+}
+.ng-study .ng-day button.primary,.ng-study .ng-sound button.primary,.ng-finish.ng-finish button.primary,.ng-feature button.primary{color:#101627;background:#fafaff;box-shadow:none}
+.ng-study .ng-day .ng-resume span{max-width:12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ng-study .ng-day .ng-resume+button.primary{background:#ffffff15;color:white}
+.ng-study .ng-day-actions{display:flex;gap:8px;flex-wrap:wrap;max-width:100%}
+.ng-study .ng-day .review-breakdown {background:none;border:0;display:grid;gap:12px;min-width:0;padding:0;align-content:end;justify-items:stretch}
+.ng-study .ng-day :is(.review-figures,.v1-counts){background:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:6px;margin:0}
+.ng-study .ng-day :is(.review-figures,.v1-counts)>div{display:flex;flex-direction:column-reverse;align-items:center;gap:3px;border:none;background:none;padding:0;min-width:0}
+.ng-study .ng-day :is(.review-figures,.v1-counts)>div :is(small,span){font-size:13px;font-weight:500;color:#dee0f6}
+.ng-study .ng-day .review-figures svg{display:none}
+.ng-study .ng-day :is(.review-figures,.v1-counts)>div b{color:#fff;font-size:clamp(22px,2.3vw,36px);line-height:1.1}
+.ng-study .ng-day :is(.review-figures,.v1-counts)>div:first-child b{color:#a4f5e6}
+.ng-study .ng-day :is(.review-figures,.v1-counts)>div:last-child b{color:#e3d2ff}
+.ng-study .ng-day .review-bar{display:none}
+.ng-card-art {display:grid;place-items:center;margin:2px 0 15px;filter:drop-shadow(0 14px 20px #060e3955)}
+.ng-card-art i {grid-area:1/1;display:grid;place-items:center;width:1.43em;aspect-ratio:.78;border-radius:.22em;
+  font:800 clamp(48px,4.6vw,82px)/1 "Yu Gothic",sans-serif;transform:translateX(-58%) rotate(-20deg);background:linear-gradient(145deg,#7667df,#493da0);border:1px solid #fff6}
+.ng-card-art i:nth-child(2){transform:translateX(58%) rotate(20deg);background:linear-gradient(145deg,#b6fcf1,#4598c4)}
+.ng-card-art i:last-child{transform:translateY(-9%);color:#35305b;background:linear-gradient(145deg,#fff,#d3cdff);box-shadow:0 .1em .24em #17104069}
+.ng-study .deck-line:has(.deck-name[aria-pressed=true]){background:color-mix(in srgb,#9282ff 16%,transparent);box-shadow:inset 4px 0 #968aff}
+.ng-study .ng-sound {--glow:#204b77;min-height:clamp(220px,31vh,360px);justify-content:center;align-items:flex-start}
+.ng-study .ng-sound p{max-width:54%}
+.ng-wave {z-index:-1;position:absolute;inset:18% 5% 18% 57%;display:flex;gap:1.5%;align-items:center;justify-content:center;transform:rotate(-9deg)}
+.ng-wave i{flex:1;min-width:2px;background:linear-gradient(#9ff9ef,#af96ff);border-radius:50px;box-shadow:0 5px 24px #8ef8ff30}
+.ng-modes-head{display:flex;justify-content:space-between;gap:6px 16px;align-items:center;flex-wrap:wrap}
+.ng-modes-head h2{margin:0}
+.ng-study .ng-training .v1-modes,.ng-study.ng-training .v1-modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.2vw,24px)}
+.ng-study .v1-modes button[data-mode]{--tone:#8d78f9;display:flex;flex-direction:column;text-align:left;justify-content:flex-start;align-items:stretch;gap:9px;min-height:0;padding:clamp(16px,1.5vw,30px);border-radius:22px;background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 13%,transparent),transparent);transition:transform .16s,box-shadow .16s}
+.ng-study .v1-modes button[data-mode=shadow]{--tone:#40cbb9}
+.ng-study .v1-modes button[data-mode=write]{--tone:#61a8fb}
+.ng-study .v1-modes button[data-mode=reinforce]{--tone:#ea9068}
+.ng-study .v1-modes button[data-mode] .v1-row i{background:color-mix(in srgb,var(--tone) 25%,transparent);color:inherit}
+.ng-study .v1-modes button[data-mode] small {margin-top:auto;padding-top:6px}
+.ng-study .v1-modes button[data-mode] strong{font-size:clamp(19px,1.6vw,28px)}
+.ng-study .v1-modes button[data-mode]:is(:hover,:focus-visible){box-shadow:inset 0 0 0 2px var(--tone);transform:translateY(-3px)}
+.ng-study button:focus-visible,.ng-feature button:focus-visible,.ng-study summary:focus-visible{outline:3px solid #9987ff;outline-offset:3px}
+.ng-study :is(.ng-day,.ng-sound) button:is(:focus-visible,:hover),.ng-feature button:is(:focus-visible,:hover){outline:3px solid #a4f5e6;outline-offset:3px}
+.ng-finish.ng-finish {display:flex;flex-direction:column;justify-content:center;gap:20px;max-width:780px;margin:4vh auto;text-align:center;min-height:54vh}
+.ng-finish details{width:min(100%,430px);color:white}
+.ng-finish details summary{cursor:pointer;color:#b7fff6}
+.ng-finish details div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:12px 0;overflow-wrap:anywhere}
+.ng-study.review-focus .front .question{line-height:1.65;text-wrap:balance}
+.ng-study.review-focus .front .primary,.ng-study.review-focus .focushead button.secondary{border-radius:50px}
+.ng-study.review-focus .grades button{border-radius:18px}
+body[data-page=session] #app .card:not(.revealed){border:0;background:none;box-shadow:none;display:flex;align-items:center;flex-direction:column;justify-content:center;min-height:min(52vh,530px)}
+body[data-page=session] #app .card:not(.revealed) .term{font-size:clamp(32px,10vw,72px);overflow-wrap:anywhere}
+body[data-page=session] #app .actions button{border-radius:24px}
+@media(max-width:980px){
+  .ng-study .ng-training .v1-modes,.ng-study.ng-training .v1-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){
+  .ng-study .ng-day{grid-template-columns:1fr;gap:18px}
+  .ng-study .ng-day,.ng-study .ng-sound{padding:20px}
+  .ng-study .ng-day .ng-card-art{display:none}
+  .ng-study .ng-day>:first-child,.ng-study .ng-sound{gap:10px}
+  .ng-study .ng-day :is(.review-figures,.v1-counts)>div :is(small,span){font-size:11px}
+  .ng-study .ng-day :is(h2,#ng-deck),.ng-study .ng-sound h2{font-size:clamp(23px,6.4vw,33px)}
+  .ng-study .ng-day button,.ng-study .ng-sound button{padding:9px 15px;min-height:44px}
+  .ng-study .ng-day .ng-kicker,.ng-study .ng-sound .ng-kicker{font-size:10px;letter-spacing:.035em;gap:5px}
+  .ng-wave{inset:10% 5% 56% 65%;gap:2.5%}
+  .ng-wave i:nth-child(even){display:none}
+  .ng-study .ng-sound{min-height:0}
+  .ng-study .ng-sound p{max-width:100%;padding-top:6px}
+  .ng-study .ng-sound h2{max-width:70%}
+  .ng-study .v1-modes button[data-mode]{padding:14px;border-radius:18px;gap:7px}
+  .ng-study .v1-modes button[data-mode]>span:not(.v1-row){font-size:13px;line-height:1.35}
+  .ng-study .v1-modes button[data-mode] small{font-size:12px}
+  .ng-study .v1-modes button[data-mode] strong{font-size:17px}
+}
+@media(max-width:355px){
+  .ng-study .v1-modes button[data-mode]{padding:11px}
+  .ng-study .v1-modes button[data-mode] strong{font-size:15px}
+  .ng-study .ng-day,.ng-study .ng-sound{padding:16px}
+}
+@media(prefers-reduced-motion:reduce){
+  .ng-study .v1-modes button[data-mode]{transition:none;transform:none!important}
+}
+
+/* Single term preview shares its filters, selection and page with the editor. */
+.ng-lexicon{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,29%);gap:clamp(14px,2vw,32px);min-width:0;overflow:auto;padding:clamp(14px,2vw,32px)}
+.ng-feature{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:clamp(14px,2.6vh,32px);overflow-wrap:anywhere;min-height:min-content}
+.ng-feature:only-child{grid-column:1/-1}
+.ng-feature>*{max-width:100%;min-width:0}
+.ng-feature img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.6;z-index:-2}
+.ng-feature:has(img):before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#080e20f7,#10173099 64%,#11183833),linear-gradient(transparent,#070a19b8);z-index:-1}
+.ng-feature .ng-term h2{font-size:clamp(38px,5.4vw,92px);line-height:1.23;letter-spacing:-.03em;color:white;margin:0;font-weight:750}
+.ng-feature .ng-term small{font-size:clamp(19px,1.6vw,28px);color:#bcfff0;letter-spacing:.07em}
+.ng-feature p,.ng-scene span{color:#f6f6ff;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:clamp(16px,1.4vw,23px);line-height:1.55;white-space:pre-line;margin:0}
+.ng-scene{border-left:3px solid #aa99fe;padding-left:16px}
+.ng-scene span{-webkit-line-clamp:2}
+.ng-scene small{color:#d5daf9;display:block;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ng-word-list{display:flex;flex-direction:column;justify-content:center;gap:8px;min-width:0}
+.ng-word-list>button{display:grid;grid-template-columns:minmax(0,1fr) 20px;gap:3px;align-items:center;text-align:left;padding:13px 18px;border-radius:16px;background:transparent;color:inherit;transition:background .15s}
+.ng-word-list>button:is([aria-pressed=true],:hover){background:#9782ff20;box-shadow:inset 0 0 0 1.5px #917ff5}
+.ng-word-list>button svg{grid-column:2;grid-row:1/span 2;width:18px;opacity:.7}
+.ng-word-list>button b,.ng-word-list>button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ng-word-list>button b{font-size:clamp(18px,1.6vw,26px)}
+.browser-toolbar:has([aria-label="Explorar termos"]){flex-wrap:wrap}
+.ng-batch-tools{display:flex;gap:7px;flex-wrap:wrap}
+.ng-check{display:flex;gap:10px;align-items:center;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.ng-check span{display:grid;gap:3px}
+.ng-check input{width:20px;height:20px;flex:none}
+.ng-check:has(:checked){background:#9782ff20}
+[data-page=cards] .row .search{min-width:0;flex:1}
+[data-page=cards] .row .search input{min-width:0}
+[data-page=cards] #ng-toggle{flex:none}
+.ng-goal-nav{display:flex;gap:8px}
+.ng-study .ng-goal-nav button{border-radius:30px;padding:10px 20px}
+.ng-goal-nav button[aria-pressed=true]{background:#5144ae;color:white}
+.jlpt-dash.ng-study>[hidden]{display:none}
+.ng-study .jlpt-overview.panel {border-radius:26px;overflow:hidden}
+.ng-study .study-big,#app.ng-study .study-total{
+  background:radial-gradient(ellipse at 90% 100%,#4d4393,transparent 65%),linear-gradient(125deg,#10172e,#212549);
+  color:#fff;border-radius:20px;padding:clamp(16px,2.2vw,34px)
+}
+.ng-study .study-big strong,.ng-study .study-big span{color:#b3f7e8}
+.ng-study .study-big small,#app.ng-study .study-total small{color:#d9dcf7}
+.ng-study .study-big b{color:white}
+#app.ng-study .study-total .steps button{background:#ffffff0c;color:white;display:grid;padding:9px 2px;gap:7px;align-content:space-between;min-width:0;border:1px solid #ffffff18}
+#app.ng-study .study-total .steps button[aria-pressed=true]{border-color:#b3f7e8;background:#ffffff21}
+#app.ng-study .study-total .steps button b{font-size:clamp(14px,3.5vw,20px)}
+.v1-session .ear-prompt{border-radius:24px;padding:clamp(18px,2.4vw,42px)}
+.v1-session .dictation textarea,#ear-text{font-size:clamp(20px,1.8vw,28px);line-height:1.65;min-height:5em}
+.v1-session .ear-controls button.primary{border-radius:48px}
+@media(max-width:1000px){
+  .ng-explore .browser-body:has(.browser-side) .ng-lexicon{grid-template-columns:1fr}
+}
+@media(max-width:760px){
+  .ng-lexicon{grid-template-columns:1fr;padding:0;overflow:visible}
+  .ng-explore .ng-lexicon{overflow:auto;padding:10px}
+  .ng-word-list>button{padding:10px 14px}
+  .ng-feature{padding:20px}
+  .ng-feature button{padding:9px 15px;min-height:44px}
+  .ng-feature .ng-kicker{font-size:11px}
+  .ng-feature .ng-term h2{font-size:36px}
+  .ng-feature p,.ng-scene span{font-size:15px}
+  #app.ng-study .study-total{padding:14px}
+}
+
+dialog.ng-hub.ng-study-menu .ng-practice-choices button:first-child{
+  font-weight:730;background:#f9f8ff;color:#171834;padding:13px 25px;border-radius:36px
+}
+dialog.ng-hub.ng-study-menu .ng-practice-choices button:focus-visible{outline-offset:4px}
+@media(max-width:520px){
+  #app.ng-study .study-total .steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #app.ng-study .study-total .steps button{display:flex;justify-content:space-between;align-items:center;padding:9px;gap:3px}
+  #app.ng-study .study-total .steps small{font-size:11px}
+  #app.ng-study .ng-training .v1-modes button[data-mode] .v1-row{display:flex;align-items:center;justify-content:space-between;flex-flow:row nowrap}
+  #app.ng-study .ng-training .v1-modes button[data-mode] .v1-row>svg{margin:0;width:15px}
+}
+
+.ng-word-list input.ng-page-index{width:5rem;padding:7px;min-height:36px;text-align:center}
+.ng-word-list>.line{flex-wrap:wrap}

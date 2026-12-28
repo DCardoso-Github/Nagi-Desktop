@@ -30,7 +30,7 @@ import {
   Pause,
   Play,
 } from 'lucide-react'
-import { type Card, call, num, notifyError, mastery } from './core'
+import { type Card, call, num, notifyError, mastery, url } from './core'
 import { Modal, type Services } from './ui'
 import { CardExplorer } from './CardExplorer'
 import { usePreference } from './preferences'
@@ -86,6 +86,8 @@ export function CardBrowser({
   review: (id: string) => void
 }) {
   const { db, refresh, msg } = api
+  const [manage, manageList] = useState(false)
+  const [showSources, filterSources] = useState(false)
   const [sourcesOpen, sources] = useState(false)
   const [health,openHealth]=useState(false),[undoCare,rememberCare]=useState<Repair[]>([])
   const groups = deckGroups(db)
@@ -182,6 +184,7 @@ export function CardBrowser({
     select(s)
   }
   function startBatch(op: Operation, ids = selected.map((c) => c.id)) {
+    if(ids.some(id=>drafts[id]))return msg('Salve ou desfaça as edições pendentes antes de alterar a seleção.')
     act({ op, ids })
     write('')
   }
@@ -264,6 +267,10 @@ export function CardBrowser({
         : k === 'created' || k === 'last_review'
           ? date(c[k])
           : String(c[k] ?? '')
+  function trashCards(ids:string[]) {
+    if(ids.some(id=>drafts[id]))return msg('Salve ou desfaça as edições pendentes antes de excluir a seleção.')
+    removeCards(ids)
+  }
   const operations = (ids: string[]) => [
     ...(Object.keys(actions) as Operation[]).map((op) => ({
       name: actions[op],
@@ -283,21 +290,41 @@ export function CardBrowser({
       name: ids.length === 1 ? 'Excluir cartão' : 'Excluir cartões',
       Icon: Trash2,
       danger: true,
-      run: () => removeCards(ids),
+      run: () => trashCards(ids),
     },
   ]
+  const filtersVisible = manage ? sidebar : showSources
+  const position=active ? start+page.indexOf(active) : 0
+  function visit(i:number) {
+    if (!rows[i]) return
+    move(Math.floor(i/size)*size)
+    choose(rows[i][0].id)
+  }
+  const sample=card ? groups.examples(card,'','')[0] : undefined
+  const sourceName=sample && db.works.find(w=>w.id===sample.work)?.title
+  const shelf=Math.floor(position/6)*6
+  useEffect(()=>{
+    if(manage)scroll.current?.querySelector('tr.current')?.scrollIntoView({block:'nearest'})
+  },[manage])
+  const mode=(editing:boolean)=>{
+    enlarge(false)
+    manageList(editing)
+  }
   return (
-    <section className="browser-shell">
+    <section className={'browser-shell'+(manage?'':' ng-explore ng-study')}>
       {modal}
       {sourcesOpen && <CardSources api={api} close={()=>sources(false)}/>}
       <div className="browser-toolbar">
+        <button className="secondary" aria-label={manage?'Explorar termos':'Gerenciar lista'} onClick={()=>mode(!manage)}>
+          {manage?<><BookOpen/> Explorar</>:<><ListChecks/> Gerenciar{picked.size?' · '+num(selected.length):''}</>}
+        </button>
         <button className="icon" aria-label="Gerenciar cartões" title="Importar e exportar cartões" onClick={()=>sources(true)}><ManageIcon/></button>
         <button
           className="icon"
           aria-label="Filtros"
           title="Filtros"
-          aria-pressed={sidebar}
-          onClick={() => show(!sidebar)}
+          aria-pressed={filtersVisible}
+          onClick={() => manage ? show(!sidebar) : filterSources(!showSources)}
         >
           <Filter />
         </button>
@@ -330,6 +357,7 @@ export function CardBrowser({
         >
           <Bookmark />
         </button>
+        {manage && <>
         <button className="icon" aria-label="Manutenção de cartões" title="Manutenção de cartões" disabled={!list.length} onClick={()=>{
           if((selected.length?selected:list).some(c=>drafts[c.id]))return msg("Salve as edições pendentes antes da manutenção.")
           openHealth(true)
@@ -373,6 +401,7 @@ export function CardBrowser({
         >
           <PanelRight />
         </button>
+        </>}
       </div>
       <datalist id="browser-decks">
         {groups.names.map((n) => (
@@ -380,7 +409,7 @@ export function CardBrowser({
         ))}
       </datalist>
       <div className="browser-body">
-        {sidebar && (
+        {filtersVisible && (
           <aside className="browser-side">
             <button aria-pressed={!q} onClick={() => search('')}>
               <SquareStack />
@@ -449,7 +478,49 @@ export function CardBrowser({
             </details>}
           </aside>
         )}
-        {sidebar && <BrowserDivider side="filters"/>}
+        {filtersVisible && <BrowserDivider side="filters"/>}
+        {!manage ? <div className="ng-lexicon">
+          {card ? <>
+            <article className="ng-feature" key={card.id}>
+              {sample?.image && <img src={url(sample.image)} alt="" />}
+              <div className="ng-kicker">{form.deck.replaceAll('::',' › ')} · {status(card)}</div>
+              <div className="ng-term" lang="ja">
+                {form.reading!==form.term && <small>{form.reading}</small>}
+                <h2>{form.term}</h2>
+              </div>
+              <p>{form.definition}</p>
+              {sample && <div className="ng-scene"><span lang="ja">{sample.sentence}</span>{sourceName && <small>{sourceName}</small>}</div>}
+              <div className="line wrap">
+                <button className="primary" data-ng-default="" onClick={()=>view(active)}><Eye/> Ver cartão{active.length>1?' · '+active.length:''}</button>
+                <button onClick={()=>{toggle(true);mode(true)}}><PencilLine/> {drafts[card.id]?'Retomar edição':'Editar'}</button>
+              </div>
+            </article>
+            <section className="ng-word-list">
+              <div className="line spread">
+                <small>{num(position+1)} / {num(rows.length)} {grouped?'termos':'cartões'}</small>
+                <div className="line">
+                  <button className="icon" aria-label="Termos anteriores" disabled={!shelf} onClick={()=>visit(shelf-6)}><ChevronLeft/></button>
+                  {rows.length>12 && <input className="ng-page-index" aria-label="Página de termos" type="number" min={1} max={Math.ceil(rows.length/6)}
+                    key={shelf} defaultValue={1+shelf/6}
+                    onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)e.currentTarget.blur()}}
+                    onBlur={e=>{
+                      const n=e.currentTarget.valueAsNumber
+                      if(e.currentTarget.checkValidity() && n && n!==shelf/6+1)visit((n-1)*6)
+                      else e.currentTarget.value=String(1+shelf/6)
+                    }}/>}
+                  <button className="icon" aria-label="Próximos termos" disabled={!rows[shelf+6]} onClick={()=>visit(shelf+6)}><ChevronRight/></button>
+                </div>
+              </div>
+              {rows.slice(shelf,shelf+6).map(([c],i)=><button key={c.id} lang="ja" title={c.term} aria-pressed={c.id===card.id} onClick={()=>visit(shelf+i)}>
+                <b>{drafts[c.id]?.term ?? c.term}</b><small>{[c.reading!==c.term&&c.reading,c.deck].filter(Boolean).join(' · ')}</small>
+                <ChevronRight/>
+              </button>)}
+            </section>
+          </> : <div className="ng-feature"><h2>{db.cards.length?'Nenhum cartão encontrado':'Seu primeiro cartão'}</h2>
+            {query?<button className="primary" onClick={()=>search('')}>Limpar filtros</button>:
+              <button className="primary" onClick={()=>sources(true)}>Importar cartões</button>}
+          </div>}
+        </div> : <>
         <section className="browser-results">
           <div className="browser-summary">
             {selected.length ? (
@@ -459,7 +530,7 @@ export function CardBrowser({
                   {num(selected.length)} selecionados
                 </button>
                 <button className="textbtn" onClick={() => select(new Set(list.map((c) => c.id)))}>
-                  Todos ({num(list.length)})
+                  Todos os resultados ({num(list.length)})
                 </button>
                 <button
                   className="secondary"
@@ -471,7 +542,7 @@ export function CardBrowser({
                   className="icon"
                   title="Mover seleção para a lixeira"
                   aria-label="Mover seleção para a lixeira"
-                  onClick={() => removeCards(selected.map((c) => c.id))}
+                  onClick={() => trashCards(selected.map((c) => c.id))}
                 >
                   <Trash2 />
                 </button>
@@ -491,7 +562,7 @@ export function CardBrowser({
               if (!active) return
               if (e.key === 'Delete' && !e.repeat) {
                 e.preventDefault()
-                removeCards((selected.length ? selected : active).map((c) => c.id))
+                trashCards((selected.length ? selected : active).map((c) => c.id))
                 return
               }
               if (e.target instanceof HTMLInputElement) return
@@ -517,6 +588,7 @@ export function CardBrowser({
                     <input
                       type="checkbox"
                       aria-label="Selecionar página"
+                      title={'Selecionar somente esta página · '+num(pageIds.length)+' cartões'}
                       checked={all}
                       onChange={() => check(pageIds, !all)}
                     />
@@ -693,6 +765,7 @@ export function CardBrowser({
             </footer>
           </form>
         )}
+        </>}
       </div>
       {health&&<CareReport api={api} cards={selected.length?selected:list} close={()=>openHealth(false)}
         undo={undoCare} remember={rememberCare} open={c=>{

@@ -127,18 +127,26 @@ function StudyStats({ db }: { db: Data }) {
   )
 }
 
+type ProgressView = {
+  area:Area; level:string; filter:number; q:string; sorted:string; page:number; favorites:boolean; browsing:boolean
+}
+// Per window, never write search terms to the collection.
+const views = new Map<boolean,ProgressView>()
+
 export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean }) {
   const { db } = api
   const [index, setIndex] = useState<Syllabus>()
   const bands = joyo ? gradeNames : levels
-  const [area, choose] = useState<Area>(joyo ? 'Kanji' : 'Vocabulário')
+  const previous=views.get(joyo)
+  const [area, choose] = useState<Area>(previous?.area ?? (joyo ? 'Kanji' : 'Vocabulário'))
   const [level, select] = useState(() =>
-    joyo ? 'Todos' : levels.includes(setting(db, 'jlpt.target')) ? setting(db, 'jlpt.target') : 'N1',
+    previous?.level ?? (joyo ? 'Todos' : levels.includes(setting(db, 'jlpt.target')) ? setting(db, 'jlpt.target') : 'N1'),
   )
-  const [filter, by] = useState(-1)
-  const [q, search] = useState('')
-  const [sorted, sort] = useState('source')
-  const [page, turn] = useState(0)
+  const [filter, by] = useState(previous?.filter ?? -1)
+  const [q, search] = useState(previous?.q ?? '')
+  const [sorted, sort] = useState(previous?.sorted ?? 'source')
+  const [page, turn] = useState(previous?.page ?? 0)
+  const [browsing,browse] = useState(previous?.browsing ?? false)
   const saved = setting(db, 'jlpt.saved', '[]')
   const pinned = useMemo(() => {
     try {
@@ -147,7 +155,10 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
     } catch {}
     return new Set<string>()
   }, [saved])
-  const [favorites, prioritize] = useState(false)
+  const [favorites, prioritize] = useState(previous?.favorites ?? false)
+  useEffect(()=>{
+    views.set(joyo,{area,level,filter,q,sorted,page,favorites,browsing})
+  },[joyo,area,level,filter,q,sorted,page,favorites,browsing])
   const [key, open] = useState('')
   const [related, link] = useState('')
   const [busy, wait] = useState(false)
@@ -261,8 +272,12 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
   const target = setting(db, 'jlpt.target', 'N1')
   const dateKey = 'jlpt.deadline.' + level
   return (
-    <div className={'jlpt-dash stack' + (joyo?' joyo-dash':'')}>
-      <section className="jlpt-overview panel">
+    <div className={'jlpt-dash ng-study stack' + (joyo?' joyo-dash':'')}>
+      <div className="ng-goal-nav">
+        <button className="secondary" aria-pressed={!browsing} onClick={()=>browse(false)}>Visão geral</button>
+        <button className="secondary" aria-pressed={browsing} onClick={()=>browse(true)}>Explorar lista</button>
+      </div>
+      <section className="jlpt-overview panel" hidden={browsing}>
         <div className="study-goal">
           <header>
             <h3>
@@ -317,7 +332,9 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
                 data-step={i}
                 onClick={() => {
                   prioritize(false)
-                  by(i === filter ? -1 : i)
+                  by(i)
+                  search('')
+                  browse(true)
                   reset()
                 }}
               >
@@ -385,8 +402,8 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
           ))}
         </div>
       </section>
-      <div ref={report}/>
-      <section className="study-explorer panel" aria-label={joyo?'Explorar Jōyō Kanji':'Explorar o JLPT'}>
+      <div ref={report} hidden={browsing}/>
+      <section hidden={!browsing} className="study-explorer panel" aria-label={joyo?'Explorar Jōyō Kanji':'Explorar o JLPT'}>
         <div className="catalog-controls">
           {joyo ? <h3><Grid3X3/> 常用漢字</h3> : <div className="catalog-areas" role="group" aria-label="Área de estudo">
             {areas.map((a, i) => {

@@ -121,6 +121,12 @@ function Practice({db}) {
   const [activity,go]=useState('')
   return <Training api={{...api,db}} mode={activity} go={go}/>
 }
+function OcrSearch() {
+  const [selection,select]=useState({query:'',result:0})
+  return <ReaderSearch selection={selection} select={select} title="メダリスト 第1巻" unit="Página" pageCount={292} current={12}
+    rows={[{index:0,body:''},{index:12,body:'今日の練習を始めよう。'},{index:17,body:'明日も練習しよう。'}]}
+    close={()=>{}} jump={hit=>{window.selectedHit=hit}} replay={()=>{}}/>
+}
 const mode=location.search.slice(1)
 if(mode==='journey'||mode==='card'||mode==='ocr-search')document.documentElement.dataset.theme='light'
 if(['manga','interval','narrated','listening','origin','cloud'].includes(mode))document.documentElement.dataset.theme='light'
@@ -152,9 +158,7 @@ createRoot(document.getElementById('root')).render(
   mode==='origin'?<div style={{padding:32,maxWidth:500}}><ClipDetails example="test"/></div>:
   mode==='interval'||mode==='listening'?<Reader work={video} api={demoApi} exit={()=>{}}/>:
   mode==='narrated'?<Reader work={{...work,title:'氷の上で',position:2}} api={demoApi} exit={()=>{}}/>:
-  mode==='ocr-search'?<ReaderSearch title="メダリスト 第1巻" unit="Página" pageCount={292} current={12}
-    rows={[{index:0,body:''},{index:12,body:'今日の練習を始めよう。'},{index:17,body:'明日も練習しよう。'}]}
-    close={()=>{}} jump={hit=>{window.selectedHit=hit}} replay={()=>{}}/>:
+  mode==='ocr-search'?<OcrSearch/>:
   mode==='card'?<CardSample/>:
   mode==='journey'?<Reader work={{...work,title:'氷の上で'}} api={{...api,db:{...api.db,readerSession:'e4'}}} exit={()=>{window.exited=true}}/>:
   mode==='manga'?<Manga/>:mode==='crop'?<Manga crop/>:mode==='session'?<SessionCorrection w={work} api={api} close={()=>{}}

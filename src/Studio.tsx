@@ -51,6 +51,8 @@ import { IdentitySettings } from './Identification'
 import { Artwork } from './Artwork'
 import { type Volume, groupInputs, range, exportVolumes, natural, vtt, timestamp } from './studioFiles'
 
+import { Pages, usePanelState } from './StageControls'
+
 const panels = [
   ['fila', 'Fila', ListChecks],
   ['mangas', 'Volumes e OCR', ScanText],
@@ -87,6 +89,8 @@ type Machine = {
   model: 'auto' | 'kanaria' | 'kitsune'
 }
 type Props = {
+  route?: object
+  origin?:string
   api: Services
   initialWork?: Work
   section: string
@@ -95,19 +99,28 @@ type Props = {
   openWork: (w: Work) => void
 }
 
-export function Studio({ api, section, go, detail, openWork, initialWork }: Props) {
+export function Studio({ route, origin, api, section, go, detail, openWork, initialWork }: Props) {
   const [status, setStatus] = useState<QueueStatus>(),
     [engine, setEngine] = useState<boolean>()
+  const loaded=!!status
+  useEffect(()=>{
+    if(!loaded || !origin || !/^(queue|studio)-/.test(origin))return
+    const el=document.querySelector<HTMLElement>('[data-origin="'+CSS.escape(origin)+'"]')
+    if(!el || (document.activeElement!==document.body && document.activeElement!==el))return
+    el.focus({preventScroll:true})
+    el.scrollIntoView({block:'nearest'})
+  },[loaded,origin])
   const [machine, machineInfo] = useState<Machine>()
   const [device, chooseDevice] = useState('auto')
   const [model, chooseModel] = useState('auto')
-  const [chosen, select] = useState<string[]>(initialWork ? [initialWork.id] : []),
+  const [chosen, select] = usePanelState<string[]>(route,'selection',initialWork ? [initialWork.id] : []),
     anchor = useRef('')
   const [modal, show] = useState(''),
     [busy, lock] = useState(''),
     [error, fail] = useState('')
-  const [q, search] = useState(initialWork?.title || ''),
-    [filter, narrow] = useState('')
+  const [q, search] = usePanelState(route,'title',initialWork?.title || ''),
+    [filter, narrow] = usePanelState(route,'state','')
+  const [page,turn] = usePanelState(route,'studioPage',0)
   const [volumes, plan] = useState<Volume[]>([]),
     [name, rename] = useState(''),
     [first, start] = useState(1)
@@ -137,7 +150,9 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
   )
-  const ids = list.map((j) => j.work)
+  const pageStart=Math.min(page,Math.max(0,Math.ceil(list.length/6)-1))*6
+  const visible = list.slice(pageStart,pageStart+6)
+  const ids = visible.map(j=>j.work)
   const selected = jobs.filter((j) => chosen.includes(j.work))
   const picked = selected.map((j) => j.work)
   const item = selected.length === 1 ? works.get(picked[0]) : undefined
@@ -353,7 +368,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
     })
   }
   const handle = (id: string, shift = false) => {
-    select(range(ids, anchor.current, id, chosen, shift))
+    select(range(list.map(j=>j.work), anchor.current, id, chosen, shift))
     if (!shift) anchor.current = id
   }
   const actions = (job: Job) => (
@@ -456,7 +471,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
       <div className="subtabs">
         {panels.map(([id, label, Icon]) => (
           <button key={id} aria-pressed={section === id} onClick={() => {
-            if(id!==section){ select([]);search('');narrow('');anchor.current='';go(id) }
+            if(id!==section){ if(!route){select([]);search('');narrow('');turn(0)} anchor.current='';go(id) }
           }}>
             <Icon />
             {label}
@@ -468,7 +483,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
       ) : section === 'fila' ? (
         <>
           {!modal&&problem}
-          <LibraryQueue api={api} state={status} reload={reload} hardware={configure} busy={!!busy}
+          <LibraryQueue route={route} api={api} state={status} reload={reload} hardware={configure} busy={!!busy}
             open={id=>{const item=works.get(id);if(item)detail(item);else api.msg('A obra não está mais na biblioteca.')}}
             device={machine?.name}
             acceleration={!machine?'Configurar processamento':machine.device==='cpu'?'CPU · Configurar':
@@ -478,7 +493,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
         </>
       ) : (
         <>
-          <section className={'wk-intake'+(drag?' dropping':'')}>
+          <section className={'wk-intake ops-hero'+(drag?' dropping':'')}>
             <div className="wk-primary">
             <span className="wk-icon"><Icon/></span>
             <div>
@@ -529,7 +544,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
               </header>
               <div className="wk-stats">
                 {([['Prontos',done,'done'],['Em curso',active.filter(j=>j.online).length,'active'],['A conferir',blocked.length,'attention']] as const).map(([label,n,state])=>(
-                  <button key={label} aria-pressed={filter===state} onClick={()=>{narrow(filter===state?'':state);search('');select([])}}>
+                  <button key={label} aria-pressed={filter===state} onClick={()=>{turn(0);narrow(filter===state?'':state);search('');select([])}}>
                    <span>{label}</span><b>{n}</b>
                   </button>))}
               </div>
@@ -599,14 +614,14 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                   type="checkbox"
                   aria-label="Selecionar todos os visíveis"
                   checked={!!ids.length && ids.every((id) => chosen.includes(id))}
-                  onChange={(e) => select(e.target.checked ? ids : [])}
+                  onChange={(e) => select(e.target.checked ? [...new Set([...chosen,...ids])] : chosen.filter(id=>!ids.includes(id)))}
                 />
                 <div className="search">
                   <Search />
                   <input
                     value={q}
                     onChange={(e) => {
-                      search(e.target.value)
+                      turn(0);search(e.target.value)
                       select([])
                     }}
                     placeholder="Filtrar pelo título"
@@ -616,7 +631,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                   aria-label="Estado da tarefa"
                   value={filter}
                   onChange={(e) => {
-                    narrow(e.target.value)
+                    turn(0);narrow(e.target.value)
                     select([])
                   }}
                 >
@@ -627,6 +642,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                     </option>
                   ))}
                 </select>
+                <Pages total={list.length} page={page} size={6} set={turn}/>
                 <small><button className="textbtn" onClick={()=>go('fila')}><ListChecks/>Ver fila <ChevronRight/></button></small>
               </div>
               {!!picked.length && (
@@ -726,7 +742,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
               {!manga && !!picked.length && !booksOnly && !recordingsOnly && (
                 <p>Selecione livros ou mídias de áudio e vídeo separadamente.</p>
               )}
-              {list.map((j) => {
+              {visible.map((j) => {
                 const w = works.get(j.work)
                 return (
                   <div
@@ -741,7 +757,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                       onClick={(e) => handle(j.work, e.shiftKey)}
                     />
                     <button
-                      className="studio-entry"
+                      className="studio-entry" data-origin={'studio-'+j.work}
                       disabled={!w}
                       onClick={(e) =>
                         e.shiftKey || e.ctrlKey ? handle(j.work, e.shiftKey) : openWork(w!)
@@ -770,7 +786,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
                             .join(' · ')}
                         </small>
                         {j.state === 'running' && (
-                          <progress max={j.total || 1} value={j.total ? j.done : undefined} />
+                          <progress aria-label={'Avanço de '+j.title} max={j.total || 1} value={j.total ? j.done : undefined} />
                         )}
                       </span>
                     </button>

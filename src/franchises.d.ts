@@ -3,7 +3,7 @@ export type Story = {
   key:string
   title:string
   format:string
-  axis:string
+  family:string
   axis:string
   grouped:boolean
   items:Work[]

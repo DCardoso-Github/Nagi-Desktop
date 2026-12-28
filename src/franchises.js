@@ -61,9 +61,10 @@ function describe(work, prefs) {
   const directory = folder && !generic.test(norm(folder)) && (file?.directory || hint.directory)
   const individual = plan.customTitle ? plan.title : file?.title || hint.individual ||
     title.match(volumePrefix)?.[2] || stem(title) || base
-  const label = confirmed ? work.franchiseTitle || hint.franchiseTitle || family :
-    adaptation ? work.adaptationTitle || hint.adaptationTitle || family : manual && manual!=='-' ? manual : family
-  const lock = manual==='-' && !work.adaptationId ? 'single:'+work.id : confirmed ? 'franchise:'+confirmed :
+  const override = clean(work.personal?.shelfFamily || '')
+  const label = override || (confirmed ? work.franchiseTitle || hint.franchiseTitle || family :
+    adaptation ? work.adaptationTitle || hint.adaptationTitle || family : manual && manual!=='-' ? manual : family)
+  const lock = override ? 'shelf:'+norm(override) : manual==='-' && !work.adaptationId ? 'single:'+work.id : confirmed ? 'franchise:'+confirmed :
     adaptation ? 'adaptation:'+adaptation : manual || plan.customTitle ? 'custom:'+norm(label) : ''
   return {work,format,axis,release,season,number:known && season===6 && !pref.part && number>=114 && number<=138 ? number-113 : number,
     title:individual, label, family:norm(label), catalogue, lock, directory, folder,
@@ -133,7 +134,7 @@ export function storyIndex(works, settings = []) {
   function finish(key, list) {
     list.sort(order)
     const first = list[0]
-    const story = {key, title:first.label, format:first.format, axis:first.axis, grouped:list.length>1,
+    const story = {key, family:first.familyId, title:first.label, format:first.format, axis:first.axis, grouped:list.length>1,
       items:list.map(r=>r.work), parts:list.map(({work,title,season,number})=>({work,title,season,number})), related:[]}
     append(siblings,first.familyId,story)
     for (const r of list) result.set(r.work.id,story)

@@ -177,7 +177,9 @@ export async function exerciseImport(browser, url) {
         true,
       )
     }
-    await btn('Biblioteca').click()
+    await page.locator('.ng-brand').click()
+    await page.locator('.ng-hub [data-dest=library]').click()
+    await btn('Filtros e ordenação').click()
     await btn('Importar em lote').click()
     if (!recovery) {
       await btn('Adicionar arquivos').click()

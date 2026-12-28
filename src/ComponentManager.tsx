@@ -33,7 +33,7 @@ const optional = [
   ['advanced', 'Pacote de IA avançado', 'SubThx, alinhamento, OCR e CUDA para GPUs compatíveis · cerca de 4 GB', Cpu],
 ] as const
 type Status = Record<string, boolean>
-export function ComponentManager({ api }: { api: Services }) {
+export function ComponentManager({ api, personal=false }: { api: Services; personal?:boolean }) {
   const [state, set] = useState<Status>({})
   const [pending, lock] = useState('')
   const job=useOperation('install')
@@ -106,7 +106,7 @@ export function ComponentManager({ api }: { api: Services }) {
           {message}
         </div>
       )}
-      <section className="panel">
+      <section className="panel" hidden={personal}>
         <h2><Cpu/> Processamento local <span className="component-count">{optional.filter(([key])=>state[key]).length} de {optional.length} instalados</span></h2>
         <p>O player e a revisão já estão disponíveis. Baixe só os motores que pretende usar.</p>
         {optional.map((item) => row(item, false))}
@@ -115,7 +115,7 @@ export function ComponentManager({ api }: { api: Services }) {
           {state?.runtime ? 'já instalado' : 'de 53 MB, baixado uma única vez'}.
         </p>
       </section>
-      <section className="panel">
+      <section className="panel" hidden={!personal}>
         <div className="line spread wrap">
           <h2><BookOpenText/> Acervo pessoal</h2>
           <button className="textbtn" disabled={!!busy} onClick={() => run('page', 'resources', '')}>

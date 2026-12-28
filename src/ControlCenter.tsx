@@ -8,7 +8,7 @@ import { call, finishCaptures, notifyError } from './core'
 import { setting } from './jlpt'
 import { Modal, type Services } from './ui'
 
-const entries = [
+export const entries = [
   [0, Palette, 'Aparência', 'Japonês, fontes e temas'],
   [1, AudioLines, 'Pronúncia', 'Vozes e dicionários'],
   [4, Brain, 'Revisão', 'Memória e intervalos'],
@@ -21,9 +21,9 @@ const entries = [
 ] as const
 
 const aliases = [
-  'tema tamanho dicionário livros legendas entrelinhas leitura', 'tts voz áudio voicevox',
+  'tema tamanho dicionário livros legendas entrelinhas leitura', 'tts voz áudio volume gravações voicevox',
   'anilist myanimelist mal metadados', 'armazenamento pasta arquivos cópias importar exportar',
-  'fsrs agendamento retenção', 'github atualizar instalador', 'gpu cuda motores', '', 'onedrive google drive nuvem sincronizar mídia dicionários cartões conta', 'segundo plano perguntar minimizar sair fechar windows',
+  'fsrs agendamento retenção', 'github atualizar instalador licença créditos', 'gpu cuda motores acervo pessoal instalar download whisper', '', 'onedrive google drive nuvem sincronizar mídia dicionários cartões conta', 'segundo plano perguntar minimizar sair fechar windows',
 ]
 export function initialPanel(seed: string) {
   const found = entries.find(([id]) => seed === 'panel-' + id)
@@ -36,7 +36,7 @@ const sections = [
   ['Aplicativo', entries.slice(6)],
 ] as const
 
-export function SettingsNav({ panel, choose }: { panel: number; choose: (id: number) => void }) {
+export function SettingsNav({ panel, choose }: { panel: number; choose: (id: number,query:string) => void }) {
   const [query, filter] = useState('')
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -61,7 +61,7 @@ export function SettingsNav({ panel, choose }: { panel: number; choose: (id: num
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') { e.preventDefault(); filter('') }
-          if (e.key === 'Enter' && matches.length) choose(matches[0][0])
+          if (e.key === 'Enter' && matches.length) choose(matches[0][0],fold(query))
         }}/>
       {query ? <button aria-label="Limpar filtro" onClick={() => { filter(''); input.current?.focus() }}><X/></button>
         : <kbd>Ctrl F</kbd>}
@@ -72,7 +72,7 @@ export function SettingsNav({ panel, choose }: { panel: number; choose: (id: num
       return <div key={title} className="n-category">
         <strong>{title}</strong>
         {visible.map(([id,Icon,label,hint]) => <button key={id}
-          aria-current={panel === id ? 'page' : undefined} onClick={() => choose(id)}>
+          aria-current={panel === id ? 'page' : undefined} onClick={() => choose(id,fold(query))}>
           <Icon aria-hidden/><span>{label}<small>{hint}</small></span>
         </button>)}
       </div>

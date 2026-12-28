@@ -1,3 +1,4 @@
+import { recommend, currentPage, itemId, shelfWidth } from './catalogWindow.js'
 import { visualFacts, genreName, glyph } from './dossierView.js'
 import { offline, identify } from './dossier.js'
 
@@ -224,7 +225,7 @@ function backdrop(w, api, buttons) {
     '</div></div></div>'
   )
 }
-function row(title, items, api, itemsById, landscape = false, category='') {
+function row(title, items, api, itemsById, landscape = false, category='', offset=0) {
   if (!items.length) return ''
   return (
     '<section class="hub-band" data-band="'+category+'"><div class="hub-row-title"><h2>' +
@@ -248,9 +249,9 @@ function row(title, items, api, itemsById, landscape = false, category='') {
           i +
           '" title="' +
           esc(item.title) +
-          '"><span>' +
+          '"><span data-monogram="'+esc(Array.from(item.title||'')[0])+'">' +
           art(api, landscape ? item.banner || item.cover : item.cover) +
-          (category==='manga' && rank<3 ? '<i class="hub-rank">#'+(rank+1)+'</i>':'')+
+          (category==='manga' && rank+offset<3 ? '<i class="hub-rank">#'+(rank+1)+'</i>':'')+
           (item.episode
             ? '<em>EP ' + esc(item.episode) + '</em>'
             : item.score
@@ -266,31 +267,6 @@ function row(title, items, api, itemsById, landscape = false, category='') {
       .join('') +
     '</div></section>'
   )
-}
-function bindRows(root, items, api, changed) {
-  const saved=new Set(savedWorks().map(x=>x.key))
-  for(const b of root.querySelectorAll('[data-quick]')){
-    const item=items[+b.dataset.quick]
-    b.setAttribute('aria-pressed',String(saved.has(item.key)))
-    b.title=saved.has(item.key)?'Remover de Ver depois':'Ver depois'
-    b.onclick=()=>toggle(item,null,root.querySelector('.hub-stamp span'))
-  }
-  for (const b of root.querySelectorAll('[data-card]'))
-    b.onclick = () => showTitle(items[+b.dataset.card], api, changed)
-  for (const b of root.querySelectorAll('.hub-skip')) {
-    const strip = b.closest('section').querySelector('.hub-strip')
-    const left = b.dataset.hub === 'prev'
-    b.setAttribute(
-      'aria-label',
-      (left ? 'Voltar em ' : 'Avançar em ') +
-        b.closest('.hub-row-title').querySelector('h2').textContent,
-    )
-    b.onclick = () =>
-      strip.scrollBy({
-        left: strip.clientWidth * (left ? -0.87 : 0.87),
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-      })
-  }
 }
 const quarters=['WINTER','SPRING','SUMMER','FALL']
 const months=['Inverno','Primavera','Verão','Outono']
@@ -335,136 +311,219 @@ export function mountDiscover(root, api) {
     const c=read(keyFor(),null)
     return Array.isArray(c?.rows?.season)&&(c.period??periodAt(c.at))===period?c:null
   }
-  let alive = true,
-    loading = false,
-    error = false,
-    cache = stored(),
-    index = 0, category='all', genre=''
-  function draw() {
-    if (!alive) return
-    const saved = savedWorks(),
-      items = []
-    const rows = cache?.rows || { season: [], recent: [], manga: [] }
-    const fromList=!profile.weights.size
-    const weights=fromList?new Map(saved.flatMap(w=>(w.genres||[]).map(g=>[g,1]))):profile.weights
-    const score=w=>(w.genres||[]).reduce((a,g)=>a+(weights.get(g)||0),0)
-    const recommended=[...new Map([...rows.season,...rows.manga,...rows.recent].map(w=>[w.key,w])).values()]
-      .filter(w=>!profile.keys.has(w.key)&&!saved.some(s=>s.key===w.key)&&score(w)>0).sort((a,b)=>score(b)-score(a))
-    const groups={saved,season:rows.season,recent:rows.recent,manga:rows.manga,recommended}
-    const choices=[['all','grid','Tudo'],['season','film','Animes'],['recent','clock','Episódios'],['manga','book','Mangás'],['saved','bookmark','Ver depois']]
-    if(recommended.length||category==='recommended')choices.splice(1,0,['recommended','star','Para você'])
-    const pool=category==='all'?Object.values(groups).flat():groups[category]
-    const genres=[...new Set(pool.flatMap(w=>w.genres||[]))].sort((x,y)=>String(genreName(x)).localeCompare(String(genreName(y)),'pt-BR'))
-    const include=w=>!genre||w.genres?.includes(genre)
-    const band=(k,label)=>category==='all'||category===k ? row(label,groups[k].filter(include),api,items,k==='recent',k):''
-    const picks=(category==='all'?(genre?[...rows.season,...rows.manga,...rows.recent,...saved]:rows.season):pool).filter(include)
-    const current = picks[index % picks.length]
-    const scroll = new Map([...root.querySelectorAll('.hub-strip')].map(n=>[n.closest('section').dataset.band,n.scrollLeft]))
-    const railScroll=root.querySelector('.hub-filters nav')?.scrollLeft||0
-    root.innerHTML =
-      ((category==='all'||category==='season')?seasonControls(period,today):'')+
-      (current
-        ? backdrop(
-            current,
-            api,
-            more('open', 'Ver obra'+glyph('right'), 'main') +
-              more('watch', saved.some((w) => w.key === current.key) ? glyph('check')+' Na lista' : glyph('plus')+' Ver depois') +
-              (picks.length>1?'<div class="hub-pages"><span>'+String(index%picks.length+1).padStart(2,'0')+' / '+picks.length+'</span>' +
-              more('back', glyph('left')) +
-              more('advance', glyph('right')) +
-              '</div>':''),
-          )
-        : '') +
-      '<div class="hub-stamp" role="status"><span>' +
-      esc(
-        error
-          ? cache
-            ? 'Sem conexão · Última atualização ' + clock(cache.at / 1000)
-            : 'O AniList não respondeu. Tente novamente ou use a pesquisa.'
-          : loading
-            ? 'Consultando AniList…'
-            : cache
-              ? 'AniList · ' + clock(cache.at / 1000)
-              : '',
-      ) +
-      '</span>' +
-      (loading ? '' : more('refresh', glyph('refresh')+'Atualizar')) +
-      '</div>' +
-      (!cache && loading ? '<div class="hub-skeleton" aria-hidden="true"></div>' : '') +
-      '<div class="hub-pending"></div>' +
-      '<div class="hub-filters"><nav aria-label="Seções de descoberta">'+choices.map(([k,symbol,title])=>
-        '<button type="button" data-filter="'+k+'" aria-pressed="'+(category===k)+'">'+glyph(symbol)+title+(k==='saved'&&saved.length?' <small>'+saved.length+'</small>':'')+'</button>'
-      ).join('')+'</nav>'+
-      (genres.length || genre ? '<select aria-label="Filtrar por gênero"><option value="">Todos os gêneros</option>'+
-        genres.map(g=>'<option value="'+esc(g)+'" '+(genre===g?'selected':'')+'>'+esc(genreName(g))+'</option>').join('')+'</select>':'')+'</div>'+
-      band('saved','Ver depois')+
-      band('season','Animes da temporada · '+months[period%4]+' '+Math.floor(period/4))+
-      (cache?.more&&!loading&&(category==='all'||category==='season')?more('more','Mais animes','hub-load'):'')+
-      (category==='recommended'?band('recommended',fromList?'Com base na lista Ver depois':'Com base nos gêneros do seu histórico'):'')+
-      band('recent','Últimos episódios exibidos')+
-      band('manga','Mangás em alta')+
-      (!items.length && (cache||category==='saved') ? '<div class="hub-empty">'+glyph('bookmark')+
-        (category==='saved'&&!saved.length?'Use o marcador nas capas para guardar obras aqui.':'Nenhum título com este filtro.')+'</div>':'')
+  const cursorKey=feedKey+'-selection'
+  const labels={season:'Temporadas',recent:'Episódios',manga:'Mangás',recommended:'Para você',saved:'Ver depois'}
+  const icons={season:'film',recent:'clock',manga:'book',recommended:'star',saved:'bookmark'}
+  const cursors=new Map()
+  let category='season'
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(cursorKey))
+    if (saved && Object.prototype.hasOwnProperty.call(labels,saved.category) && saved.period===period) {
+      category=saved.category
+      if(typeof saved.genre==='string' && typeof saved.id==='string') {
+        cursors.set(category,{genre:saved.genre,id:saved.id,at:0})
+      }
+    }
+  }catch{}
+  let alive=true, loading=false, error=false, cache=stored()
+  let width=root.clientWidth||window.innerWidth
+  const size=()=>shelfWidth(width,category==='recent')
+  function remember(cursor){
+    cursors.set(category,cursor)
+    try{
+      sessionStorage.setItem(cursorKey,JSON.stringify({
+        period,category,genre:cursor.genre,id:cursor.id
+      }))
+    }catch{}
+  }
+  function draw(destination){
+    if(!alive)return
+    const saved=savedWorks()
+    const rows={season:[],recent:[],manga:[],...cache?.rows}
+    const recommended=recommend(rows,saved,profile)
+    const pool={season:rows.season,recent:rows.recent,manga:rows.manga,recommended,saved}[category]
+    const genres=[...new Set(pool.flatMap(w=>w.genres||[]))].sort((x,y)=>
+      String(genreName(x)).localeCompare(String(genreName(y)),'pt-BR'))
+    const cursor=cursors.get(category)||{id:'',at:0,genre:''}
+    if((cache||category==='saved')&&!genres.includes(cursor.genre))cursor.genre=''
+    const picks=cursor.genre?pool.filter(w=>w.genres?.includes(cursor.genre)):pool
+    const view=currentPage(picks,cursor,size())
+    const items=[]
+    const current=picks[view.at]
+    if(current || cache || category==='saved') {
+      cursor.at=view.at
+      cursor.id=itemId(current)
+      remember(cursor)
+    }
+    const title={
+      season:months[period%4]+' '+Math.floor(period/4),
+      recent:'Últimos episódios exibidos',
+      manga:'Mangás em alta',
+      recommended:profile.weights.size?'Pelos gêneros do seu histórico':'Pela sua lista Ver depois',
+      saved:'Ver depois',
+    }[category]
+    const previous=root.contains(document.activeElement)?document.activeElement:null
+    const previousKey=previous?.dataset
+    const pendingOpen=root.querySelector('.hub-pending details')?.open
+    const nav=Object.keys(labels).map(k=>
+      '<button type="button" data-filter="'+k+'" aria-pressed="'+(category===k)+'">'+glyph(icons[k])+labels[k]+
+        (k==='saved'&&saved.length?' <small>'+saved.length+'</small>':'')+'</button>').join('')
+    const filter=genres.length?'<select aria-label="Filtrar por gênero"><option value="">Gênero</option>'+
+      genres.map(g=>'<option value="'+esc(g)+'" '+(cursor.genre===g?'selected':'')+'>'+esc(genreName(g))+'</option>').join('')+'</select>':''
+    const note=error ? cache?'Sem conexão · Dados de '+clock(cache.at/1000):'O AniList não respondeu. Tente novamente ou use a pesquisa.'
+      : loading?'Consultando AniList…':cache?'AniList · '+clock(cache.at/1000):''
+    const empty=category==='saved'?'Marque uma capa para guardar a obra aqui.':
+      category==='recommended'&&(profile.weights.size||saved.length)?'Nenhuma sugestão nova entre estas obras. Experimente outra temporada.':
+      category==='recommended'?'Assista a uma obra ou marque títulos em Ver depois para receber sugestões.':
+      'Nenhum título para este filtro.'
+    const canLoad=category==='season'&&cache?.more&&!loading
+    const stamp='<div class="hub-stamp" role="status"><span>'+esc(category==='saved'?'Salvo neste aparelho':note)+'</span>'+
+      (loading||category==='saved'?'':more('refresh',glyph('refresh')+'Atualizar'))+'</div>'
+    root.innerHTML='<div class="hub-filters"><nav aria-label="Seções de descoberta">'+nav+'</nav>'+filter+'</div>'+
+      (category==='season'?seasonControls(period,today):'')+
+      (current ? '<div class="hub-focus"></div>'+
+        row(title,view.items,api,items,category==='recent',category,view.start) :
+        loading && category!=='saved' ? '<div class="hub-skeleton" aria-hidden="true"></div>' :
+        '<div class="hub-empty">'+glyph(icons[category])+empty+'</div>')+
+      (canLoad ? more('more','Mais animes','hub-load') : '')+
+      '<div class="hub-pending"></div>'+stamp
     shortcuts(root, api)
-    bindRows(root, items, api, draw)
-    root.querySelectorAll('.hub-strip').forEach(n=>n.scrollLeft=scroll.get(n.closest('section').dataset.band)||0)
-    root.querySelector('.hub-filters nav').scrollLeft=railScroll
-    function resetFilters(){
-      index=0
-      draw()
-      root.querySelectorAll('.hub-strip').forEach(n=>n.scrollLeft=0)
+    if(pendingOpen && root.querySelector('.hub-pending details'))root.querySelector('.hub-pending details').open=true
+    const find=sel=>root.querySelector(sel)
+    const tiles=[...root.querySelectorAll('.hub-tile')]
+    const activeTile=()=>tiles[cursor.at-view.start]
+    const show=item=>{
+      const trigger=document.activeElement
+      showTitle(item,api)
+      const modal=document.querySelector('dialog.stream-dialog[open]')
+      modal?.addEventListener('close',()=>{
+        if(alive&&!trigger?.isConnected&&!document.querySelector('dialog[open]')) {
+          (root.querySelector('.hub-tile[aria-current=true]')||root.querySelector('[data-filter][aria-pressed=true]'))?.focus({preventScroll:true})
+        }
+      },{once:true})
+    }
+    function pick(n){
+      const item=picks[n]
+      if(!item)return
+      cursor.at=n
+      cursor.id=itemId(item)
+      remember(cursor)
+      for(const tile of tiles)tile.setAttribute('aria-current',String(tile===activeTile()))
+      const local=(item.episode && api.match?.(item,item.episode,item.seasonNumber)) || api.match?.(item)
+      find('.hub-focus').innerHTML=backdrop(item,api,
+        (local ? more('library','Abrir na biblioteca','main'):'')+
+        more('open','Ver obra'+glyph('right'),local?'':'main')+
+        more('watch',saved.some(w=>w.key===item.key) ? glyph('check')+' Na lista' : glyph('plus')+' Ver depois'))
+      const main=find('.hub-actions .main')
+      main.setAttribute('data-ng-default','')
+      main.dataset.origin='discover-main'
+      if(local)find('[data-hub=open]').dataset.origin='discover-info'
+      find('[data-hub=open]').onclick=()=>show(item)
+      if(local)find('[data-hub=library]').onclick=()=>api.open(local)
+      find('[data-hub=watch]').onclick=()=>toggle(item,null,find('.hub-stamp span'))
+      find('.hub-focus').onkeydown=e=>{
+        if(e.key==='ArrowDown'&&!e.altKey&&!e.ctrlKey){
+          e.preventDefault()
+          activeTile()?.focus()
+        }
+      }
+    }
+    function jump(n){
+      if(n<0||n>=picks.length)return
+      if(n>=view.start && n<view.end){
+        pick(n)
+        activeTile()?.focus()
+      }else{
+        remember({...cursor,id:itemId(picks[n]),at:n})
+        draw('tile')
+      }
+    }
+    if(current){
+      pick(view.at)
+      const strip=find('.hub-strip')
+      strip.style.setProperty('--shelf-count',String(size()))
+      const prev=find('[data-hub=prev]'), next=find('[data-hub=next]')
+      prev.setAttribute('aria-label','Página anterior')
+      next.setAttribute('aria-label','Próxima página')
+      prev.disabled=!view.start
+      next.disabled=view.end===picks.length
+      prev.onclick=()=>jump(view.start-size())
+      next.onclick=()=>jump(view.end)
+      const counter=document.createElement('span')
+      counter.className='hub-count'
+      counter.textContent=picks.length===1?'1 obra':(view.start+1)+'–'+view.end+' de '+picks.length
+      if(view.pages===1){prev.hidden=true;next.hidden=true}
+      next.before(counter)
+      tiles.forEach((b,i)=>{
+        const n=view.start+i
+        const item=items[i]
+        b.dataset.origin='discover-'+itemId(item)
+        const select=()=>{if(n!==cursor.at)pick(n)}
+        b.onfocus=select
+        b.onpointerenter=e=>{if(e.pointerType==='mouse'&&!find('.hub-focus').contains(document.activeElement)&&!root.querySelector('.hub-tile:focus-visible'))select()}
+        b.onclick=()=>{select();show(item)}
+        b.onkeydown=e=>{
+          if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return
+          const moves={ArrowLeft:n-1,ArrowRight:n+1,Home:0,End:picks.length-1,PageDown:view.end,PageUp:Math.max(0,view.start-size())}
+          if(e.key==='ArrowUp'){
+            e.preventDefault()
+            find('.hub-actions .main')?.focus()
+          }else if(Object.prototype.hasOwnProperty.call(moves,e.key)){
+            e.preventDefault()
+            jump(moves[e.key])
+          }
+        }
+        const mark=b.nextElementSibling
+        const checked=saved.some(w=>w.key===item.key)
+        mark.setAttribute('aria-pressed',String(checked))
+        mark.title=checked?'Remover de Ver depois':'Ver depois'
+        mark.onclick=()=>{
+          if(category!=='saved')select()
+          toggle(item,null,find('.hub-stamp span'))
+        }
+      })
     }
     for(const button of root.querySelectorAll('[data-filter]'))button.onclick=()=>{
       category=button.dataset.filter
-      genre=''
-      resetFilters()
-      root.querySelector('[data-filter="'+category+'"]').focus({preventScroll:true})
+      draw('category')
     }
-    const select=root.querySelector('.hub-filters select')
+    const select=find('.hub-filters select')
     if(select)select.onchange=()=>{
-      genre=select.value
-      resetFilters()
-      root.querySelector('.hub-filters select')?.focus({preventScroll:true})
+      remember({at:0,id:'',genre:select.value})
+      draw('genre')
     }
     for(const button of root.querySelectorAll('[data-quarter]'))button.onclick=()=>navigate(period-period%4+Number(button.dataset.quarter))
     for(const field of root.querySelectorAll('.hub-period select'))field.onchange=()=>{
       const [quarter,year]=root.querySelectorAll('.hub-period select')
       navigate(+year.value*4+Number(quarter.value))
     }
-    const controls = {
-      prevSeason:()=>navigate(period-1), nextSeason:()=>navigate(period+1), today:()=>navigate(today),
-      more:()=>refresh(true), refresh:()=>refresh(),
-      open: () => showTitle(current, api, draw),
-      watch: () => toggle(current, draw, root.querySelector('.hub-stamp span')),
-      advance: () => {
-        index = (index + 1) % picks.length
-        draw()
-      },
-      back: () => {
-        index = (index + picks.length - 1) % picks.length
-        draw()
-      },
+    const controls={prevSeason:()=>navigate(period-1),nextSeason:()=>navigate(period+1),today:()=>navigate(today),
+      more:()=>refresh(true),refresh:()=>refresh()}
+    for(const [key, fn] of Object.entries(controls)){
+      const button=find('[data-hub="'+key+'"]')
+      if(button)button.onclick=fn
     }
-    for (const [key, fn] of Object.entries(controls)) {
-      const button = root.querySelector('[data-hub="' + key + '"]')
-      if (button) {
-        button.onclick = fn
-        if (key === 'advance' || key === 'back')
-          button.setAttribute('aria-label', key === 'advance' ? 'Próximo destaque' : 'Destaque anterior')
-      }
-    }
+    let target
+    if(destination==='tile')target=activeTile()
+    else if(destination==='genre')target=select
+    else if(destination==='category'||previousKey?.filter)target=find('[data-filter][aria-pressed=true]')
+    else if(previousKey?.card!==undefined)target=activeTile()
+    else if(previousKey?.quick!==undefined)target=activeTile()?.nextElementSibling
+    else if(previousKey?.hub)target=[...root.querySelectorAll('[data-hub]')].find(el=>el.dataset.hub===previousKey.hub)
+    else if(previousKey?.quarter!==undefined)target=find('[data-quarter][aria-pressed=true]')
+    else if(previous?.tagName==='SELECT')target=[...root.querySelectorAll('select')].find(el=>el.getAttribute('aria-label')===previous.getAttribute('aria-label'))
+    if(destination==='tile'||previous||destination==='genre'||destination==='category')(target||find('[data-filter][aria-pressed=true]'))?.focus({preventScroll:destination!=='tile'})
   }
+
   function navigate(to){
     if(to===period)return
     serial++
     period=to
     try{sessionStorage.setItem(feedKey+'-period',String(period))}catch{}
-    index=0
-    genre=''
+    cursors.delete('season')
     loading=error=false
     cache=stored()
     loadPeriod()
-    root.querySelectorAll('.hub-strip').forEach(n=>n.scrollLeft=0)
   }
   async function refresh(append=false) {
     if(loading)return
@@ -480,10 +539,19 @@ export function mountDiscover(root, api) {
       const at=Date.now(),rows=sections(data,at)
       if(append){
         const found=new Set(cache.rows.season.map(w=>w.key))
-        rows.season=[...cache.rows.season,...rows.season.filter(w=>!found.has(w.key))]
+        const added=rows.season.filter(w=>{
+          if(found.has(w.key))return false
+          found.add(w.key)
+          return true
+        })
+        rows.season=[...cache.rows.season,...added]
+        if(!data.manga)rows.manga=cache.rows.manga||[]
+        if(!data.releases)rows.recent=cache.rows.recent||[]
+        const cursor=cursors.get('season')
+        const first=added.find(w=>!cursor?.genre || w.genres?.includes(cursor.genre))
+        if(first && category==='season')remember({...cursor,id:itemId(first)})
       }
       cache={period,page,at,rows,more:page<200&&!!data.season.pageInfo?.hasNextPage}
-      if(!append)index=0
       try{
         const key=keyFor()
         if(key!==feedKey){
@@ -507,10 +575,18 @@ export function mountDiscover(root, api) {
     else draw()
   }
   loadPeriod()
+  const observer = typeof ResizeObserver==='function' ? new ResizeObserver(()=>{
+    if(!alive || !root.clientWidth)return
+    const old=size()
+    width=root.clientWidth
+    if(old!==size())draw()
+  }) : null
+  observer?.observe(root)
   const changed = () => draw()
   window.addEventListener('nagi-list', changed)
   return () => {
     alive = false
+    observer?.disconnect()
     window.removeEventListener('nagi-list', changed)
   }
 }
@@ -575,7 +651,7 @@ export function showTitle(item, api, changed) {
   }
   const draw = () => {
     const saved = savedWorks().some((w) => w.key === item.key)
-    const local = api.match?.(item)
+    const local = (item.episode && api.match?.(item,item.episode,item.seasonNumber)) || api.match?.(item)
     const ep = item.episode || 1
     d.innerHTML =
       '<div class="hub-detail">' +
@@ -603,7 +679,8 @@ export function showTitle(item, api, changed) {
       ) +
       '</span></div>' +
       (item.synopsis
-        ? '<details><summary>Sinopse</summary><p>' + esc(item.synopsis) + '</p></details>'
+        ? item.synopsis.length<=180 ? '<p class="hub-intro">'+esc(item.synopsis)+'</p>'
+          : '<details class="hub-synopsis"><summary><span>'+esc(item.synopsis.slice(0,176))+'…</span>Sinopse</summary><p>' + esc(item.synopsis) + '</p></details>'
         : '') +
       episodePicker() +
       '</div></div>'
@@ -637,6 +714,7 @@ export function showTitle(item, api, changed) {
           item,
           () => {
             draw()
+            d.querySelector('[data-hub=save]').focus({preventScroll:true})
             changed?.()
           },
           d.querySelector('.hub-stamp span'),

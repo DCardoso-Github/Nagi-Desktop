@@ -281,8 +281,12 @@ export async function exerciseQuality(browser, url) {
   }
   const btn = (name) => page.getByRole('button', { name, exact: true })
   await page.goto(url, {timeout:60000})
-  await btn('Tarefas').waitFor()
-  await page.locator('.n-home-rail').first().waitFor()
+  const go=async key=>{
+    await page.locator('.ng-brand').click()
+    if(key==='review'||key==='progress')await page.locator('.ng-hub [data-dest=study]').click()
+    await page.locator('.ng-hub [data-dest="'+key+'"]').click()
+  }
+  await page.locator('.ng-home .ng-rail .ng-poster').first().waitFor()
   // Measure the real disconnected HTMLAudioElement used for pronunciation.
   // Only connect to a silent sink, independent of the system volume.
   await page.addScriptTag({
@@ -348,7 +352,7 @@ export async function exerciseQuality(browser, url) {
   await page.evaluate(() => window.restoreAudio())
   expect(
     await page
-      .locator('.n-home-rail')
+      .locator('.ng-home .ng-rail')
       .evaluateAll((nodes) =>
         nodes.every(
           (n) => n.scrollHeight <= n.clientHeight + 6 && getComputedStyle(n).overflow === 'visible',
@@ -363,7 +367,7 @@ export async function exerciseQuality(browser, url) {
   await btn('Voltar às opções').click()
   await btn('Importar em lote').waitFor()
   await page.keyboard.press('Escape')
-  await btn('Revisar').click()
+  await go('review')
   await btn('Opções de Imersão').waitFor()
   await shot('revisao')
   await btn('Tema escuro').click()
@@ -414,7 +418,7 @@ export async function exerciseQuality(browser, url) {
   expect(errors).toEqual([])
   await page.locator('.grades button').first().waitFor()
   await btn('Sair da revisão').click()
-  await btn('Tarefas').click()
+  await go('tasks')
   await page.locator('.workshop>.subtabs').getByText('Volumes e OCR', { exact: true }).click()
   await page.locator('.studio-row').first().waitFor()
   await shot('ferramentas')
@@ -432,19 +436,33 @@ export async function exerciseQuality(browser, url) {
       .first()
       .waitFor()
     await shot(name)
+    if(name==='fila'){
+      await btn('Ver processamento').click()
+      await expect(page.locator('.queue-receipt')).toContainText('48 de 192 páginas')
+      await btn('Pastas e pendências').click()
+      await expect(page.locator('.ops-watch')).toContainText('Pastas monitoradas')
+      await btn('Processamento').click()
+      await expect(page.locator('.queue-receipt')).toContainText('48 de 192 páginas')
+      await page.getByLabel('Buscar na fila').fill('OCR')
+      await expect(page.locator('.queue-item')).toHaveCount(2)
+    }
   }
-  await btn('Progresso').click()
-  await page.locator('.study-trend').waitFor()
+  await go('progress')
+  await page.locator('.jlpt-overview').waitFor()
   await shot('progresso')
   await btn('Jōyō Kanji').click()
   await expect(page.locator('.study-big')).toContainText('2.136')
+  await btn('Explorar lista').click()
   await page.locator('.catalog-level').getByText('4º ano').click()
+  await btn('Visão geral').click()
   await expect(page.locator('.study-big')).toContainText('202')
+  await btn('Explorar lista').click()
   await page.locator('.kanji-matrix button').first().click()
   await expect(page.locator('.topic-popup')).toContainText('音読み')
   await page.keyboard.press('Escape')
   await btn('JLPT').click()
   await expect(page.locator('.study-big')).toContainText('3.070')
+  await btn('Explorar lista').click()
   const catalog = page.locator('.study-explorer')
   const area = (name) => catalog.getByRole('button', { name, exact: true })
   const explore = () =>
@@ -519,16 +537,19 @@ export async function exerciseQuality(browser, url) {
   await closeTopic()
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.evaluate(() => window.scrollTo(0, 0))
+  await btn('Visão geral').click()
   await btn('Definir data').click()
   await page.getByLabel('Data da prova').fill('2030-12-01')
   await btn('Salvar').click()
   await expect(page.locator('.study-pace')).toContainText('por dia')
-  await btn('7 dias').click()
-  await expect(page.locator('.trend-bars button')).toHaveCount(7)
-  await page.locator('.trend-kpis button').nth(2).click()
+  await btn('Histórico de imersão').click()
+  await page.getByLabel('Período de imersão').selectOption('7')
+  await expect(page.locator('.im-week span')).toHaveCount(7)
+  await page.locator('[data-week]').click()
+  await expect(page.locator('.im-goal b')).toContainText('revisões')
   await page.setViewportSize({ width: 920, height: 720 })
   await shot('progresso-compacto')
-  await btn('Tarefas').click()
+  await go('tasks')
   await page.locator('.workshop>.subtabs').getByText('Volumes e OCR', { exact: true }).click()
   await page.locator('.studio-row').first().waitFor()
   await shot('ferramentas-compacto')

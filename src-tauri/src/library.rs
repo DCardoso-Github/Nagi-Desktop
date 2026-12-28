@@ -808,6 +808,35 @@ pub fn scan(c: &mut Connection, now: i64) -> Result<Value> {
     Ok(json!(changed))
 }
 #[test]
+fn passage_search_filters_pages_and_keeps_disconnected_hits() -> Result<()> {
+    let mut c = Connection::open_in_memory()?;
+    c.execute_batch(
+        "CREATE TABLE works(id TEXT PRIMARY KEY,title TEXT,kind TEXT,changed INTEGER);
+         CREATE TABLE jobs(work TEXT,state TEXT);
+         CREATE TABLE files(work TEXT,online INTEGER);
+         CREATE TABLE passages(work TEXT,line INTEGER,position REAL,body TEXT);
+         CREATE TABLE settings(key TEXT);
+         INSERT INTO works VALUES('a','星','Vídeo',7),('b','月','Novel',6),('c','海','Novel',8);
+         INSERT INTO jobs SELECT id,'done' FROM works;
+         INSERT INTO files VALUES('a',1),('b',0),('c',1);
+         INSERT INTO settings VALUES('trash:c');
+         INSERT INTO passages VALUES('a',2,39.25,'底上げ'),('a',3,57,'底上げする'),
+            ('b',0,0,'底上げ'),('c',0,0,'底上げ');",
+    )?;
+    let mut run = |p: Value| action(Path::new("."), &mut c, &p, None);
+    assert_eq!(run(json!({"op":"passageIndex"}))?.as_array().unwrap().len(), 2);
+    let find = json!({"op":"find","query":"底上げ","ids":["a","b"],"limit":1});
+    let first = run(find.clone())?;
+    assert_eq!(first.as_array().unwrap().len(), 1);
+    assert_eq!(first[0]["position"], 39.25);
+    let mut next = find;
+    next["offset"] = json!(2);
+    assert_eq!(run(next)?[0]["online"], 0);
+    assert_eq!(run(json!({"op":"find","query":"底上げ","ids":["b"]}))?[0]["work"], "b");
+    assert_eq!(run(json!({"op":"find","query":"底上げ"}))?.as_array().unwrap().len(), 3);
+    Ok(())
+}
+#[test]
 fn readiness_and_following_use_the_current_schema() -> Result<()> {
     let path=std::env::temp_dir().join(id());
     let mut c=data::open(&path)?;
@@ -1178,12 +1207,25 @@ pub fn action(
                 ORDER BY seq",
                 params![p["includeFuture"] == true, stem, term, text(p,"readingStem")]);
         }
+        "passageIndex" => {
+            return rows(
+                c,
+                "SELECT w.id AS work FROM works w JOIN jobs j ON j.work=w.id
+                 WHERE j.state='done' AND EXISTS(SELECT 1 FROM passages p WHERE p.work=w.id)
+                 AND NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id)",
+                params![],
+            );
+        }
         "find" => {
             let query = required(p, "query")?.trim();
             return rows(
                 c,
-                "SELECT p.work,w.title,w.kind,p.position,p.body,p.line,f.online FROM passages p JOIN works w ON w.id=p.work JOIN files f ON f.work=w.id JOIN jobs j ON j.work=w.id WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) AND j.state='done' AND instr(p.body,?1)>0 AND (?2='' OR p.work=?2) ORDER BY w.changed DESC,p.line LIMIT 101",
-                params![query, work],
+                "SELECT p.work,w.title,w.kind,p.position,p.body,p.line,f.online FROM passages p JOIN works w ON w.id=p.work JOIN files f ON f.work=w.id JOIN jobs j ON j.work=w.id WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='trash:'||w.id) AND j.state='done' AND instr(p.body,?1)>0 AND (?2='' OR p.work=?2) AND (?3='' OR p.work IN (SELECT value FROM json_each(?3))) ORDER BY w.changed DESC,p.work,p.line LIMIT ?4 OFFSET ?5",
+                params![
+                    query, work, p["ids"].as_array().map(|ids| serde_json::json!(ids).to_string()).unwrap_or_default(),
+                    p["limit"].as_i64().unwrap_or(101).clamp(1, 101),
+                    p["offset"].as_i64().unwrap_or(0).max(0)
+                ],
             );
         }
         "shelves" => {

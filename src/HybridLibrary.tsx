@@ -1,59 +1,41 @@
-import { useMemo, useState, useEffect, useRef } from 'react'
+import { useMemo, useState, useEffect, useRef, useLayoutEffect } from 'react'
 import {
   ArrowLeft,
-  BookOpen,
   CheckSquare,
   Ellipsis,
   FolderPlus,
-  GalleryVerticalEnd,
-  Headphones,
   Layers3,
   LayoutGrid,
-  LibraryBig,
   List,
-  NotebookPen,
   Play,
   Search,
   SlidersHorizontal,
   Trash2,
-  Tv,
   Unplug,
+  Plus,
   X,
 } from 'lucide-react'
-import './storyShelf.css'
-import { RailHeading } from './RailHeading'
-import { paintStills, stillTime } from './episodes.js'
-import { stillOf } from './WorkDossier'
-import { available, studyReady } from './collectionV2.js'
-import { Artwork } from './Artwork'
+import { available } from './collectionV2.js'
+import { Artwork, coverOf } from './Artwork'
 import { Routes, useProfiles } from './StudyFit'
 import { percent } from './immersion'
 import { type Work, kinds, statuses } from './core'
 import { Picker } from './design/Picker'
 import { foldersOf } from './Folders'
 import type { GroupTarget } from './GroupDialog'
-import { IdentityButton } from './Identification'
-import { localInfo } from './identity'
-import { workAuthor } from './WorkInfo'
-import { meta as catalogInfo } from './Catalog'
-import {
-  franchiseOf,
-  libraryDefaults,
-  libraryIndex,
-  libraryRows,
-  queryLibrary,
-  sectionCount,
-} from './libraryIndex'
-import { matchesSection } from './navigation'
+import { libraryDefaults, libraryIndex, queryLibrary } from './libraryIndex'
 import { usePreference } from './preferences'
-import { groupSummary, shelfPart, type Series } from './series'
-import { titleOf } from './Shelves'
-import { iconOf, type Services } from './ui'
+import { Modal, type Services } from './ui'
 import { mediaSections } from './Workspace'
+import { catalogGrid, layoutFor, pager, progressOf, rangeFor, type Tile } from './catalogGrid.js'
+import './design/catalogGrid.css'
 
+export type ShelfState = { page?: number; format?: string; anchor?: string }
 type Query = typeof libraryDefaults
 type Props = {
   api: Services
+  scope: string
+  state: ShelfState
   scopeControl?: React.ReactNode
   manage?: React.ReactNode
   query: Query
@@ -69,12 +51,8 @@ type Props = {
   organize: (ids: string[]) => void
   trash: () => void
   add: (v: boolean | 'batch') => void
-  log: (w: Work) => void
 }
-type Row = ReturnType<typeof libraryRows>[number]
-const idsOf = (r: Row) => r.entries.flatMap((s) => s.matchingIds ?? s.items.map((w) => w.id))
-const icons = [LibraryBig, Tv, GalleryVerticalEnd, BookOpen, Headphones]
-const sort = ['Recentes', 'Adição', 'Título', 'Nota','Adequação ao meu nível'].map((value) => ({
+const sort = ['Recentes', 'Adição', 'Título', 'Nota', 'Adequação ao meu nível'].map((value) => ({
   value,
   label: value === 'Recentes' ? 'Atividade recente' : value === 'Adição' ? 'Adição recente' : value,
 }))
@@ -85,181 +63,90 @@ const fields = [
   ['processing', 'Processamento', ['Em processamento', 'Processadas', 'Com erro']],
   ['narration', 'Narração', ['Com narração']],
 ] as const
-function display(s: Series) {
-  const w = s.resume
-  const info = localInfo(w)
-  const meta = catalogInfo(w)
-  const place = [shelfPart(w, s.story), w.progress || w.status]
-    .filter(Boolean)
-    .join(' · ')
-  return {
-    title: w.adaptationTitle || (s.items.length > 1 ? s.title : titleOf(w)),
-    place,
-    credit: [workAuthor(meta,info) || meta.studios?.[0]?.name, meta.year || info?.year, w.edition]
-      .filter(Boolean)
-      .join(' · '),
-  }
-}
-
-function ContinueShelf({ list, play }: {list: Series[]; play: (w: Work) => void}) {
-  const strip = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (strip.current) return paintStills(strip.current, list.map(s => s.resume), stillOf)
-  }, [list])
-  return (
-    <section className="stream-band">
-      <RailHeading list={strip} count={list.length} title="Continuar de onde parou"/>
-      <div className="stream-playing" ref={strip}>
-        {list.map((series, index) => {
-          const w = series.resume
-          const { title, place } = display(series)
-          const duration = w.playback?.duration
-          return <button key={w.id} onClick={() => play(w)} title={title}>
-            <Artwork work={w}/>
-            {w.kind === 'Vídeo' && w.path && w.fileOnline!==0 && <img data-still={index} data-time={stillTime(w)} alt="" />}
-            <span className="stream-caption">
-              <Play fill="currentColor"/>
-              <span><b lang="ja">{title}</b><small>{place || w.kind}</small></span>
-            </span>
-            {!!duration && <i className="stream-position" style={{width:Math.min(100,w.position*100/duration)+'%'}}/>}
-          </button>
-        })}
-      </div>
-    </section>
-  )
-}
-
 function Result({
-  coverage,
-  row,
-  grid,
+  tile,
   actions,
   select,
   checked,
+  coverage,
 }: {
-  coverage?:number
-  row: Row
-  grid: boolean
+  tile: Tile
   actions: Props
   select?: () => void
   checked: boolean
+  coverage?: number
 }) {
-  const series = row.entries[0]
-  const w = series.resume
-  const { title, place, credit } = display(series)
-  const format = series.story?.format || w.kind
-  const name = series.story?.title || title
-  const heading = name + ' · ' + format + ' · ' + place
-  const familyTile = !!actions.family && grid
-  const origin = 'adaptation:' + series.key
-  const seasons = new Set(series.story?.parts.map(p => p.season || 1)).size
-  const label = format === 'Filmes' ? (series.items.length === 1 ? 'Filme' : series.items.length + ' filmes')
-    : seasons > 1 ? format + ' · ' + seasons + ' temporadas'
-    : series.items.length > 1 ? format + ' · ' + groupSummary(series.items) : format
-  const Icon = iconOf(w.kind)
+  const { work: w, title, drill, badge, origin, place } = tile
   const unavailable = !w.path || w.fileOnline === 0
-  const cover = w.cover || w.autoCover ? w : series.items.find((x) => x.cover || x.autoCover) || w
-  const open = () => actions.detail(w)
-  const quick = () => unavailable ? open() : actions.stage(w)
-  const Action = unavailable ? Unplug : Play
+  const action = unavailable ? (w.path ? 'Reconectar' : 'Ver ficha') : w.position ? 'Continuar' : 'Abrir'
+  const point = [
+    place && place !== badge ? place : '',
+    w.status === 'Concluída'
+      ? 'Concluída'
+      : w.progress || (unavailable ? 'Sem arquivo local' : tile.format),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const play = () => {
+    actions.state.anchor = origin
+    if (w.path) actions.stage(w)
+    else actions.detail(w)
+  }
+  const open = () => {
+    actions.state.anchor = origin
+    if (drill) actions.visit(w.id)
+    else actions.detail(w)
+  }
   return (
-    <article className="hy-item" data-work-id={select ? undefined : w.id} data-chosen={checked || undefined}>
+    <article
+      className="ng-tile-work hy-item"
+      data-work-id={select ? undefined : w.id}
+      data-chosen={checked || undefined}
+    >
       <button
-        type="button"
+        className="ng-pick hy-main"
         data-origin={origin}
-        className="hy-main workbtn"
-        onClick={select || open}
-        title={name}
+        title={title}
+        aria-label={
+          (select ? 'Selecionar ' : drill ? 'Abrir franquia ' : 'Abrir ficha ') + title + ' · ' + badge
+        }
         aria-pressed={select ? checked : undefined}
-        aria-label={(select ? 'Selecionar ' : 'Abrir ficha ') + heading}
+        onClick={select || open}
       >
-        <span className="hy-cover">
-          {familyTile && (cover.cover || cover.autoCover) && (
-            <span aria-hidden="true" className="hy-blur">
-              <Artwork work={cover} />
-            </span>
-          )}
-          <Artwork work={cover} />
-          <span className="hy-count">
-            <Icon />
-            {label}
+        <span className="ng-cover">
+          <Artwork work={tile.cover} />
+          <span className="ng-tag">
+            {drill && <Layers3 />}
+            {badge}
           </span>
-          {unavailable && (
-            <span className="hy-offline">
-              <Unplug />
-              Indisponível
-            </span>
-          )}
-          {!unavailable && (w.status==='Concluída' || w.position>0 && !!w.playback?.duration) &&
-            <i className="stream-position" style={{width:(w.status==='Concluída'?100:Math.min(100,100*w.position/(w.playback?.duration||1)))+'%'}}/>}
+          {!!progressOf(w) && <i style={{ width: progressOf(w) + '%' }} />}
         </span>
-        <span className="hy-meta">
-          <b lang="ja">{name}</b>
-          {coverage!==undefined && <small className="profile-rate">{percent(coverage)} de cobertura</small>}
-          {familyTile && credit && <small className="hy-credit">{credit}</small>}
-          <small>{[place,studyReady(w)?'Pronta para estudar':w.processingState==='running'?'Preparando':''].filter(Boolean).join(' · ')}</small>
-          {!grid && !familyTile && credit && <small className="hy-credit">{credit}</small>}
-          {!grid && (
-            <small>
-              {[
-                label,
-                w.fileOnline === 0
-                  ? 'Indisponível'
-                  : w.external
-                    ? 'Na origem'
-                    : w.originalPath
-                      ? 'Cópia local'
-                      : '',
-                w.rating ? '★ ' + w.rating + '/10' : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
-          )}
-          {!grid && w.chapterWarning && <small className="error">{w.chapterWarning}</small>}
+        <span className="ng-caption">
+          <b lang="ja">{title}</b>
+          <small>{coverage != null ? percent(coverage) + ' de cobertura' : point}</small>
         </span>
       </button>
       {select ? (
-        <span className="hy-check" aria-hidden="true">
-          <CheckSquare />
-        </span>
+        <span className="ng-check">{checked ? '✓' : '○'}</span>
       ) : (
-        <div className="hy-tools">
-          {!grid && (
-            <>
-              <IdentityButton api={actions.api} w={w} />
-              <button className="icon" title="Registrar progresso" onClick={() => actions.log(w)}>
-                <NotebookPen />
-              </button>
-            </>
-          )}
+        <>
           <button
-            className="icon hy-menu"
-            aria-label={'Opções de ' + name}
+            className="ng-options"
+            aria-label={'Opções de ' + title}
             onClick={() => actions.menu(w)}
           >
             <Ellipsis />
           </button>
-          {row.shortcut && row.franchise && <button className="icon hy-family-link"
-            aria-label={'Ver franquia ' + row.title} title={'Ver franquia ' + row.title}
-            data-origin={'franchise:' + row.franchise} onClick={() => actions.visit(row.franchise!)}>
-            <Layers3 />
-          </button>}
-          {!!w.path && (
-            <button
-              className="icon hy-quick"
-              data-origin={'quick:' + origin}
-              title={unavailable ? 'Reconectar arquivo' : 'Continuar'}
-              aria-label={
-                (unavailable ? 'Reconectar ' : 'Continuar ') + heading
-              }
-              onClick={quick}
-            >
-              <Action />
-              {familyTile && (unavailable ? 'Reconectar arquivo' : 'Continuar')}
-            </button>
-          )}
-        </div>
+          <button
+            className="ng-play"
+            data-origin={'quick-' + origin}
+            title={action + ' · ' + w.title}
+            aria-label={action + ' · ' + w.title}
+            onClick={play}
+          >
+            {unavailable ? <Unplug /> : <Play fill="currentColor" />}
+          </button>
+        </>
       )}
     </article>
   )
@@ -268,93 +155,100 @@ function Result({
 export function HybridLibrary(props: Props) {
   const {
     api: { db },
-    folder,
-    family,
     query,
     change,
+    folder,
+    family,
+    state,
   } = props
   const [grid, showGrid] = usePreference(db, 'grid', true)
-  const [byFamily, toggle] = usePreference(db, 'library-franchises', true)
-  const [filters, show] = usePreference(db, 'library-pin', false)
-  const [savedLimit, more] = usePreference(db, 'library-limit', 48)
-  const limit = Number.isSafeInteger(savedLimit) && savedLimit >= 48 ? savedLimit : 48
+  const [combine, toggle] = usePreference(db, 'library-franchises', true)
+  const [filters, show] = useState(false)
   const [selection, choose] = useState<Set<string> | null>(null)
+  const [format, setFormat] = useState(state.format || '')
+  const [page, turn] = useState(state.page || 0)
+  const [size, resize] = useState(() => layoutFor(innerWidth, innerHeight))
+  const bar = useRef<HTMLDivElement>(null)
+  const shelf = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const input = { ...libraryDefaults, ...query }
   const patch = (next: Partial<Query>) => {
     choose(null)
-    more(48)
+    state.anchor = ''
+    state.page = 0
+    turn(0)
     change({ ...input, ...next })
   }
-  const index = useMemo(
-    () => libraryIndex(db.works, db.settings, family ? '' : folder, byFamily && !family),
-    [db.works, db.settings, folder, family, byFamily],
+  const works = useMemo(() => db.works.filter((w) => !w.archived && w.kind !== 'Estudo'), [db.works])
+  const model = useMemo(
+    () => catalogGrid(works, db.sessions, db.settings),
+    [works, db.sessions, db.settings],
   )
-  const complete = useMemo(() => index.map((g) => g.series), [index])
-  const filtered = useMemo(
-    () =>
-      family
-        ? complete.filter((s) => franchiseOf(s)?.id === family)
-        : queryLibrary(index, { ...libraryDefaults, ...query, shelf: folder ? '' : query.shelf }),
-    [index, complete, folder, family, query],
+  const scoped = useMemo(
+    () => works.filter((w) => folder || input.media || available(w, props.scope)),
+    [works, folder, input.media, props.scope],
   )
-  const canCombine = !family && input.section === 'Todas' && !input.filter
-  const personal=input.sort==='Adequação ao meu nível'
-  const combine = !family && byFamily
-  const base = useMemo(() => libraryRows(filtered, combine), [filtered, combine])
-  const sources = useMemo(()=>base.map(row=>row.entries[0].resume),[base])
-  const {result,failed}=useProfiles(props.api.db,sources,personal)
-  const rows = useMemo(()=>{
-    if(!personal || !sources.every(w=>result.has(w.id)))return base
-    const effort=(row:Row)=>result.get(row.entries[0].resume.id)?.effort??Infinity
-    return [...base].sort((a,b)=>effort(a)-effort(b))
-  },[base,sources,personal,result])
-  const visible = rows.slice(0, limit)
-  const isChecked = (row: Row) => !!selection && idsOf(row).every((id) => selection.has(id))
-  const selectedIds = selection ? visible.filter(isChecked).flatMap(idsOf) : []
-  function toggleRow(row: Row) {
+  const index = useMemo(() => libraryIndex(scoped, db.settings, folder), [scoped, db.settings, folder])
+  const editions = useMemo(() => (family ? model.editions(family) : []), [model, family])
+  const formats = [...new Set(editions.map((t) => t.format))]
+  const personal = !family && input.sort === 'Adequação ao meu nível'
+  const base = useMemo(() => {
+    if (family) return formats.includes(format) ? editions.filter((t) => t.format === format) : editions
+    const filtered = queryLibrary(index, { ...input, shelf: folder ? '' : input.shelf })
+    const matches = new Set(filtered.flatMap((s) => s.matchingIds || []))
+    const tiles = model.collection(
+      scoped.filter((w) => matches.has(w.id)),
+      combine,
+    )
+    if (input.sort === 'Título')
+      tiles.sort((a, b) => a.title.localeCompare(b.title, 'ja', { numeric: true }))
+    else if (input.sort === 'Nota') tiles.sort((a, b) => (b.work.rating || 0) - (a.work.rating || 0))
+    else if (input.sort === 'Adição') tiles.sort((a, b) => (b.work.added || 0) - (a.work.added || 0))
+    else tiles.sort((a, b) => b.stamp - a.stamp || b.work.changed - a.work.changed)
+    return tiles
+  }, [index, model, editions, scoped, combine, format, folder, family, JSON.stringify(input)])
+  const sources = useMemo(() => base.map((t) => t.work), [base])
+  const { result, failed } = useProfiles(db, sources, personal)
+  const rows = useMemo(() => {
+    if (!personal || !sources.every((w) => result.has(w.id))) return base
+    const effort = (row: Tile) => result.get(row.work.id)?.effort ?? Infinity
+    return [...base].sort((a, b) => effort(a) - effort(b))
+  }, [base, personal, result, sources])
+  const cap = grid ? size.capacity : Math.max(2, Math.floor((innerHeight - 310) / 98))
+  const anchor = state.anchor ? rows.findIndex((t) => t.origin === state.anchor) : -1
+  const range = rangeFor(rows.length, anchor >= 0 ? Math.floor(anchor / cap) : page, cap)
+  const visible = rows.slice(range.start, range.end)
+  const selectedIds = selection ? [...selection] : []
+  const checked = (row: Tile) => row.ids.every((id) => selection?.has(id))
+  function pick(items: Tile[], remove: boolean) {
     const next = new Set(selection)
-    const checked = isChecked(row)
-    for (const id of idsOf(row))
-      if (checked) next.delete(id)
-      else next.add(id)
+    for (const row of items) for (const id of row.ids) remove ? next.delete(id) : next.add(id)
     choose(next)
   }
-  const totals = useMemo(
-    () =>
-      mediaSections.map((name, i) =>
-        !i && byFamily ? libraryRows(complete, true).length : sectionCount(index, name),
-      ),
-    [index, complete, byFamily],
-  )
-  const shelves = useMemo(() => foldersOf(db.works), [db.works])
+  const shelves = useMemo(() => foldersOf(works), [works])
   const filterChoices: [keyof Query, string, readonly string[]][] = [
-    [
-      'filter',
-      'Tipo de obra',
-      kinds.filter(
-        (k) =>
-          input.section === 'Todas' ||
-          db.works.some((w) => w.kind === k && matchesSection(w, input.section)),
-      ),
-    ],
-    ...(!folder
-      ? [['shelf', 'Pasta', shelves.map((s) => '@' + s)] as [keyof Query, string, string[]]]
-      : []),
-    ...fields.map(
-      ([k, label, values]) => [k, label, values] as [keyof Query, string, readonly string[]],
-    ),
+    ['filter', 'Tipo de obra', kinds],
+    ...fields.map(([k, l, v]) => [k, l, v] as [keyof Query, string, readonly string[]]),
   ]
-  const active = filterChoices.filter(([key]) => input[key])
-  const browse = grid && !family && !folder && !filters && !active.length && !input.q &&
-    !selection && input.section === mediaSections[0] && input.sort === 'Recentes'
-  const continuing = useMemo(() => browse ? rows.map(row => row.entries.find(s =>
-    available(s.resume, 'continue') && (s.resume.position > 0 || s.resume.status === 'Em andamento')
-  )).filter((s): s is Series => !!s).slice(0, 8) : [], [rows, browse])
-  const first = filtered[0]
-  const countSolo = rows.length
+  const active = filterChoices.filter(([k]) => input[k])
+  useLayoutEffect(() => {
+    if (!bar.current) return
+    pager(bar.current, range, (n) => {
+      state.page = n
+      state.anchor = ''
+      turn(n)
+      requestAnimationFrame(() => shelf.current?.querySelector<HTMLElement>('.ng-pick')?.focus())
+    })
+  }, [range.page, range.pages, cap])
+  useLayoutEffect(() => {
+    if (!state.anchor || document.activeElement?.matches('input,select,textarea')) return
+    shelf.current
+      ?.querySelector<HTMLElement>('[data-origin="' + CSS.escape(state.anchor) + '"]')
+      ?.focus({ preventScroll: true })
+  }, [state])
   useEffect(() => {
-    function key(e: KeyboardEvent) {
+    const adapt = () => resize(layoutFor(innerWidth, innerHeight))
+    const key = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
         e.isComposing ||
@@ -367,276 +261,246 @@ export function HybridLibrary(props: Props) {
       }
       if (e.ctrlKey && e.key.toLowerCase() === 'f' && search.current) {
         e.preventDefault()
-        search.current.focus()
         search.current.select()
       }
     }
+    window.addEventListener('resize', adapt)
     window.addEventListener('keydown', key, true)
-    return () => window.removeEventListener('keydown', key, true)
+    return () => {
+      window.removeEventListener('resize', adapt)
+      window.removeEventListener('keydown', key, true)
+    }
   }, [selection])
+  const first = editions[0]
+  const heading = family
+    ? model.get(family)?.family.title || first?.title || 'Franquia'
+    : folder || 'Biblioteca'
   return (
-    <section className="hy-library" aria-label="Acervo" data-family={!!family}>
-      {family ? (
-        <div className="hy-family">
-          <button className="icon" aria-label="Voltar à coleção" onClick={props.back}>
+    <section
+      className="ng-catalog"
+      aria-label="Acervo"
+      ref={shelf}
+      style={
+        {
+          '--shelf-cols':
+            rows.length <= size.columns
+              ? Math.min(size.columns, Math.max(4, rows.length))
+              : size.columns,
+          '--shelf-rows': rows.length <= size.columns ? 1 : size.rows,
+        } as React.CSSProperties
+      }
+    >
+      <div className="ng-sky">
+        {visible[0] && coverOf(visible[0].cover) && <img src={coverOf(visible[0].cover)} alt="" />}
+      </div>
+      <header className="ng-shelf-head">
+        {family && (
+          <button aria-label="Voltar à coleção" onClick={props.back}>
             <ArrowLeft />
           </button>
-          {first ? (
-            <>
-              <div>
-                <small>
-                  Franquia · {filtered.length} {filtered.length === 1 ? 'adaptação' : 'adaptações'}
-                </small>
-                <h2 lang="ja">{franchiseOf(first)?.title}</h2>
-              </div>
-              <button
-                className="secondary"
-                onClick={() => props.group({ scope: 'franchise', work: first.resume })}
-              >
-                <Layers3 />
-                Editar vínculos
-              </button>
-            </>
-          ) : (
-            <b>Esta franquia foi desvinculada.</b>
-          )}
-        </div>
-      ) : (
-        <>
-          <div className="hy-bar">
-            <div className="hy-types" role="group" aria-label="Seções da biblioteca">
-              {mediaSections.map((name, i) => {
-                const Icon = icons[i]
-                return (
-                  <button
-                    key={name}
-                    aria-pressed={input.section === name}
-                    onClick={() => patch({ section: name, filter: '' })}
-                  >
-                    <Icon />
-                    {name}
-                    <small>{totals[i]}</small>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="hy-right">
-              {props.scopeControl}
-              <label className="hy-search">
-                <Search />
-                <input
-                  type="search"
-                  value={input.q}
-                  ref={search}
-                  onChange={(e) => patch({ q: e.target.value })}
-                  placeholder="Buscar título ou volume"
-                  aria-label="Buscar na biblioteca"
-                />
-                {!input.q && <kbd>Ctrl F</kbd>}
-              </label>
-              <button className="icon" aria-label="Importar em lote" title="Importar em lote" onClick={() => props.add('batch')}><FolderPlus/></button>
-              <button
-                className="secondary hy-filters"
-                aria-expanded={filters}
-                onClick={() => show(!filters)}
-                aria-label="Filtros e ordenação"
-              >
-                <SlidersHorizontal />
-                Filtros e exibição{active.length > 0 && <b>{active.length}</b>}
-              </button>
-            </div>
-          </div>
-          {filters && (
-            <>
-            {props.manage && <div className="stream-organize">{props.manage}</div>}
-            <div className="hy-panel">
-              {filterChoices.map(([key, label, values]) => (
-                <div key={key}>
-                  <Picker
-                    label={label}
-                    value={input[key]}
-                    onChoose={(v) => patch({ [key]: v })}
-                    items={['', ...new Set([...values, ...(input[key] ? [input[key]] : [])])].map(
-                      (value) => ({ value, label: value.replace(/^@/, '') || 'Qualquer' }),
-                    )}
-                  />
-                </div>
-              ))}
-            </div></>
-          )}
-          {!!active.length && (
-            <div className="hy-chips">
-              {active.map(([key, label]) => (
+        )}
+        <h1 title={heading}>{heading}</h1>
+        <small>
+          {rows.length} {family ? 'partes' : rows.length === 1 ? 'obra' : 'obras'}
+        </small>
+        <span className="ng-spacer" />
+        {family && first ? (
+          <button onClick={() => props.group({ scope: 'franchise', work: first.work })}>
+            <Layers3 /> Editar vínculos
+          </button>
+        ) : (
+          <>
+            <label className="ng-search">
+              <Search />
+              <input
+                ref={search}
+                type="search"
+                placeholder="Título ou parte"
+                aria-label="Buscar na biblioteca"
+                value={input.q}
+                onChange={(e) => patch({ q: e.target.value })}
+              />
+            </label>
+            <button
+              onClick={() => show(true)}
+              aria-label="Filtros e ordenação"
+              title="Filtros e ordenação"
+            >
+              <SlidersHorizontal />
+              {active.length || ''}
+            </button>
+            <button className="ng-white" onClick={() => props.add(true)}>
+              <Plus /> Adicionar obra
+            </button>
+          </>
+        )}
+      </header>
+      <div className="ng-shelf-line">
+        {selection ? (
+          <>
+            <strong>{selectedIds.length} selecionados</strong>
+            <button onClick={() => pick(visible, visible.every(checked))}>
+              {visible.every(checked) ? 'Desmarcar página' : 'Selecionar página'}
+            </button>
+            <span className="ng-spacer" />
+            <button onClick={() => choose(null)}>Cancelar</button>
+            <button
+              className="ng-white"
+              disabled={!selectedIds.length}
+              onClick={() => props.organize(selectedIds)}
+            >
+              <FolderPlus /> Organizar em pastas
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="ng-formats" role="group" aria-label="Formato">
+              {(family ? ['', ...formats] : mediaSections).map((name) => (
                 <button
-                  key={key}
-                  onClick={() => patch({ [key]: '' })}
-                  aria-label={'Remover filtro ' + label}
+                  key={name}
+                  aria-pressed={
+                    family ? name === (formats.includes(format) ? format : '') : name === input.section
+                  }
+                  onClick={() => {
+                    if (!family) return patch({ section: name, filter: '' })
+                    state.format = name
+                    state.page = 0
+                    state.anchor = ''
+                    turn(0)
+                    setFormat(name)
+                  }}
                 >
-                  {input[key].replace(/^@/, '')}
-                  <X />
+                  {!name || name === 'Todas' ? 'Tudo' : name}
                 </button>
               ))}
-              <button
-                className="textbtn"
-                onClick={() =>
-                  patch({ ...libraryDefaults, section: input.section, q: input.q, sort: input.sort })
-                }
-              >
-                Limpar filtros
-              </button>
             </div>
-          )}
-          {(filters || selection) && <div className="hy-toolbar">
-            {selection ? (
-              <div className="hy-selection">
-                <button
-                  className="secondary"
-                  onClick={() => choose(new Set(visible.every(isChecked) ? [] : visible.flatMap(idsOf)))}
-                >
-                  <CheckSquare />
-                  {visible.every(isChecked) ? 'Desmarcar' : 'Selecionar visíveis'}
-                </button>
-                <small role="status">
-                  {selectedIds.length}{' '}
-                  {selectedIds.length === 1 ? 'item selecionado' : 'itens selecionados'}
-                </small>
-                <button className="textbtn" onClick={() => choose(null)}>
-                  Cancelar
-                </button>
-                <button
-                  className="primary"
-                  disabled={!selectedIds.length}
-                  onClick={() => props.organize(selectedIds)}
-                >
-                  <FolderPlus />
-                  Adicionar à pasta
-                </button>
-              </div>
-            ) : (
+            <span className="ng-spacer" />
+            {!family && (
               <>
-                <div className="hy-left">
-                  {canCombine && (
-                    <div className="hy-switch" role="group" aria-label="Agrupar coleção">
-                      <button aria-pressed={byFamily} onClick={() => toggle(true)}>
-                        <Layers3 />
-                        Franquias
-                      </button>
-                      <button aria-pressed={!byFamily} onClick={() => toggle(false)}>
-                        <LibraryBig />
-                        Adaptações
-                      </button>
-                    </div>
-                  )}
-                  <small role="status">
-                    {[
-                      countSolo || !rows.length
-                        ? countSolo +
-                          (combine
-                            ? countSolo === 1
-                              ? ' obra'
-                              : ' obras'
-                            : countSolo === 1
-                              ? ' adaptação'
-                              : ' adaptações')
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </small>
-                </div>
-                <div className="hy-right">
-                  <button
-                    className="icon"
-                    disabled={!rows.length}
-                    onClick={() => choose(new Set())}
-                    title="Selecionar obras"
-                    aria-label="Selecionar obras"
+                {!folder && !!shelves.length && (
+                  <select
+                    aria-label="Pasta"
+                    value={input.shelf}
+                    onChange={(e) => patch({ shelf: e.target.value })}
                   >
-                    <CheckSquare />
-                  </button>
-
-                  <Picker
-                    label="Ordenar por"
-                    value={input.sort}
-                    items={sort}
-                    onChoose={(v) => patch({ sort: v })}
-                  />
-                  <div className="hy-switch" role="group" aria-label="Exibição">
-                    {[LayoutGrid, List].map((Icon, i) => (
-                      <button
-                        key={i}
-                        title={i ? 'Lista' : 'Capas'}
-                        aria-label={i ? 'Lista' : 'Capas'}
-                        aria-pressed={grid === !i}
-                        onClick={() => showGrid(!i)}
-                      >
-                        <Icon />
-                      </button>
+                    <option value="">Todas as pastas</option>
+                    {shelves.map((s) => (
+                      <option key={s} value={'@' + s}>
+                        {s}
+                      </option>
                     ))}
-                  </div>
-                  <button className="icon" title="Lixeira da coleção" onClick={props.trash}>
-                    <Trash2 />
-                  </button>
-                </div>
+                  </select>
+                )}
+                {props.scopeControl}
               </>
             )}
-          </div>}
-        </>
-      )}
-      {!!continuing.length && <ContinueShelf list={continuing} play={props.stage}/>}
-      {!!continuing.length && visible.length<=8 && <div className="stream-band stream-heading"><h2>Minha coleção</h2></div>}
-      {personal && !!rows.length && !selection && <Routes works={sources} table={result} failed={failed} open={props.detail}/>}
-      {!rows.length && !family ? (
-        <div className="hy-empty">
-          <LibraryBig />
-          <h2>{db.works.length ? 'Nenhuma obra encontrada' : 'Sua biblioteca começa aqui'}</h2>
-          <p>
-            {db.works.length
-              ? 'Experimente outro título ou remova os filtros.'
-              : 'Adicione livros, mangás, vídeos e áudios do computador.'}
-          </p>
-          {db.works.length ? (
+            <button
+              disabled={!rows.length}
+              onClick={() => choose(new Set())}
+              aria-label="Selecionar obras"
+              title="Selecionar obras"
+            >
+              <CheckSquare />
+            </button>
+          </>
+        )}
+      </div>
+      {filters && (
+        <Modal wide title="Filtros e ordenação" close={() => show(false)}>
+          <div className="ng-filter-options">
+            <Picker
+              label="Ordenar por"
+              value={input.sort}
+              items={sort}
+              onChoose={(v) => patch({ sort: v })}
+            />
+            {filterChoices.map(([key, label, values]) => (
+              <Picker
+                key={key}
+                label={label}
+                value={input[key]}
+                onChoose={(v) => patch({ [key]: v })}
+                items={['', ...values].map((value) => ({ value, label: value || 'Qualquer' }))}
+              />
+            ))}
+          </div>
+          <div className="line wrap">
             <button
               className="secondary"
+              aria-pressed={combine}
               onClick={() => {
-                change(libraryDefaults)
-                search.current?.focus()
+                toggle(!combine)
+                patch({})
               }}
             >
-              Limpar busca e filtros
+              <Layers3 /> {combine ? 'Por franquia' : 'Por parte'}
+            </button>
+            <button className="secondary" onClick={() => showGrid(!grid)}>
+              {grid ? <List /> : <LayoutGrid />}
+              {grid ? 'Lista' : 'Capas'}
+            </button>
+            <button
+              className="textbtn"
+              onClick={() => {
+                show(false)
+                props.add('batch')
+              }}
+            >
+              <FolderPlus /> Importar em lote
+            </button>
+            <button
+              className="textbtn"
+              onClick={() => {
+                show(false)
+                props.trash()
+              }}
+            >
+              <Trash2 /> Lixeira
+            </button>
+            {props.manage}
+          </div>
+          <footer className="line spread">
+            <button className="textbtn" onClick={() => patch(libraryDefaults)}>
+              <X /> Limpar filtros
+            </button>
+            <button className="primary" onClick={() => show(false)}>
+              Ver resultados
+            </button>
+          </footer>
+        </Modal>
+      )}
+      {!selection && personal && !!rows.length && (
+        <details>
+          <summary>Adequação ao meu nível</summary>
+          <Routes works={sources} table={result} failed={failed} open={props.detail} />
+        </details>
+      )}
+      {!rows.length ? (
+        <div className="ng-empty">
+          <h2>{works.length ? 'Nenhuma obra encontrada' : 'Sua biblioteca começa aqui'}</h2>
+          {works.length ? (
+            <button onClick={() => (family ? props.back() : patch(libraryDefaults))}>
+              {family ? 'Voltar à coleção' : 'Limpar busca e filtros'}
             </button>
           ) : (
-            <button className="primary" onClick={() => props.add(true)}>
-              <FolderPlus />
-              Abrir arquivos
-            </button>
+            <button onClick={() => props.add(true)}>Abrir arquivos</button>
           )}
         </div>
       ) : (
-        (browse && visible.length>8
-          ? [...new Set(visible.map(row=>row.entries[0].resume.kind))] : ['']).map(category=>{
-          const items=category?visible.filter(row=>(row.entries[0].resume.kind)===category):visible
-          return <div key={category} className={category?'stream-band':'stream-full'}>
-          {!!category && <h2>{({Vídeo:'Vídeos',Novel:'Novels',Mangá:'Mangás',Escuta:'Áudios'} as Record<string,string>)[category]||category} <small>{items.length}</small></h2>}
-          <div className={grid ? 'hy-grid' : 'hy-list collection-list'}>
-          {items.map((row) => (
+        <div className={grid ? 'ng-shelf-grid' : 'ng-shelf-list'}>
+          {visible.map((tile) => (
             <Result
-              coverage={personal ? result.get(row.entries[0].resume.id)?.rate : undefined}
-              key={row.key}
-              row={row}
-              grid={grid}
+              key={tile.origin}
+              tile={tile}
               actions={props}
-              checked={isChecked(row)}
-              select={selection ? () => toggleRow(row) : undefined}
+              checked={checked(tile)}
+              select={selection ? () => pick([tile], checked(tile)) : undefined}
+              coverage={personal ? result.get(tile.work.id)?.rate : undefined}
             />
           ))}
-        </div></div>})
+        </div>
       )}
-      {rows.length > limit && (
-        <button className="secondary hy-more" onClick={() => more(limit + 48)}>
-          Mostrar mais · {rows.length - limit}
-        </button>
-      )}
+      <div className="ng-pagination" ref={bar} />
     </section>
   )
 }
