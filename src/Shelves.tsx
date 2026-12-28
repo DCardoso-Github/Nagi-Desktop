@@ -65,7 +65,7 @@ import { IdentityButton, identityLabel } from './Identification'
 import { workSection } from './identity'
 import { eligible } from './reviewQueue'
 export type Go = (
-  n: 'Início' | 'Biblioteca' | 'Dicionários' | 'Revisão' | 'Cartões' | 'Progresso' | 'Configurações',
+  n: 'Início' | 'Biblioteca' | 'Dicionários' | 'Revisão' | 'Cartões' | 'Progresso' | 'Treinar' | 'Configurações',
   seed?: string,
 ) => void
 export function titleOf(w: Work) {

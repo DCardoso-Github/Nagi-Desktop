@@ -283,7 +283,6 @@ export async function exerciseQuality(browser, url) {
   await page.goto(url, {timeout:60000})
   const go=async key=>{
     await page.locator('.ng-brand').click()
-    if(key==='review'||key==='progress')await page.locator('.ng-hub [data-dest=study]').click()
     await page.locator('.ng-hub [data-dest="'+key+'"]').click()
   }
   await page.locator('.ng-home .ng-rail .ng-poster').first().waitFor()

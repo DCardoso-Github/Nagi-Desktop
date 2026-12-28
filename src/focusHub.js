@@ -85,14 +85,23 @@ export function mountStage(root, rows, host) {
   details.dataset.origin='home-details'
   const more=button('Biblioteca',host.library,'ng-more')
   more.dataset.origin='home-library'
-  actions.append(play,details,more)
-  root.replaceChildren(canvas,rail,copy,actions)
+  actions.append(play,details)
+  const feature=element('article','ng-spotlight')
+  feature.append(canvas,copy,actions)
+  const recent=element('section','ng-recent')
+  const heading=element('div','ng-recent-head')
+  const controls=element('div','ng-pages')
+  heading.append(element('h2','',rows.some(row=>row.stamp)?'Recentes':'Na biblioteca'),controls,more)
+  recent.hidden=!rows.length
+  recent.append(heading,rail)
+  root.replaceChildren(feature,recent)
   let index=Math.max(0,rows.findIndex(r=>r.work.id===host.selected))
   let page=-1, timer, revision=0
   const size=4
   const drawRail=()=>{
     page=Math.floor(index/size)
     rail.replaceChildren()
+    controls.replaceChildren()
     rows.slice(page*size,page*size+size).forEach(({work,title},slot)=>{
       const n=page*size+slot
       const b=button('',()=>select(n),'ng-poster')
@@ -100,10 +109,23 @@ export function mountStage(root, rows, host) {
       b.dataset.origin='poster-'+work.id
       b.setAttribute('aria-label',[title,rows[n].kind,rows[n].part].filter(Boolean).join(' · '))
       b.title=title
+      const art=element('span','ng-thumb')
       const initial=element('span','',Array.from(title)[0]||'凪')
       initial.lang='ja'
-      b.append(initial)
-      image(host.cover(work),b,'')
+      art.append(initial)
+      image(host.cover(work),art,'')
+      const meta=element('span','ng-work-info')
+      const label=element('b','',title)
+      label.lang='ja'
+      meta.append(label,element('small','',rows[n].part||rows[n].kind))
+      if(rows[n].percent>0){
+        const track=element('span','ng-track')
+        const bar=element('i','')
+        bar.style.width=rows[n].percent+'%'
+        track.append(bar)
+        meta.append(track)
+      }
+      b.append(art,meta)
       rail.append(b)
     })
     if(rows.length>size) {
@@ -113,13 +135,11 @@ export function mountStage(root, rows, host) {
         select(dest)
         rail.children[0].focus({preventScroll:true})
       }
-      const controls=element('div','ng-pages')
       for(const d of [-1,1]){
         const b=button(d<0?'‹':'›',()=>switchPage(d))
         b.setAttribute('aria-label',d<0?'Obras anteriores':'Próximas obras')
         controls.append(b)
       }
-      rail.append(controls)
     }
   }
   function select(n,initial=false) {
@@ -133,7 +153,11 @@ export function mountStage(root, rows, host) {
     name.lang='ja'
     name.title=r.title
     copy.replaceChildren(element('div','ng-label',r.kind),name)
-    if(r.part)copy.append(element('div','ng-chapter',r.part))
+    if(r.part) {
+      const part=element('div','ng-chapter',r.part)
+      part.title=r.part
+      copy.append(part)
+    }
     const position=element('div','ng-point')
     if(r.percent>0){
       const track=element('span','ng-track')
@@ -151,7 +175,7 @@ export function mountStage(root, rows, host) {
     const cover=host.cover(r.work)
     const showJacket=src=>{
       image(src,canvas,'ng-jacket')
-      if(r.work.kind!=='Vídeo')image(src,canvas,'ng-book')
+      image(src,canvas,'ng-book')
     }
     showJacket(cover)
     if (r.work.path && r.work.fileOnline!==0 && (r.work.kind==='Vídeo'||!cover)) {
@@ -177,71 +201,75 @@ export function mountStage(root, rows, host) {
   return ()=>{clearTimeout(timer); revision++}
 }
 
-const areas=[['home','Início','凪'],['library','Biblioteca','本'],['discover','Descobrir','探'],['immersion','Imersão','旅'],['study','Estudar','学']]
-const study=[['review','Revisar','復'],['train','Treinar','聴'],['cards','Cartões','札'],['dict','Dicionários','辞'],['progress','Progresso','進']]
-
+// Same direct destinations as the desktop rail. Native readers stay mounted underneath.
+const groups=[
+  [['home','Início'],['library','Biblioteca'],['immersion','Imersão'],['discover','Descobrir']],
+  [['review','Revisar'],['train','Treinar'],['cards','Cartões'],['progress','Progresso']],
+  [['dict','Dicionário'],['tasks','Tarefas'],['settings','Configurações']],
+]
+const paths={
+  home:'M3 10 12 3 21 10V21H15V14H9V21H3Z',
+  library:'M3 4V20M8 4V20M13 4V20M17 4L21 20',
+  immersion:'M4 20V14M10 20V8M16 20V11M21 20V4',
+  discover:'M22 12A10 10 0 1 1 2 12A10 10 0 0 1 22 12M16 8 13.5 13.5 8 16 10.5 10.5Z',
+  review:'M5 20H19V3H6Q3 3 3 6V18Q3 16 6 16H19M10 3V11L13 9L16 11V3',
+  train:'M3 16V12A9 9 0 0 1 21 12V16M3 14H7V21H4L3 20ZM21 14H17V21H20L21 20Z',
+  cards:'M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17',
+  progress:'M2 18L9 11L13 15L22 5M15 5H22V12',
+  dict:'M12 6Q8 3 2 5V20Q8 18 12 21Q16 18 22 20V5Q16 3 12 6V21',
+  tasks:'M2 6L4 8L7 4M2 12L4 14L7 10M2 18L4 20L7 16M11 6H21M11 12H21M11 18H21',
+  settings:'M3 6H8M12 6H21M3 12H14M18 12H21M3 18H6M10 18H21M8 4H12V8H8ZM14 10H18V14H14ZM6 16H10V20H6Z',
+  search:'M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21',
+}
+function navIcon(key){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  const path=document.createElementNS(svg.namespaceURI,'path')
+  svg.setAttribute('aria-hidden','true')
+  svg.setAttribute('viewBox','0 0 24 24')
+  path.setAttribute('d',paths[key]||'M5 12H19M13 6L19 12L13 18')
+  svg.append(path)
+  return svg
+}
 export function openHub({area,dispatch,extras=[],resume='',review='',onClose}) {
   if(document.querySelector('dialog.ng-hub[open]'))return
   const origin=document.activeElement
   const panel=element('dialog','ng-hub')
   panel.setAttribute('role','dialog')
-  panel.setAttribute('aria-label','Central Nagi')
-  const body=element('div','ng-inner')
+  panel.setAttribute('aria-label','Menu lateral')
+  const body=element('nav','ng-inner')
   panel.append(body)
-  document.body.append(panel)
-  let sub=false
-  function close(){
+  const close=()=>{
     if(!panel.open)return
     panel.close()
     panel.remove()
     if(origin?.isConnected)origin.focus({preventScroll:true})
     onClose?.()
   }
-  const choose=key=>{
-    if(key==='study')return draw(true)
-    close()
-    dispatch(key)
-  }
-  function draw(nested){
-    sub=nested
-    panel.classList.toggle('ng-study-menu',nested)
-    const header=element('div','ng-line')
-    header.append(element('h2','',nested?'Estudar':'Central Nagi'),button(nested?'Voltar':'Fechar',back))
-    const grid=element('div','ng-tiles')
-    const current=!nested && study.some(([id])=>area===id)?'study':area
-    for(const [key,label,symbol] of nested?study:areas) {
-      const b=button(label,()=>choose(key),'ng-tile')
-      const glyph=element('span','ng-symbol',symbol)
-      glyph.lang='ja'
-      glyph.setAttribute('aria-hidden','true')
-      b.prepend(glyph)
+  const actions=[['search','Buscar']]
+  if(review)actions.push(['quick',review])
+  if(resume)actions.push(['resume',resume])
+  const heading=element('div','ng-line')
+  const dismiss=button('×',close)
+  dismiss.setAttribute('aria-label','Fechar menu')
+  heading.append(element('strong','','Nagi'),dismiss)
+  body.append(heading)
+  for(const entries of [...groups,actions,extras]){
+    if(!entries.length)continue
+    const list=element('div','ng-tiles')
+    for(const [key,label] of entries){
+      const b=button(label,()=>{close();dispatch(key)})
       b.dataset.dest=key
-      if(current===key)b.setAttribute('aria-current','page')
-      grid.append(b)
+      b.prepend(navIcon(key))
+      if(area===key)b.setAttribute('aria-current','page')
+      list.append(b)
     }
-    const tools=element('div','ng-actions')
-    const quick=element('div','ng-actions')
-    function action(element,key,label) {
-      const b=button(label,()=>choose(key))
-      b.dataset.dest=key
-      element.append(b)
-    }
-    if(!nested)for (const [key,label] of [['search','Buscar'],['tasks','Tarefas'],['settings','Ajustes'],...extras]) action(tools,key,label)
-    if(resume)action(quick,'resume',resume)
-    if(review)action(quick,'quick',review)
-    if(nested && quick.childElementCount) {
-      quick.classList.add('ng-practice-choices')
-      if(review)quick.prepend(quick.querySelector('[data-dest="quick"]'))
-      body.replaceChildren(header,quick,grid)
-    } else body.replaceChildren(header,grid,tools,quick)
-    const target=grid.querySelector('[aria-current]')||(nested && quick.firstElementChild)||grid.firstElementChild
-    if(panel.open)target.focus({preventScroll:true})
-    else target.autofocus=true
+    body.append(list)
   }
-  function back(){ if(sub){draw(false);body.querySelector('[data-dest=study]').focus()}else close() }
-  draw(false)
-  panel.oncancel=e=>{e.preventDefault();back()}
+  const active=body.querySelector('[aria-current]')||body.querySelector('[data-dest]')
+  active.autofocus=true
+  panel.oncancel=e=>{e.preventDefault();close()}
   panel.onclick=e=>{if(e.target===panel)close()}
+  document.body.append(panel)
   panel.showModal()
   return close
 }

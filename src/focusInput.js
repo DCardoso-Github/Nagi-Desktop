@@ -91,7 +91,12 @@ export function installFocus({menu,back}) {
     if(document.activeElement?.matches(editing))return
     const reader=!layer && document.querySelector('[data-ng-reader]')
     if(reader)window.dispatchEvent(new Event('nagi-wake-reader'))
-    const scope=layer||readerPanel()||reader||document.querySelector('.ng-home,.ng-catalog,.ng-study')||document.querySelector('main')||document
+    const sidebar=document.activeElement?.closest?.('#primary-menu')
+    if(!layer && sidebar && key==='Right'){
+      document.querySelector('main :is([data-ng-default],.ng-pick,button:not(:disabled))')?.focus()
+      return
+    }
+    const scope=layer||sidebar||readerPanel()||reader||document.querySelector('.ng-home,.ng-catalog,.ng-study')||document.querySelector('main')||document
     if(key==='ok'){
       const current=document.activeElement
       if(scope.contains(current)&&current.matches('.ng-poster'))scope.querySelector('[data-ng-default]')?.focus()
@@ -104,7 +109,7 @@ export function installFocus({menu,back}) {
     const hub=document.querySelector('dialog.ng-hub[open]')
     const menuKey=e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='b'
     const layer=hub||topLayer()
-    const focused=hub||(!layer && (readerPanel()||document.querySelector('.ng-home,.ng-catalog,.ng-study')||
+    const focused=hub||(!layer && (e.target.closest?.('#primary-menu')||readerPanel()||document.querySelector('.ng-home,.ng-catalog,.ng-study')||
       e.target.closest?.('.stream-hub,.im-library')))
     let action=''
     if(menuKey || (!e.ctrlKey && e.key.toLowerCase()==='n' && focused))action='menu'

@@ -165,6 +165,7 @@ import './design/system.css'
 import { openHub } from './focusHub.js'
 import { lastPractice, activities } from './practiceSession.js'
 import './design/navigation.css'
+import { Navigation, NavigationToggle, useNavigationSize } from './design/Navigation'
 import './design/home.css'
 import { libraryDefaults } from './libraryIndex'
 import { RefreshDossiers } from './WorkDossier'
@@ -195,6 +196,7 @@ import './design/focusHub.css'
 import './design/stage.css'
 import './design/studyStage.css'
 import './design/operationsStage.css'
+import './design/collectionTheme.css'
 import { recordResult, resumeQueue, queueTitle, type Totals } from './studySession'
 // Stable route names keep existing pins and shortcuts working.
 const primary = [
@@ -1687,6 +1689,7 @@ function App() {
   const originRows = useRef<number[]>([])
   const explore = tab === 'Descobrir'
   const area = areaOf(tab)
+  const [compactNav, setCompactNav] = useNavigationSize(db)
   const PageIcon = nav.find(([name])=>name===tab)?.[1] ?? House
 
 
@@ -1870,7 +1873,7 @@ function App() {
     })
   }
   const commands = [
-    { name: 'Central Nagi', keys:'Ctrl Shift B',run:central },
+    { name: 'Menu lateral', keys:'Ctrl Shift B',run:central },
     { name: 'Lixeira', keys: '', run: () => showBin('all') },
     { name: 'Personalizar atalhos', keys: '', run: () => customize(true) },
     { name: 'Capturas da imersão', keys: 'Ctrl Shift C', run: () => toggleCapture(!capture) },
@@ -2154,11 +2157,21 @@ function App() {
         palette={() => showFinder(true)}
         central={central}
         navigation={<div className="n-context" data-tauri-drag-region>
+          <NavigationToggle compact={compactNav} toggle={()=>setCompactNav(!compactNav)}/>
           <span>{labelOf(area)}</span>
           {(detail || area !== tab) && <><ChevronRight/><b>{detail?.title || labelOf(tab)}</b></>}
         </div>}
       />
       <div className={'shell top-shell ' + (w ? 'readingmode' : focus ? 'focus' : '')}>
+        {!w && !focus && ready && !err && (
+          <Navigation compact={compactNav} active={area} bin={()=>showBin('all')} help={()=>shortcuts(true)}
+            items={primary.map(([name,icon,shortcut])=>({
+              name,icon,shortcut,label:labelOf(name),select:()=>{
+                if (!compactNav && matchMedia('(max-width:1000px)').matches) setCompactNav(true)
+                go(name)
+              }
+            }))}/>
+        )}
         {err ? (
           <div className="page error" role="alert">Não foi possível abrir o perfil. {err}
             <button className="secondary" onClick={()=>void refresh().catch(e=>error(notifyError(e)))}>Tentar novamente</button>
@@ -2169,7 +2182,7 @@ function App() {
           <Reader key={w.id} work={w} initialPosition={w.jumpTo} api={api} exit={() => read(null)} />
         ) : (
           <main className="page" data-space={tab} key={tab + nonce}>
-            {!home && !focus && !detail && tab !== 'Biblioteca' && tab !== 'Buscar frases' && tab !== 'Configurações' && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
+            {!home && !focus && !detail && tab !== 'Descobrir' && tab !== 'Biblioteca' && tab !== 'Buscar frases' && tab !== 'Configurações' && (tab !== 'Cartões' || ['packs', 'web', 'anki'].includes(seed)) && (
               <header className="heading">
                 <div>
                   <span className="page-emblem"><PageIcon /></span>

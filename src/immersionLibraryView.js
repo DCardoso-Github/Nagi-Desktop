@@ -57,15 +57,21 @@ export function mountImmersion(root, api, state={}){
     dispose?.()
     const id=++ticket, live=()=>alive&&root.isConnected&&ticket===id
     const mode=state.mode||tabs[0],since=periodStart(state.days||0)
-    root.innerHTML='<div class="im-tools"><div class="im-tabs">'+tabs.map((name,i)=>
-      '<button type="button" data-cv="tab'+(i-1)+'" aria-pressed="'+(name===mode)+'">'+glyph(modes[i])+name+'</button>').join('')+
-      '</div><select aria-label="Período de imersão">'+periodOptions.map(([n,label])=>
+    const sub = ['Por obra','Perfil']
+    const lens = mode===tabs[0] ? state.lens || 0 : -1
+    root.innerHTML='<div class="im-tools"><nav aria-label="Imersão" class="im-tabs">'+
+      tabs.map((name,i)=>'<button type="button" data-cv="tab'+(i-1)+'" '+(i?'':'data-lens="0" ')+
+        'aria-pressed="'+(name===mode && lens<=0)+'">'+glyph(modes[i])+name+'</button>').join('')+
+      sub.map((name,i)=>'<button type="button" data-lens="'+(i+1)+'" aria-pressed="'+(lens===i+1)+'">'+
+        glyph(i?'spark':'film')+name+'</button>').join('')+
+      '</nav><select aria-label="Período de imersão">'+periodOptions.map(([n,label])=>
         '<option value="'+n+'" '+(state.days===n?'selected':'')+'>'+label+'</option>').join('')+'</select></div>'+
       '<div class="im-body"></div>'
     const pane=root.querySelector('.im-body')
     const $=sel=>pane.querySelector(sel)
     root.querySelectorAll('.im-tabs button').forEach((b,i)=>b.onclick=()=>{
-      state.mode=tabs[i]
+      state.mode=tabs[i]||tabs[0]
+      state.lens=Number(b.dataset.lens)||0
       draw()
       root.querySelectorAll('.im-tabs button')[i].focus({preventScroll:true})
     })
@@ -94,9 +100,7 @@ export function mountImmersion(root, api, state={}){
     const todayStats=days.get(today())
     const min=Math.floor((todayStats?.seconds||0)/60)
     const goal=Number(api.goal)||30
-    const lenses=['Resumo','Por obra','Perfil e sugestões']
-    pane.innerHTML='<nav class="im-lenses" aria-label="Analisar imersão">'+lenses.map((name,i)=>
-      '<button type="button" data-lens="'+i+'">'+name+'</button>').join('')+'</nav>'+
+    pane.innerHTML=
       '<div class="im-top" data-view="0"><section class="im-lead">'+
       (lead?poster(lead):'<span class="im-motif" aria-hidden="true">凪</span>')+
       '<div><small>'+glyph('clock')+(lead?'Última sessão · '+esc(first.story.format):'Sua jornada')+'</small>'+
@@ -117,13 +121,7 @@ export function mountImmersion(root, api, state={}){
         '<section class="im-card">'+title('trend','Tempo por nível')+'<div class="im-distribution"></div></section></div>'+
       '<section class="im-list im-recs" data-view="2">'+title('spark','Para sua próxima sessão')+'<div></div></section>'+
       '<dialog role="dialog" aria-labelledby="im-dialog-heading" class="im-dialog"></dialog>'
-    function switchView(index){
-      state.lens=index
-      for(const b of pane.querySelectorAll('[data-lens]'))b.setAttribute('aria-pressed',String(+b.dataset.lens===index))
-      for(const panel of pane.querySelectorAll('[data-view]'))panel.hidden=+panel.dataset.view!==index
-    }
-    for(const b of pane.querySelectorAll('[data-lens]'))b.onclick=()=>switchView(+b.dataset.lens)
-    switchView(state.lens||0)
+    for(const panel of pane.querySelectorAll('[data-view]'))panel.hidden=+panel.dataset.view!==lens
     function week(){
       const reviews=!!state.reviewChart
       const sum=reviews?number(todayStats?.reviews||0)+' revisões':number(min)+' min'

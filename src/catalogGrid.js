@@ -190,7 +190,10 @@ export function layoutFor(width, height, compact = false) {
               : width < 1820
                 ? 7
                 : 8
-  const rows = height >= (compact ? 720 : width < 540 ? 685 : 800) ? 2 : 1
+  // Two rows of 2:3 jackets plus the header, captions, gutters and paging.
+  // Keep the phone's two-row touch layout even when it needs a short scroll.
+  const jacket = Math.min(256, width * 0.92 / columns - Math.max(12, width * 0.012))
+  const rows = height >= (compact ? 720 : 454 + 3 * jacket) ? 2 : 1
   return { columns, rows, capacity: columns * rows, landscape }
 }
 export function pager(root, range, go) {

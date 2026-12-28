@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Headphones, Mic, PenLine, Sparkles, RotateCcw } from 'lucide-react'
 import { ListeningPractice } from './ListeningPractice'
 import { Reinforce } from './LibraryExamples'
@@ -24,6 +24,7 @@ export function Training({
   const planner = useRef<HTMLDivElement>(null)
   const current = Object.prototype.hasOwnProperty.call(activities, mode) ? (mode as Mode) : undefined
   const last = lastPractice()
+  const [selected, select] = useState<Mode>(last?.mode ?? 'listen')
   const stats = useMemo(() => {
     if (current) return
     const active = new Set(db.cards.filter((c) => !c.suspended).map((c) => c.id))
@@ -73,13 +74,12 @@ export function Training({
     <section className="v1-hub ng-training ng-study">
       <div className="ng-sound">
         <div className="ng-kicker"><Headphones/> Prática livre</div>
-        <h2>{last ? activities[last.mode][0] : 'Escuta'}</h2>
-        <p>{last ? activities[last.mode][1] : activities.listen[1]}</p>
-        {last ? (
-          <button className="primary" data-ng-default="" onClick={() => go(last.mode)}>
-            <RotateCcw /> Retomar {activities[last.mode][0].toLowerCase()}
-          </button>
-        ) : <button className="primary" data-ng-default="" onClick={() => go('listen')}><Headphones/> Começar escuta</button>}
+        <h2>{activities[selected][0]}</h2>
+        <p>{activities[selected][1]}</p>
+        <button className="primary" data-ng-default="" onClick={() => go(selected)}>
+          {last?.mode === selected ? <RotateCcw/> : <Headphones/>}
+          {(last?.mode === selected ? 'Retomar ' : 'Começar ') + activities[selected][0].toLowerCase()}
+        </button>
         <div className="ng-wave" aria-hidden="true">{wave.map((h,i)=><i key={i} style={{height:h+'%'}}/>)}</div>
       </div>
       <div className="ng-modes-head"><h2>Modalidades</h2><small>Os intervalos dos cartões permanecem iguais.</small></div>
@@ -89,7 +89,7 @@ export function Training({
             Icon = icons[key]
           const count = key === 'reinforce' ? stats!.errors : stats!.audio
           return (
-            <button key={key} data-mode={key} data-origin={'train-' + key} aria-label={title} onClick={() => go(key)}>
+            <button key={key} data-mode={key} data-selected={selected===key} onFocus={()=>select(key)} onPointerEnter={e=>{if(e.pointerType==='mouse')select(key)}} data-origin={'train-' + key} aria-label={title} onClick={() => go(key)}>
               <span className="v1-row">
                 <i>
                   <Icon />

@@ -187,6 +187,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
   }
   return (
     <>
+    <div className="catalog-heading"><h1>Descobrir</h1>
     {enabled(api)&&<section className="stream-search">
       <label>
         <select
@@ -326,7 +327,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
           )
         })}
       </div>
-    </section>}
+    </section>}</div>
     <div hidden={!!list.length}><DiscoverFeed api={api} visit={visit}/></div>
     </>
   )

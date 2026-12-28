@@ -1,0 +1,420 @@
+/* The collection sets the scale and palette for all surfaces, including portals. */
+:root:root {
+  --base:#0c1020;--surface:#1b2136;--glass:#ffffff0b;--sheet:#20263d;--bar:#101427;
+  --ink:#f8f9ff;--dim:#c2cae2;--muted:#aab4d3;--inverse:#151931;
+  --accent:#c5baff;--brand:#7355d9;--mint:#96f6e0;--line:#dbe2ff21;--hover:#dae5ff12;
+  --active:#b6a5ff22;--soft:#b1caff0b;--selected:#c9c1ff;--on-selected:#221c43;
+  --veil:#12192f;--lift:0 10px 30px #05081b25;
+  --sky:radial-gradient(ellipse 76% 650px at 79% 0%,#303e61aa,transparent 90%),radial-gradient(ellipse 62% 680px at 0% 35%,#48366044,transparent 94%),linear-gradient(142deg,#14182b,#0c1020 86%);
+  --corner:clamp(20px,1.8vw,32px);--corner-sm:clamp(14px,1.2vw,21px);
+  --page-size:clamp(30px,2.8vw,52px);--gutter:clamp(26px,4vw,94px);--space-top:clamp(22px,3.3vh,44px);
+  --flow:clamp(16px,2.4vh,30px);--label:var(--dim);--purple:var(--accent);--tint:var(--active);
+  --hl:var(--accent);--float:var(--sheet);--panel:var(--surface);--bg:var(--base);--paper:var(--base);
+  color-scheme:dark;color:var(--ink);background:var(--base)
+}
+:root:is([data-theme=light],[data-palette=light],[data-theme=Claro]) {
+  --base:#f4f5fc;--surface:#fff;--glass:#ffffff95;--sheet:#fff;--bar:#f9faff;
+  --ink:#191b35;--dim:#515a78;--muted:#606b88;--inverse:#fff;
+  --accent:#5439bb;--brand:#6043c8;--mint:#087664;--line:#21295021;--hover:#454b9b10;
+  --active:#e8e5fc;--soft:#37388c08;--selected:#5137b7;--on-selected:#fff;
+  --veil:#f5f5ff;--lift:0 12px 30px #2933690c;
+  --sky:radial-gradient(ellipse 78% 590px at 88% 0%,#d5e4fa,transparent 88%),radial-gradient(ellipse 69% 680px at 2% 32%,#e6e0fb,transparent 84%),linear-gradient(145deg,#eff1fc,#f8f9fd 82%);
+  color-scheme:light
+}
+/* On Android --paper is the elevated surface. */
+:root:root[data-palette]{--paper:var(--surface);--gutter:clamp(16px,3.7vw,52px);--page-size:clamp(27px,4vw,42px);--space-top:clamp(17px,2.6vh,36px)}
+body:not(.focus){background:var(--sky) fixed;color:var(--ink);min-height:100vh}
+body .titlebar,body .titlebar:has(+ .top-shell main.page),body[data-page]:not(.focus)>header{
+  --hover:color-mix(in srgb,var(--ink) 7%,transparent);
+  --ink:inherit;--dim:inherit;--line:inherit;
+  background:var(--bar);color:var(--ink);border-bottom:1px solid var(--line)
+}
+body[data-page]:not(.focus)>header :is(#brand,#theme,#settings){color:var(--ink)}
+body .titlebar .chrome,body .titlebar .brand.ng-brand{color:var(--ink)}
+body .titlebar .n-context .n-menu-toggle{pointer-events:auto;margin-right:5px}
+.shell.top-shell>.n-navigation{background:color-mix(in srgb,var(--bar) 78%,transparent);z-index:8;scrollbar-width:none}
+.shell.top-shell>.n-navigation[data-compact=true]{width:74px;padding-inline:12px}
+.shell.top-shell .n-nav-section .n-destination{border-radius:14px;height:clamp(36px,4.7vh,50px)}
+.shell.top-shell .n-navigation .n-destination svg{width:21px;height:21px}
+.shell.top-shell .n-destination[aria-current]{background:var(--selected);color:var(--on-selected)}
+.shell.top-shell .n-destination[aria-current]::before{display:none}
+.shell.top-shell .n-nav-section strong{font-size:11px;letter-spacing:.09em}
+.shell.top-shell .n-nav-section .n-destination:focus-visible{outline:2px solid var(--accent)}
+@media(max-width:1000px){
+  .shell.top-shell>.n-navigation[data-compact=true]{width:60px;padding-inline:8px}
+  .shell.top-shell>.n-navigation[data-compact=false]{position:fixed;left:0;box-shadow:18px 0 55px #03071936;background:var(--bar)}
+}
+@media(max-height:740px){
+  .shell.top-shell .n-nav-section .n-destination{height:clamp(30px,4.85vh,36px);min-height:30px}
+  .shell.top-shell .n-nav-section{gap:2px}
+  .shell.top-shell .n-nav-section strong{display:none}
+  .shell.top-shell>.n-navigation{gap:6px;padding-block:10px}
+}
+.top-shell:not(.focus,.detached-shell) main.page[data-space]:not([data-space="Início"],[data-space="Cartões"]):not(:has(>.ng-catalog,>.ng-passage-host)){
+  width:100%;max-width:none;padding:var(--space-top) var(--gutter) 28px;gap:var(--flow);background:transparent
+}
+.top-shell main.page[data-space]>.heading{margin:0;min-height:auto;align-items:center}
+.top-shell main.page[data-space]>.heading .page-emblem {display:none}
+.top-shell main.page[data-space]>.heading h1,.top-shell .ops-settings .n-heading h1,
+.top-shell .ng-catalog .ng-shelf-head h1,#app .ng-catalog .ng-shelf-head h1 {
+  font:800 var(--page-size)/1.21 'Manrope Variable',Manrope,sans-serif;letter-spacing:-.045em;color:var(--ink)
+}
+body .ng-catalog,body #app .ng-catalog {
+  --fg:var(--ink);--shade:var(--dim);--edge:var(--line);--pill:var(--glass);--accent-ng:var(--mint);--inset:var(--gutter);
+  background:var(--sky);padding-top:var(--space-top)
+}
+.ng-catalog .ng-sky img{opacity:.085}
+.ng-catalog .ng-shelf-grid>.ng-tile-work .ng-pick:hover .ng-caption b{color:var(--ink)}
+.ng-home .ng-canvas img.ng-scene{border:0;padding:0}
+.ng-catalog .ng-shelf-grid .ng-pick:hover .ng-cover,.ng-catalog .ng-shelf-grid .ng-pick:focus-visible .ng-cover{
+  box-shadow:0 0 0 3px var(--base),0 0 0 6px var(--ink);transform:none
+}
+.ng-catalog .ng-shelf-grid .ng-pick .ng-cover{box-shadow:var(--lift);border-radius:var(--corner-sm)}
+.ng-catalog .ng-shelf-line .ng-formats button[aria-pressed=true]{background:var(--selected);color:var(--on-selected)}
+.ng-catalog .ng-shelf-head button.ng-white,.ng-catalog .ng-shelf-line button.ng-white{background:var(--ink);color:var(--inverse)}
+.ng-catalog .ng-search input::placeholder{color:var(--dim)}
+.ng-catalog .ng-shelf-line select option,.ng-catalog select option{background:var(--sheet);color:var(--ink)}
+:root:is([data-theme=light],[data-palette=light]) .ng-catalog .ng-caption small{color:var(--dim)}
+:root:is([data-theme=light],[data-palette=light]) .ng-catalog .ng-search:focus-within{outline:2px solid var(--accent)}
+.ng-home .ng-spotlight,.ng-home .ng-practice{border-color:var(--line)}
+.ng-home .ng-spotlight .ng-copy,.ng-home .ng-spotlight .ng-actions{color:var(--ink)}
+@media(max-width:1040px){:root:root{--gutter:clamp(16px,2.8vw,28px);--flow:18px}}
+@media(max-width:700px){:root:root{--gutter:16px;--corner:20px;--corner-sm:14px}}
+/* Browsing, discovery and the immersion journal */
+body main.page[data-space="Imersão"]>.heading{
+  position:static;width:auto;height:auto;clip-path:none;overflow:visible;white-space:normal
+}
+.catalog-heading {display:flex;align-items:center;flex-wrap:wrap;gap:var(--flow);margin-bottom:var(--flow)}
+.catalog-heading h1{margin:0 auto 0 0;font:800 var(--page-size)/1.21 'Manrope Variable',sans-serif;letter-spacing:-.045em}
+.top-shell main.page[data-space] .catalog-heading .stream-search {
+  flex:1 1 min(65%,670px);border-radius:24px;padding:5px 9px 5px 6px;margin:0;
+  background:var(--glass);border:1px solid var(--line);min-width:0;gap:8px
+}
+.catalog-heading .stream-search>label select,.stream-search .line button.primary {border-radius:30px;min-height:42px}
+.catalog-heading .stream-search>.textbtn{margin-right:8px}
+.catalog-heading .stream-search:has(.two,.found,.hint){flex-basis:100%;padding:18px}
+.stream-search .find-grid:not(:empty){gap:clamp(12px,1.4vw,24px);padding-block:12px}
+.stream-search .find-grid .found,#discovery-list .catalog-option{border-radius:var(--corner-sm);box-shadow:var(--lift);background:var(--surface)}
+.stream-search .find-grid .found:is(:hover,:focus-visible){outline:2px solid var(--accent)}
+body .stream-hub,body .im-library,body .studio.workshop,body .ng-study.deck-home,
+body .ng-study.ng-training,body .jlpt-dash.ng-study{max-width:none;width:100%;margin-inline:0}
+.stream-hub .hub-filters nav,.im-library .im-tools .im-tabs,.studio.workshop>.subtabs,
+.ng-study .ng-goal-nav,.work-tools .work-shortcuts {
+  padding:0;gap:6px;border:none;background:none;box-shadow:none;border-radius:0
+}
+.stream-hub .hub-filters nav button,.im-library .im-tools .im-tabs button,.studio.workshop>.subtabs button,
+.ng-study .ng-goal-nav button.secondary,.work-tools .work-shortcuts button,.ops-modes:not(.ops-hero *) button {
+  font:650 clamp(14px,.96vw,17px)/1.3 'Manrope Variable',Manrope,system-ui,sans-serif;
+  background:transparent;border:1px solid transparent;box-shadow:none;min-height:44px;height:auto;
+  border-radius:40px;color:var(--dim);padding:9px 17px
+}
+.stream-hub .hub-filters nav button:hover,.im-library .im-tools .im-tabs button:hover,
+.studio.workshop>.subtabs button:hover,.work-tools .work-shortcuts button:hover,.ops-modes:not(.ops-hero *) button:hover{background:var(--hover);color:var(--ink)}
+.stream-hub .hub-filters nav button[aria-pressed=true],.stream-hub .hub-quarters button[aria-pressed=true],
+.im-library .im-tools .im-tabs button[aria-pressed=true],.studio.workshop>.subtabs button[aria-pressed=true],
+.ng-study .ng-goal-nav button.secondary[aria-pressed=true],.work-tools .work-shortcuts button[aria-pressed=true],
+.ops-modes:not(.ops-hero *) button[aria-pressed=true],#app .ops-modes button[aria-pressed=true] {
+  background:var(--selected);color:var(--on-selected);border-color:transparent;box-shadow:none
+}
+body .stream-hub .hub-period{gap:7px}
+body .stream-hub .hub-quarters,body .stream-hub .hub-quarters button{border-radius:24px}
+.stream-hub .hub-focus .hub-feature,.ds .ep-hero,.stream-dialog .hub-feature,.stream-hub .hub-download{
+  border-radius:var(--corner);box-shadow:var(--lift);border:1px solid var(--line)
+}
+.stream-hub .hub-band .hub-row-title h2,.ng-study .ng-modes-head h2,.deck-home .deck-caption h2,
+.work-tools .work-heading h2,.top-shell .work-heading h2 {
+  font:770 clamp(20px,1.64vw,30px)/1.23 'Manrope Variable',Manrope,sans-serif;letter-spacing:-.035em
+}
+.stream-hub .hub-band .hub-strip{gap:clamp(14px,1.3vw,26px)}
+.stream-hub .hub-band .hub-tile>span{border-radius:var(--corner-sm);box-shadow:var(--lift)}
+.stream-hub .hub-band .hub-tile[aria-current=true]>span{outline-color:var(--ink)}
+.stream-hub .hub-band .hub-tile b {margin-top:10px;letter-spacing:-.02em}
+.stream-hub .hub-band .hub-tile small{color:var(--dim)}
+.stream-hub .hub-period :is(select,button:not([data-quarter])),.stream-hub .hub-filters select,
+.im-library .im-tools select,.ng-pagination :is(select,button),.ds .ep-tools select {
+  border:1px solid var(--line);border-radius:50px;background-color:var(--glass);color:var(--ink);min-height:42px
+}
+body .im-library{--im-bg:var(--glass);--im-soft:var(--active);--im-gap:var(--flow);--im-tone:var(--accent)}
+.im-library .im-tools {margin-bottom:var(--flow)}
+.im-library .im-tools .im-tabs button svg{width:18px}
+.im-library .im-body :is(.im-card,.im-lead,.im-totals,.im-list,.cv-card){border-radius:var(--corner);box-shadow:var(--lift)}
+.im-library .im-body .im-lead {
+  min-height:clamp(232px,31vh,360px);background:radial-gradient(ellipse at 100% 0,#514482,transparent 76%),linear-gradient(130deg,#121733,#243657)
+}
+.im-library .im-body .im-lead .im-art{transform:none;border-radius:var(--corner-sm);width:clamp(108px,14cqi,180px)}
+.im-library .im-body .im-lead h2{font-size:clamp(26px,2.5vw,44px);letter-spacing:-.035em}
+.im-library .im-body .im-lead button{border-radius:28px;min-height:44px}
+.im-library .im-body .im-card:not(.im-rhythm){background:var(--glass);border:1px solid var(--line)}
+.im-library .im-body .im-totals{background:transparent;box-shadow:none;border:0;padding:6px}
+.im-library .im-totals span b{font-size:clamp(21px,1.8vw,34px);letter-spacing:-.035em}
+.im-library .im-body :is(.im-words,.im-recent,.im-recs) button {border-radius:var(--corner-sm)}
+.im-library .im-week {--im-tone:var(--mint)}
+.im-library .im-body .im-words button{background:var(--surface)}
+.im-library .im-body .im-words button:hover{background:var(--active)}
+/* Deck selection */
+.ng-study.deck-home .deck-caption {margin:var(--flow) 0 16px;gap:12px}
+.ng-study .deck-shelf.deck-table {display:grid;gap:clamp(14px,1.2vw,24px);grid-template-columns:repeat(auto-fill,minmax(min(295px,100%),1fr));background:none;border:none;box-shadow:none;overflow:visible}
+.ng-study.deck-home .deck-shelf .deck-thead{display:none}
+.ng-study.deck-home .deck-shelf>:is(.deck-folder,p,.textbtn){grid-column:1/-1;justify-self:start}
+.ng-study.deck-home .deck-shelf>.deck-folder{background:none;display:flex;padding:0;border:none;min-height:34px}
+.ng-study.deck-home .deck-shelf>.deck-folder>b{display:none}
+.ng-study.deck-home .deck-shelf .deck-line:not(.deck-thead,.deck-folder) {
+  position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;
+  border:1px solid var(--line);border-radius:var(--corner-sm);padding:16px 18px;gap:16px 6px;
+  background:var(--glass);box-shadow:var(--lift);min-width:0
+}
+.ng-study.deck-home .deck-shelf .deck-line:has(button[aria-pressed=true]){background:var(--active);border-color:var(--accent)}
+.ng-study.deck-home .deck-shelf .deck-line:has(.deck-name:hover){border-color:var(--accent)}
+.ng-study.deck-home .deck-shelf .deck-line>.deck-name:not([aria-expanded]) {
+  grid-column:1/-1;width:calc(100% - 46px);padding:0;gap:14px;text-align:left;justify-content:start
+}
+.ng-study .deck-shelf .deck-name:not([aria-expanded])>svg{display:none}
+.ng-study .deck-shelf .deck-name .deck-mark{height:44px;width:44px;background:var(--active);color:var(--accent);border-radius:15px}
+.ng-study .deck-shelf .deck-name span b {font-size:18px;line-height:1.35;letter-spacing:-.025em}
+.ng-study .deck-shelf .deck-name span small {font-size:13px;color:var(--dim)}
+.ng-study.deck-home .deck-shelf .deck-line>button.icon {position:absolute;right:12px;top:16px;min-width:38px;min-height:38px}
+.ng-study.deck-home .deck-shelf .deck-line>b:not(:first-child) {font-size:21px;justify-self:stretch;text-align:center;background:none;padding:3px 0;line-height:1.25}
+.ng-study .deck-shelf .deck-line>b.none{color:var(--muted)}
+.ng-study .deck-shelf .deck-line>b small{display:block;font-size:12px;color:var(--dim);font-weight:570;margin-bottom:3px}
+.ng-study :is(.ng-day,.ng-sound),.ng-finish.ng-finish,.ng-study .ng-feature,.ops-hero {
+  border-radius:var(--corner);box-shadow:var(--lift);border:1px solid var(--line)
+}
+.ng-study :is(.ng-day,.ng-sound) :is(h2,#ng-deck),.ng-study .ng-feature h2{
+  font-family:'Manrope Variable',Manrope,sans-serif;letter-spacing:-.04em
+}
+.ng-study .ng-day button,.ng-study .ng-sound button,.ng-study .ng-feature button{border-radius:50px;min-height:46px}
+.ng-study .ng-word-list button,.ng-study .ng-lexicon,.ng-study .ng-explore{border-radius:var(--corner-sm)}
+.ng-study .ng-feature .ng-scene{border-color:var(--mint)}
+/* Each activity opens directly. Hover and keyboard focus change the preview. */
+@media(min-width:1080px) {
+  .v1-hub.ng-training {display:grid;grid-template-columns:minmax(0,1.36fr) minmax(360px,1fr);grid-template-rows:auto 1fr auto;gap:14px var(--flow)}
+  .ng-study .ng-training .ng-sound,.ng-study.ng-training .ng-sound{grid-column:1;grid-row:1/3;display:flex;align-items:flex-start;justify-content:flex-end;min-height:390px;padding:clamp(25px,3vw,58px)}
+  .ng-training .ng-wave {inset:8% 9% 58%;transform:none;gap:1.4%}
+  .ng-training .ng-sound p {max-width:100%}
+  .v1-hub.ng-training .ng-modes-head {grid-column:2;grid-row:1}
+  .v1-hub.ng-training .ng-modes-head small{display:none}
+  .ng-study .ng-training .v1-modes,.ng-study.ng-training .v1-modes{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .v1-hub.ng-training>div:last-child{grid-column:1/-1}
+}
+.ng-study .v1-modes button[data-mode] {
+  position:relative;overflow:hidden;border-radius:var(--corner-sm);box-shadow:var(--lift);border:1px solid var(--line);
+  color:var(--ink);background:radial-gradient(ellipse at 90% 0,color-mix(in srgb,var(--tone,var(--accent)) 19%,transparent),transparent 76%),var(--glass)
+}
+.ng-study .v1-modes button[data-mode][data-selected=true]{outline:2px solid var(--accent);outline-offset:1px}
+.ng-study .v1-modes button[data-mode] .v1-row i {width:45px;height:45px;border-radius:14px}
+.ng-study .v1-modes button[data-mode] span:not(.v1-row){color:var(--dim)}
+.ng-study .v1-modes button[data-mode] small{color:var(--accent)}
+.ng-study .v1-modes button[data-mode] strong{font-size:clamp(18px,1.55vw,26px);letter-spacing:-.035em}
+
+/* Preserve the same jacket in the full collection, filtered results and franchises. */
+.shell.top-shell .ng-catalog .ng-shelf-grid{grid-template-columns:repeat(var(--shelf-cols),minmax(0,256px))}
+.shell.top-shell .ng-catalog .ng-shelf-grid .ng-cover,
+#app .ng-catalog .ng-shelf-grid .ng-cover {
+  aspect-ratio:2/3;height:auto;max-height:none;flex:none
+}
+.ng-catalog .ng-shelf-grid .ng-pick[aria-pressed=true] .ng-cover{box-shadow:0 0 0 4px var(--accent-ng)}
+.ng-catalog .ng-shelf-grid .ng-tile-work[data-chosen] .ng-check{color:var(--inverse)}
+.ng-catalog .ng-shelf-head button,.ng-catalog .ng-shelf-line button,body[data-page]>header button {transition-property:transform,opacity}
+.ng-catalog .ng-shelf-list .ng-pick:is(:hover,:focus-visible) .ng-cover{box-shadow:0 0 0 3px var(--accent)}
+.ng-catalog .ng-shelf-list .ng-tile-work{border-bottom:1px solid var(--line)}
+.ng-catalog .ng-shelf-list .ng-tile-work:hover{background:var(--glass)}
+.ng-catalog.ng-passages :is(.ng-fields input,.ng-fields select,.ng-hits button){
+  color-scheme:inherit;background:var(--glass);color:var(--ink);border:1px solid var(--line);border-radius:var(--corner-sm)
+}
+.ng-catalog.ng-passages :is(.ng-hits button small,.ng-shelf-line small){color:var(--dim)}
+.ng-catalog.ng-passages input::placeholder{color:var(--dim)}
+.ng-catalog.ng-passages .ng-hits button:is(:hover,[aria-current]){border-color:var(--accent);background:var(--active)}
+.ng-catalog.ng-passages :is(input,select,button):focus-visible{outline-color:var(--accent)}
+.ng-catalog.ng-passages .ng-hits button mark{color:var(--mint);font-weight:800}
+.ng-catalog .ng-pagination button:not(:disabled):hover{background:var(--active)}
+.ng-catalog .ng-search input,.ng-catalog .ng-shelf-line select{color:var(--fg)}
+/* Keep the workspace quiet around the active task. */
+.top-shell .page :where(.primary,.secondary,.textbtn):not(.icon),
+.modal :where(button.primary,button.secondary){border-radius:28px}
+.top-shell .page :where(input[type=text],input[type=search],textarea,select),
+.modal :where(input:not([type]),input[type=text],textarea,select){border-radius:14px}
+.top-shell main.page[data-space] :where(.panel,.list,.box,.card-storage,.import-card,.tray-sample,.deck-tuning) {
+  border-radius:var(--corner-sm);box-shadow:var(--lift)
+}
+body :where(button,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+body :where(input[type=range],input[type=checkbox],input[type=radio],progress){accent-color:var(--accent)}
+.top-shell :where(.ops-search,.queue-query,.browser-toolbar,.filters) input:not([type=checkbox]){
+  caret-color:var(--accent);border-radius:24px
+}
+.studio.workshop>.subtabs,.ng-study .ng-goal-nav{flex-wrap:wrap}
+.studio.workshop .queue-top .queue-heading,.workshop .queue-panel .queue-tools button,
+.workshop.studio .queue-query,.ops-settings .n-rail input,.ops-settings .settings-content .line button.secondary,
+.recycle .bin-list button.bin-recover{border-radius:26px}
+.workshop.studio .task-focus.ops-hero,.workshop.studio .wk-intake.ops-hero{
+  border-radius:var(--corner);box-shadow:var(--lift);padding:clamp(18px,2.35vw,42px)
+}
+.workshop .queue-body :is(.ops-watch,.queue-items),.workshop.studio .studio-entry,
+.recycle .bin-list,.top-shell .dictorder,.top-shell .dictinfo{
+  background:var(--glass);border:1px solid var(--line);border-radius:var(--corner-sm);box-shadow:var(--lift)
+}
+.workshop .queue-items .queue-item,.recycle .bin-list>div{border-color:var(--line)}
+.workshop .queue-items .queue-item:is(:hover,:focus-within),.recycle .bin-list>div:focus-within {background:var(--hover)}
+.workshop .queue-items .queue-item b,.recycle .bin-list b{font-size:clamp(15px,1.05vw,19px)}
+.studio.workshop .queue-tools input,.ops-settings .n-rail input{background-color:var(--glass);color:var(--ink)}
+.top-shell .ops-settings .n-rail{background:var(--glass);border:1px solid var(--line);border-radius:var(--corner-sm);box-shadow:var(--lift)}
+.top-shell .ops-settings .n-category strong{color:var(--dim);letter-spacing:.08em}
+.top-shell .ops-settings .n-rail .n-category button[aria-current]{
+  background:var(--selected);color:var(--on-selected);box-shadow:none
+}
+.top-shell .ops-settings .n-rail .n-category button[aria-current] :is(svg,small,span){color:inherit}
+.top-shell .ops-settings .n-rail .n-category button:not([aria-current]):hover{background:var(--hover)}
+.top-shell .ops-settings .settings-content :is(.panel,.cloud-panel,.storage-card,.component-manager>.panel){
+  border:1px solid var(--line);background:var(--glass);box-shadow:var(--lift);border-radius:var(--corner-sm)
+}
+.ops-settings .settings-content .ops-topic{border-radius:var(--corner-sm)}
+.ops-settings .settings-content .ops-topic h2,.ops-settings .settings-content h3{letter-spacing:-.03em}
+.n-settings .settings-content .component-manager .component-row strong{font-size:clamp(15px,1vw,18px)}
+.n-settings .settings-content :is(.location,.close-choice,.cloud-services button,.tray-sample){border-radius:14px}
+.n-settings .settings-content .cloud-panel .sync-local{background:var(--soft)}
+/* Progress, recall, listening and the card explorer */
+.ng-study.jlpt-dash .jlpt-overview.panel {
+  gap:var(--flow);border:none;background:none;box-shadow:none;border-radius:0;overflow:visible
+}
+.ng-study .jlpt-overview :is(.study-goal,.study-levels),.ng-study.jlpt-dash .study-explorer.panel {
+  border:1px solid var(--line);border-radius:var(--corner);background:var(--glass);box-shadow:var(--lift)
+}
+.ng-study .jlpt-overview .study-big{border-radius:var(--corner-sm)}
+.ng-study .study-goal .study-counts button,.ng-study .study-levels button,
+.ng-study .study-areas button,.ng-study .catalog-areas button{border-radius:14px}
+.ng-study .study-levels button[aria-pressed=true],.ng-study .study-counts button:hover{background:var(--active)}
+.ng-study .study-levels button:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.ng-study .study-explorer :is(.catalog-controls,.catalog-tools) :is(select,button){border-radius:24px}
+.ng-study .study-explorer :is(.topic-cells,.kanji-matrix) button{border-radius:14px;background:var(--surface)}
+.ng-study .study-explorer :is(.topic-cells,.kanji-matrix) button:is(:focus-visible,:hover){background:var(--active)}
+.top-shell .browser-shell.ng-explore,.top-shell .ng-explore .browser-body,.top-shell .ng-lexicon,
+.top-shell .browser-toolbar,.top-shell .ng-explore .browser-side,.top-shell .browser-fields{
+  background:var(--glass);border-color:var(--line);color:var(--ink)
+}
+.top-shell .browser-shell.ng-explore{border-radius:var(--corner-sm);box-shadow:var(--lift)}
+.top-shell .ng-explore .ng-feature{border-radius:var(--corner);box-shadow:var(--lift)}
+.top-shell .ng-explore .ng-word-list button{border-radius:var(--corner-sm);border-color:var(--line)}
+.top-shell .ng-explore .ng-word-list button:is(:hover,[aria-current=true]){background:var(--active)}
+.top-shell .ng-explore .ng-feature button,.top-shell .browser-toolbar button.secondary{border-radius:30px}
+.top-shell.focus,.top-shell .review-focus{background:var(--sky) fixed}
+.review-focus :is(.front,.context-card),.v1-session .ear-prompt,.listening-practice .ear-prompt{
+  border-radius:var(--corner);border-color:var(--line);box-shadow:var(--lift)
+}
+.review-focus .front :is(.card-term,.card-kana),.v1-session .ear-prompt .jp-sentence{line-height:1.5}
+.review-focus :is(.grades,.front) button:not(.lexiconbutton,.icon),
+.v1-session :is(.ear-controls,.ear-rate) button,.listening-practice .ear-controls button{border-radius:32px}
+.v1-session .ear-progress,.v1-session .v1-filters,.v1-session .ear-prompt textarea{border-radius:var(--corner-sm)}
+.v1-session .ear-prompt:not(:has(img)){background:linear-gradient(130deg,var(--active),transparent),var(--glass)}
+.v1-session .ear-prompt .jp-sentence{font-size:clamp(22px,1.9vw,34px)}
+.v1-session .ear-controls button.primary{min-height:48px}
+
+/* Reading controls follow the app. The text area retains the chosen reading paper. */
+.reader[data-ng-reader]:not(.video-room){
+  --room-ink:var(--ink);--room-hint:var(--dim);--room-focus:var(--mint);
+  --room-glass:linear-gradient(115deg,var(--bar),var(--surface))
+}
+.reader[data-ng-reader]:not(.video-room) .readtop{border-block-end:1px solid var(--line)}
+.reader[data-ng-reader]:not(.video-room) :is(.readtop,.manga-bar,.reader-utilities,.passage-actions) :is(button.icon,button.secondary,select,button:not(.primary)){
+  background:var(--glass);color:var(--ink);border-color:var(--line);color-scheme:inherit
+}
+.reader[data-ng-reader]:not(.video-room) :is(.readtop,.manga-bar,.reader-utilities,.passage-actions) button:is(:hover,.on,[aria-pressed=true],[aria-expanded=true]),
+.reader[data-ng-reader]:not(.video-room) .passage-actions button.primary{color:var(--on-selected);background:var(--selected)}
+.reader[data-ng-reader]:not(.video-room) .reader-utilities option{background:var(--sheet);color:var(--ink)}
+.reader[data-ng-reader] .reader-utilities,.reader .reader-cues,.reader .reader-sheet,.reader .book-player,
+.reader-search .reader-results button[role=option]{border-radius:var(--corner-sm)}
+.reader .book-player .book-play:hover{background:var(--selected);color:var(--on-selected)}
+.reader .reader-cues .cuebody,.reader-search .reader-results [lang=ja]{line-height:1.6}
+.reader.video-room .cinema .transport button:not(.startbtn):focus-visible{outline-color:#aff7e8}
+.reader.video-room .cinema .transport button:not(.startbtn):hover{background:#ffffff24}
+.ds .ds-panel,.ds .ds-form,.ds .ds-confirm {border-radius:var(--corner-sm);border-color:var(--line)}
+.ds .ds-parts article img,.ds .ds-parts .ep-thumb,.ds .ds-parts .ep-cover {border-radius:var(--corner-sm)}
+.ds .ds-tabs button,.ds button[data-pane],.ds .ep-tools button {border-radius:32px}
+.ds button[data-pane][aria-pressed=true]{background:var(--selected);color:var(--on-selected)}
+/* Dialogs, menus, vocabulary and import */
+body .veil,body #shade {background:rgba(6,10,29,.53);backdrop-filter:blur(9px)}
+body .modal,body .n-popup,body dialog:is(.cv-dialog,.stream-dialog),body #popup{
+  background:var(--sheet);color:var(--ink);border:1px solid var(--line);
+  border-radius:var(--corner);box-shadow:0 24px 96px #05081942
+}
+body .modal>header,body #popup>.stack>.row:first-child {background:var(--sheet);border-color:var(--line)}
+body .modal>header h2,body #popup h2{
+  letter-spacing:-.035em;font:760 clamp(21px,1.8vw,30px)/1.25 'Manrope Variable',Manrope,sans-serif
+}
+body :is(.add-choices,.add-entry) button:not(.primary),.modal .deck-preferences nav,.modal .deck-tuning nav,
+.modal .component-row,.modal .import-list,.modal .choice,.modal .cloud-services button{border-radius:var(--corner-sm);border-color:var(--line)}
+body .add-choices button:enabled:is(:hover,:focus-visible),.modal .deck-preferences nav button[aria-pressed=true]{
+  background:var(--active);color:var(--accent)
+}
+body .minipop .lexpane,body .poplist,.top-shell .n-popup,body .popadd{background:var(--sheet);border-radius:var(--corner-sm);border-color:var(--line)}
+.minipop .lexpane .lextop{background:var(--sheet);border-color:var(--line)}
+.minipop .lexpane .popword{font-size:clamp(25px,2vw,36px);line-height:1.4}
+.minipop .lexpane .lexactions button,.popadd button.primary,.modal .lexactions button{border-radius:24px}
+body .minipop .lexpane .lexiconbutton:hover{background:var(--active);color:var(--accent)}
+body .toast,body #toast{border-radius:24px;box-shadow:var(--lift)}
+/* Android, narrow desktops and tablet portrait */
+body[data-page]:not(.focus,[data-page=home],[data-page=library],[data-page=passages],[data-page=reading]) #app{
+  padding-inline:var(--gutter);padding-top:var(--space-top)
+}
+body[data-page] #app .row.heading h1{
+  font:800 var(--page-size)/1.2 'Manrope Variable',Manrope,system-ui,sans-serif;letter-spacing:-.04em;color:var(--ink)
+}
+body[data-page] #app .row.heading h1 i{display:none}
+body[data-page] #app .row.heading{gap:10px;align-items:center;flex-wrap:wrap}
+body[data-page] #app .box:not(.ops-hero,.ng-day,.ng-sound,.study-total,#reading-box){
+  border-radius:var(--corner-sm);border:1px solid var(--line);box-shadow:var(--lift);background:var(--glass)
+}
+body[data-page] #app :is(.tile,.list,.v1-filters,.sync-info,.option-group,.catalog-option){border-radius:var(--corner-sm)}
+body[data-page] :is(#app,#popup) button.primary:not(.icon):not(.ng-cover){border-radius:32px}
+body[data-page] #app :is(.ops-modes,.hub-filters,.ng-formats,.cv-tabs) button{border-radius:24px}
+body[data-page] #app .ng-catalog .stream-filters button.is-current{background:var(--selected);color:var(--on-selected)}
+body[data-page] #app .ng-catalog .ng-shelf-head button.primary{background:var(--ink);color:var(--inverse)}
+body[data-page] #app .ng-catalog .ng-cover>svg{color:#ecebff}
+body[data-page] #app .ng-home .ng-spotlight .ng-actions .ng-action{border-color:transparent}
+body[data-page=reading]:has(.room:not(.cinema)){background:var(--base)}
+#app .room:not(.cinema){--wash:var(--glass);--iris:var(--dim);--ice:var(--mint);background:var(--sky);color:var(--ink)}
+#app .room:not(.cinema) :is(.room-head,.room-transport,.room-preview) button,
+#app .room:not(.cinema) #source :is(.row,.pq-transport) button,
+#app .room:not(.cinema) #source :is(.row .link,.caption-tools label,#playback:not(:empty)){
+  color:var(--ink);border-color:var(--line)
+}
+#app .room:not(.cinema) .room-preview{background:var(--sheet);box-shadow:var(--lift)}
+#app .room:not(.cinema) :is(.room-head,.room-transport,.room-preview) button:hover{background:var(--hover)}
+#app .room:not(.cinema) :is(.room-preview button:last-child,.room-transport button[data-ng-default]),
+#app .room:not(.cinema) #source .row .room-follow[aria-pressed=true]{background:var(--selected);color:var(--on-selected)}
+#app .room:not(.cinema) .room-progress::-webkit-progress-bar{background:var(--line)}
+#app .room:not(.cinema) .room-progress::-webkit-progress-value{background:var(--mint)}
+@media(max-width:1180px){
+  .im-library .im-tools .im-tabs button,.studio.workshop>.subtabs button,
+  .stream-hub .hub-filters nav button{padding-inline:12px;font-size:14px}
+  .top-shell .ops-settings .n-rail .n-category button{padding-inline:10px}
+}
+@media(max-width:940px){
+  .im-library .im-tools .im-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:6px}
+  .im-library .im-tools .im-tabs button {font-size:14px;gap:5px;padding:8px 4px;min-height:44px;flex-direction:row}
+  .top-shell .catalog-heading .stream-search{flex-basis:100%}
+  .ng-study.jlpt-dash .jlpt-overview.panel:not([hidden]){grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:690px){
+  body #popup{border-radius:var(--corner) var(--corner) 0 0}
+  body[data-page] #app .ops-modes button{min-width:0;white-space:normal;font-size:13px;line-height:1.35;padding:8px 9px}
+  #app.ng-study .v1-modes button[data-mode]{gap:6px;padding:14px}
+  #app.ng-study .v1-modes button[data-mode] strong{font-size:18px}
+  #app.ng-study .v1-modes button[data-mode] span:not(.v1-row){font-size:14px;line-height:1.4}
+  #app .stream-hub .hub-filters nav button,#app .stream-hub .hub-filters select{padding:7px;font-size:13px}
+  .im-library .im-tools .im-tabs button{font-size:12px;gap:3px;flex-direction:column;border-radius:16px;min-height:56px}
+  .im-library .im-tools .im-tabs button svg{width:17px;height:17px}
+  .im-library .im-body .im-lead{min-height:0;padding-inline:16px;padding-top:16px}
+  .im-library .im-body .im-lead .im-art{width:clamp(60px,19vw,115px)}
+  .im-library .im-body .im-lead h2{font-size:21px}
+  .im-library .im-body .im-totals span b{font-size:19px}
+}
+@media(max-width:370px){
+  #app.ng-study .v1-modes button[data-mode] {padding:10px}
+  #app.ng-study .v1-modes button[data-mode] strong{font-size:16px}
+  .im-library .im-tools .im-tabs{gap:3px}
+  .im-library .im-tools .im-tabs button{font-size:11px}
+  #app .stream-hub .hub-filters nav button,#app .stream-hub .hub-filters select{font-size:12px;padding:6px 3px}
+}
+@media(prefers-reduced-motion:reduce){
+  .ng-home *,dialog.ng-hub,.shell.top-shell .n-navigation,.shell.top-shell main.page *,
+  #app *,#popup *{scroll-behavior:auto;animation-duration:.01ms;transition-duration:.01ms}
+}

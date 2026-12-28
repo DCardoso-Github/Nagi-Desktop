@@ -247,7 +247,14 @@ export function HybridLibrary(props: Props) {
       ?.focus({ preventScroll: true })
   }, [state])
   useEffect(() => {
-    const adapt = () => resize(layoutFor(innerWidth, innerHeight))
+    // Capacity depends on the available shelf, never on the current filter.
+    const adapt = () => {
+      const bounds = layoutFor(shelf.current?.clientWidth || innerWidth, innerHeight)
+      resize(old => old.columns === bounds.columns && old.rows === bounds.rows ? old : bounds)
+    }
+    const observer = new ResizeObserver(adapt)
+    if (shelf.current) observer.observe(shelf.current)
+    adapt()
     const key = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
@@ -267,6 +274,7 @@ export function HybridLibrary(props: Props) {
     window.addEventListener('resize', adapt)
     window.addEventListener('keydown', key, true)
     return () => {
+      observer.disconnect()
       window.removeEventListener('resize', adapt)
       window.removeEventListener('keydown', key, true)
     }
@@ -282,11 +290,8 @@ export function HybridLibrary(props: Props) {
       ref={shelf}
       style={
         {
-          '--shelf-cols':
-            rows.length <= size.columns
-              ? Math.min(size.columns, Math.max(4, rows.length))
-              : size.columns,
-          '--shelf-rows': rows.length <= size.columns ? 1 : size.rows,
+          '--shelf-cols': size.columns,
+          '--shelf-rows': size.rows,
         } as React.CSSProperties
       }
     >

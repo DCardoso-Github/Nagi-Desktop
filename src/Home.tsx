@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, useRef, useMemo, type MutableRefObject } from 'react'
-import { ArrowDown, ArrowUp, Clock3, Flame, Layers3, CheckCheck, SlidersHorizontal, Sparkles, Plus, ChartNoAxesCombined, FileStack } from 'lucide-react'
+import { ArrowDown, ArrowUp, Clock3, Flame, Layers3, CheckCheck, SlidersHorizontal, Sparkles, Plus, ChartNoAxesCombined, Headphones, FileStack } from 'lucide-react'
 import { usePreference } from './preferences'
 import { defaultMetrics, indicators, shiftItem, reviewTotals, type Indicator } from './navigation'
 import { type Services, Modal } from './ui'
@@ -183,6 +183,8 @@ export function Home(props:HomeActions) {
     const length=scheduled(db,db.cards,now,options).length
     return options.limit?Math.min(options.limit,length):length
   },[db,minute])
+  const today = useMemo(()=>activity(db).today.minutes,[db,minute])
+  const goal = Math.max(1, Number(setting(db,'minutes','30')) || 30)
   useLayoutEffect(()=>{
     const node=stage.current!
     const origin=node.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.origin:''
@@ -204,13 +206,22 @@ export function Home(props:HomeActions) {
   },[rows,selected])
   return <section className="ng-home" aria-label="Início">
     <div className="ng-top">
+      <h1>Início</h1>
       {!!db.drafts && <button title="Retomar importação" onClick={()=>add('batch')}><FileStack/>{db.drafts}</button>}
-      {!!rows.length && <button className="ng-round" aria-label="Adicionar obra" title="Adicionar obra" onClick={()=>add(true)}><Plus/></button>}
-      <button className="ng-round" aria-label="Seu dia" title="Seu dia" onClick={()=>show(true)}><ChartNoAxesCombined/></button>
-      <button className="ng-review" data-origin="home-review" onClick={count ? review : ()=>go('Revisão')}>
-        {count ? <>Revisar <strong>{num(count)}</strong></> : 'Em dia · Baralhos'}
-      </button>
+      <button aria-label="Seu dia" title="Seu dia" onClick={()=>show(true)}><ChartNoAxesCombined/>Seu dia</button>
+      {!!rows.length && <button aria-label="Adicionar obra" title="Adicionar obra" onClick={()=>add(true)}><Plus/>Adicionar obra</button>}
     </div>
+    <section className="ng-practice" aria-label="Estudo de hoje">
+      <div className="ng-daily">
+        <h2>Hoje</h2>
+        <span>{today} / {goal} min</span>
+        <progress aria-label="Tempo de imersão" value={Math.min(today,goal)} max={goal}/>
+      </div>
+      <button className="ng-review" data-origin="home-review" onClick={count ? review : ()=>go('Revisão')}>
+        <Layers3/>{count ? <>Revisar <strong>{num(count)}</strong></> : 'Em dia · Baralhos'}
+      </button>
+      <button onClick={()=>go('Treinar')}><Headphones/>Treinar escuta</button>
+    </section>
     <div className="ng-stage" ref={stage}/>
     {summary && <Modal title="Atividade de hoje" close={()=>show(false)}>
       <Summary api={api} go={(...args)=>{show(false);go(...args)}} now={now}/>

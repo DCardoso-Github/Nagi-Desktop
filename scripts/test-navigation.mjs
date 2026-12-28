@@ -201,7 +201,6 @@ const shot = async (name) => {
 }
 const hub = async key=>{
   await page.locator('.ng-brand').click()
-  if(['dict','train','cards','review','progress'].includes(key))await page.locator('.ng-hub [data-dest=study]').click()
   await page.locator('.ng-hub [data-dest="'+key+'"]').click()
 }
 const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
@@ -361,7 +360,7 @@ try {
   await hub('immersion')
   await page.getByText('Caracteres lidos').waitFor()
   await page.locator('.im-level').waitFor()
-  assert.equal(await page.locator('.im-tabs button').count(), 4)
+  assert.equal(await page.locator('.im-tabs button').count(), 6)
   await shot('history21')
   if (fixture) {
     for (const name of ['Gramática', 'Vocabulário']) {

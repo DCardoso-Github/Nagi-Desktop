@@ -492,7 +492,7 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
           <button className="icon" aria-label="Próximos baralhos" disabled={(page+1)*pageSize>=visible.length} onClick={()=>turn(page+1)}>›</button>
         </div>}
       </div>
-      <div className="deck-table">
+      <div className="deck-table deck-shelf">
         <div className="deck-line deck-thead">
           <span>Baralho</span>
           <span>Novos</span>
@@ -595,7 +595,7 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
                     </button>
                     {stats.map((n, i) => (
                       <b key={i} className={n ? 'col-' + i : 'none'}>
-                        {num(n)}
+                        <small>{['Novos','Aprendendo','A revisar'][i]}</small>{num(n)}
                       </b>
                     ))}
                     <button

@@ -5,6 +5,7 @@ import { call } from './core'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
+  Menu,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -112,8 +113,13 @@ export function WindowBar({
     }
   }, [video])
   useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === themeKey) l(event.newValue === 'light')
+    }
+    window.addEventListener('storage', sync)
     document.documentElement.dataset.theme = light ? 'light' : 'dark'
     localStorage.setItem(themeKey, light ? 'light' : 'dark')
+    return () => window.removeEventListener('storage', sync)
   }, [light, themeKey])
   useEffect(() => {
     run(update)
@@ -168,9 +174,9 @@ export function WindowBar({
   }, [full, reading])
   return (
     <div className="titlebar" data-tauri-drag-region>
-      <button className="brand ng-brand" aria-label="Central Nagi" aria-haspopup="dialog" title="Central Nagi · Ctrl Shift B" onClick={showCentral}>
+      <button className="brand ng-brand" aria-label="Menu lateral" aria-haspopup="dialog" title="Menu lateral · Ctrl Shift B" onClick={showCentral}>
         <img src={logo} alt="" />
-        Nagi <ChevronRight size={15} style={{transform:'rotate(90deg)'}}/>
+        Nagi <Menu size={18}/>
       </button>
       {!reading && (back || forward || capture) && (
         <div className="journey">
@@ -190,6 +196,7 @@ export function WindowBar({
       )}
       {!reading && navigation}
       <div className="actions">
+        {!reading && capture && tool('Buscar · Ctrl K', <Search/>, palette)}
         {!reading && capture && tool('Capturas da imersão', <Layers3 />, capture)}
         {import.meta.env.VITE_NAGI_LOCAL === '1' &&
           <span className="local-profile" title="Perfil local de desenvolvimento">Local</span>}
