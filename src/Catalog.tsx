@@ -1,7 +1,7 @@
 import { libraryTitle, identifyName, localInfo } from './identity'
 import { DiscoverFeed, enabled, hub } from './DiscoverFeed'
 import {showTitle} from './mediaHub.js'
-import { useState } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { Search, Plus, BookOpen, Check, Globe2, Star, Clock3, LibraryBig } from 'lucide-react'
 import { call, num, notifyError, statuses, time, seen, type Work, type Data } from './core'
 import { type Services, iconOf } from './ui'
@@ -82,23 +82,47 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
     [target, link] = useState(''),
     [busy, working] = useState(false),
     [notice, msg] = useState('')
-  async function search() {
-    if (!q.trim() || busy) return
-    working(true)
+  const sequence=useRef(0), composing=useRef(false)
+  const timer=useRef<number | undefined>(undefined)
+  const cache=useRef(new Map<string,Result[]>())
+  const [looking, setLooking]=useState(false)
+  useEffect(()=>()=>{sequence.current++; window.clearTimeout(timer.current)},[])
+  function schedule(value:string, source=provider, immediate=false){
+    const id=++sequence.current, term=value.trim()
+    const key=source+'|'+term
+    window.clearTimeout(timer.current)
+    setLooking(false)
     msg('')
     results([])
-    try {
-      const data = await call<Result[] | { xml: string }>('explore', { query: q, provider })
-      const found = Array.isArray(data) ? data : books(data.xml)
+    if(!term||composing.current||!enabled(api)||busy)return
+    const cached=cache.current.get(key)
+    if(cached){present(cached);return}
+    if(!immediate&&term.length<2&&!/[ぁ-ヿ一-龯]/.test(term))return
+    function present(found:Result[]){
       results(found)
-      if (provider.startsWith('MAL') && found[0]?.provider === 'AniList')
+      if(source.startsWith('MAL')&&found[0]?.provider==='AniList')
         msg('Jikan indisponível. Mostrando fichas do AniList com referência ao MyAnimeList.')
-      if (!found.length) msg('Nenhuma obra encontrada. Tente o título original ou outra fonte.')
-    } catch (e) {
-      msg(notifyError(e))
-    } finally {
-      working(false)
+      if(!found.length)msg('Nenhuma obra encontrada. Tente o título original ou outra fonte.')
     }
+    async function search(){
+      setLooking(true)
+      try {
+        const data=await call<Result[]|{xml:string}>('explore',{query:term,provider:source})
+        if(id!==sequence.current)return
+        const found=Array.isArray(data)?data:books(data.xml)
+        if(found.length){
+          if(cache.current.size>=24)cache.current.delete(cache.current.keys().next().value!)
+          cache.current.set(key,found)
+        }
+        present(found)
+      }catch(e){
+        if(id===sequence.current)msg(notifyError(e))
+      }finally{
+        if(id===sequence.current)setLooking(false)
+      }
+    }
+    if(immediate)void search()
+    else timer.current=window.setTimeout(search,430)
   }
   async function add(item: Result) {
     working(true)
@@ -151,8 +175,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
           value={provider}
           onChange={(e) => {
             pick(e.target.value)
-            results([])
-            msg('')
+            schedule(q,e.target.value)
           }}
         >
           {Object.entries(providers).map(([k, v]) => (
@@ -166,7 +189,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
         className="line"
         onSubmit={(e) => {
           e.preventDefault()
-          search()
+          schedule(q,provider,true)
         }}
       >
         <div className="search">
@@ -174,14 +197,17 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
           <input
             maxLength={100}
             value={q}
-            onChange={(e) => {query(e.target.value);if(!e.target.value){results([]);msg('')}}}
+            type="search" aria-label="Buscar por título"
+            onCompositionStart={()=>{composing.current=true;schedule('')}}
+            onCompositionEnd={e=>{composing.current=false;schedule(e.currentTarget.value)}}
+            onChange={e=>{query(e.target.value);schedule(e.target.value)}}
             placeholder={
               ['TVmaze','TMDB'].includes(provider) ? 'Título ou ID do IMDb' : provider === 'Livros' ? 'Título em japonês' : 'Título em japonês, inglês ou romaji'
             }
           />
         </div>
         <button disabled={busy || !q.trim()} className="primary">
-          {busy ? 'Aguarde…' : 'Pesquisar'}
+          {looking ? 'Buscando…' : 'Pesquisar'}
         </button>
       </form>
       <button className="textbtn" aria-expanded={advanced} onClick={()=>configure(!advanced)}>Vincular ficha {advanced?'▴':'▾'}</button>
@@ -248,7 +274,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
               )}
               <span className="grow">
                 <small>
-                  {[m.kind, m.year, m.mal ? 'MAL #' + m.mal : ''].filter(Boolean).join(' · ')}
+                  {[m.kind, m.format, m.year, m.mal ? 'MAL #' + m.mal : ''].filter(Boolean).join(' · ')}
                 </small>
                 <b>{m.title || m.alt}</b>
                 <small>{m.alt}</small>
@@ -272,7 +298,8 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
         })}
       </div>
     </section>}
-    {!list.length ? <DiscoverFeed api={api} visit={visit}/> : <button className="textbtn" onClick={()=>{results([]);msg('');query('')}}>← Voltar aos destaques</button>}
+    <div hidden={!!list.length}><DiscoverFeed api={api} visit={visit}/></div>
+    {!!list.length && <button className="textbtn" onClick={()=>{results([]);msg('');query('')}}>← Voltar aos destaques</button>}
     </>
   )
 }

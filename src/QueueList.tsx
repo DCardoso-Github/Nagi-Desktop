@@ -57,73 +57,18 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
   const [filter, pick] = useState<QueueFilter>('all')
   const [query, set] = useState('')
   const [limit, show] = useState(chunk)
+  const ordered = useMemo(()=>{
+    const rank={running:0,attention:1,queued:2,done:3}
+    return [...jobs].sort((a,b)=>rank[groupOf(a)]-rank[groupOf(b)])
+  },[jobs])
   const { counts, total, visible, failures } = useMemo(
-    () => queueView(jobs, filter, query, limit),
-    [jobs, filter, query, limit],
+    () => queueView(ordered, filter, query, limit),
+    [ordered, filter, query, limit],
   )
-  function reset() {
-    set('')
-    pick('all')
-    show(chunk)
-  }
-  return (
-    <div className="queue-board">
-      <div className="queue-stats" role="group" aria-label="Filtrar processamento">
-        {filters.map(([key, label, Icon]) => (
-          <button
-            key={key}
-            data-group={key}
-            aria-pressed={key === filter}
-            onClick={() => {
-              pick(key)
-              show(chunk)
-            }}
-          >
-            <Icon />
-            <span>{label}</span>
-            <strong>{counts[key]}</strong>
-          </button>
-        ))}
-      </div>
-      <div className="queue-tools">
-        <div className="queue-query">
-          <Search />
-          <input
-            type="text"
-            aria-label="Buscar na fila"
-            placeholder="Buscar obra, formato ou etapa"
-            value={query}
-            onChange={(e) => {
-              set(e.target.value)
-              show(chunk)
-            }}
-          />
-          {query && (
-            <button
-              className="icon"
-              aria-label="Limpar busca"
-              onClick={() => {
-                set('')
-                show(chunk)
-              }}
-            >
-              <X />
-            </button>
-          )}
-        </div>
-        {failures.length > 0 && (
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={() => change('batch', { action: 'missing', ids: failures })}
-          >
-            <RefreshCw />
-            Repetir falhas visíveis ({failures.length})
-          </button>
-        )}
-      </div>
-      <div className="queue-items" role="list" aria-label="Tarefas de processamento">
-        {visible.map((j) => {
+  const ready=visible.filter(j=>groupOf(j)==='done')
+  const focus=ordered.find(j=>groupOf(j)!=='done')
+  const completed=ordered.filter(j=>groupOf(j)==='done').length
+  function renderJob(j:Job){
           const group = groupOf(j)
           const Icon = !j.online
             ? Unplug
@@ -159,6 +104,7 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
                   {j.kind} · {text}
                   {j.total > 0 && active ? ' · ' + facts.units : ''}
                 </small>
+                {group==='attention'&&!!j.online&&<small className="task-next">{facts.next}</small>}
                 {j.online > 0 && j.state === 'running' && (
                   <progress
                     aria-label={'Avanço de ' + j.title}
@@ -260,7 +206,87 @@ export function QueueList({ jobs, known, busy, change, open, origins, paused }: 
               )}
             </div>
           )
-        })}
+  }
+  function reset() {
+    set('')
+    pick('all')
+    show(chunk)
+  }
+  return (
+    <div className="queue-board">
+      <section className="task-focus">
+        <div>
+          <small>{paused?'Fila pausada':focus?jobFacts(focus,paused).state:'Processamento local'}</small>
+          <h2>{focus?.title || (completed?'Tudo pronto':'Prepare sua biblioteca')}</h2>
+          <span>{focus ? focus.total>0 && focus.state==='running' ? jobFacts(focus,paused).units :
+            jobFacts(focus,paused).next : completed?'Os resultados estão disponíveis nas obras.':'Importe uma obra ou escolha uma pasta para acompanhar.'}</span>
+        </div>
+        <div className="task-meter">
+          <b>{completed} / {jobs.length}</b><span>concluídas</span>
+          <progress max={jobs.length||1} value={completed} aria-label="Tarefas concluídas"/>
+        </div>
+      </section>
+      <div className="queue-stats" role="group" aria-label="Filtrar processamento">
+        {filters.map(([key, label, Icon]) => (
+          <button
+            key={key}
+            data-group={key}
+            aria-pressed={key === filter}
+            onClick={() => {
+              pick(key)
+              show(chunk)
+            }}
+          >
+            <Icon />
+            <span>{label}</span>
+            <strong>{counts[key]}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="queue-tools">
+        <div className="queue-query">
+          <Search />
+          <input
+            type="text"
+            aria-label="Buscar na fila"
+            placeholder="Buscar obra, formato ou etapa"
+            value={query}
+            onChange={(e) => {
+              set(e.target.value)
+              show(chunk)
+            }}
+          />
+          {query && (
+            <button
+              className="icon"
+              aria-label="Limpar busca"
+              onClick={() => {
+                set('')
+                show(chunk)
+              }}
+            >
+              <X />
+            </button>
+          )}
+        </div>
+        {failures.length > 0 && (
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() => change('batch', { action: 'missing', ids: failures })}
+          >
+            <RefreshCw />
+            Repetir falhas visíveis ({failures.length})
+          </button>
+        )}
+      </div>
+      <div className="queue-items" role="list" aria-label="Tarefas de processamento">
+        {visible.filter(j=>groupOf(j)!=='done').map(renderJob)}
+        {ready.length>0 && (filter==='all'&&!query ?
+          <details className="task-completed">
+            <summary>Concluídas · {counts.done}</summary>
+            {ready.map(renderJob)}
+          </details> : ready.map(renderJob))}
       </div>
       {!total && (
         <div className="queue-empty">

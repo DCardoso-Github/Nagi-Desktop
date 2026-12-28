@@ -3,7 +3,7 @@ import { Eye, EyeOff, Headphones, Pause, Play, Repeat1, SkipBack, SkipForward } 
 import { type Data, type Card, type Example, url } from './core'
 import { canDictate, checkDictation, pauseLength, type Difference } from './practice'
 import { High, Modal } from './ui'
-import { lastPractice, remember, sampleError, type Mode } from './practiceSession'
+import { difficultClips, lastPractice, rateClip, remember, sampleError, type Mode } from './practiceSession'
 import { playMedia, pauseMedia } from './audioFocus'
 import { prepareSpeech } from './leveling'
 import { listeningQueue } from './studyQueue'
@@ -64,6 +64,8 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
   const [count,limit] = useState('')
   const [only,saved] = useState(false)
   const [later,mark] = useState(()=>marked(localStorage))
+  const [difficult,setDifficult] = useState(difficultClips)
+  const [retryOnly,drill] = useState(()=>initial?.mode===mode && !!initial.retry && difficult.has(initial.clip))
   const [global,enable] = useState(false)
   const [warning,warn] = useState('')
   const [broken,missing] = useState<Set<string>>(new Set())
@@ -97,8 +99,10 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
       .filter(({ex})=>!broken.has('voice:'+ex.id))
       .map(row=>({...row,title:titles.get(row.ex.work)}))
   },[db,deck,errors,broken])
-  const queue = useMemo(()=>filterClips(candidates,topic,count,later,only,lex),
+  const selection = useMemo(()=>filterClips(candidates,topic,count,later,only,lex),
     [candidates,topic,count,later,only,lex])
+  const pending = useMemo(()=>selection.filter(row=>difficult.has(row.ex.id)),[selection,difficult])
+  const queue = retryOnly ? pending : selection
   const decks = useMemo(()=>[...new Set(db.cards.map(c=>c.deck))].sort(),[db.cards])
   const resumed = index < 0 && initial?.mode===mode ? queue.findIndex(row=>row.ex.id===initial.clip) : -1
   const current = sample?0:Math.min(index<0?Math.max(0,resumed):index,queue.length-1)
@@ -106,7 +110,7 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
     card:{term:'',reading:'',deck:'Frase avulsa'},missed:false} : queue[current]
   const id = item?.ex.id
   const src = sample?.src || (item && url(item.ex.voice))
-  useEffect(()=>{ if (!sample) remember(mode,id || '') },[id,mode,sample])
+  useEffect(()=>{ if (!sample && id) remember(mode,id,retryOnly) },[id,mode,sample,retryOnly])
   const shadow=useRef<HTMLDivElement>(null)
   useEffect(()=>{
     if(mode==='shadow'&&src&&shadow.current){
@@ -151,7 +155,14 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
     }
     resume.current = false
     return ()=>{ serial.current++; pauseMedia(audio) }
-  },[id,deck,errors])
+  },[id,deck,errors,retryOnly])
+  function assess(again:boolean) {
+    if (sample || !id) return
+    setDifficult(rateClip(difficult,id,again))
+    if (retryOnly && !again) go(Math.max(0, Math.min(current,queue.length-2)))
+    else if (current+1 < queue.length) go(current+1)
+    else go(current)
+  }
   function afterClip(){
     if (repeat && media.current) {
       media.current.currentTime=0
@@ -183,7 +194,10 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
       <div className="v1-row">
         {sample ? <button onClick={()=>{go(0);setSample(undefined)}}>Voltar aos cartões</button> :
           <button className="secondary" onClick={()=>{go(current);showInput(true);setProblem('')}}>Frase avulsa</button>}
-        {!sample && <small>{queue.length} {queue.length===1?'frase':'frases'} na seleção</small>}
+        {!sample && <button className="secondary" aria-pressed={retryOnly}
+          disabled={!retryOnly&&!pending.length} onClick={()=>{go(0);drill(!retryOnly)}}>
+          {retryOnly?'Voltar à seleção':'Repetir difíceis · '+pending.length}
+        </button>}
       </div>
       {!sample && <details className="v1-filters"><summary>Filtrar frases {deck||errors||only||count||topic?'· filtros ativos':''}</summary>
       <div className="line wrap">
@@ -210,6 +224,7 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
             {later.has(item.ex.id)?'✓ Salva para depois':'Ouvir depois'}</button>}
           {item.missed && <span className="tag">Errou na última revisão</span>}
         </div>
+        {!sample && <progress className="ear-progress" aria-label="Posição no treino" value={current+1} max={queue.length}/>}
         <div className="ear-prompt">
           {mode==='write' && <div className="dictation-holder" hidden={visible}>
             <Dictation key={id} card={item.card} ex={item.ex}/>
@@ -225,6 +240,20 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
           <button className="textbtn" onClick={()=>reveal(!visible)}>
             {visible ? <><EyeOff/> Ocultar frase</> : <><Eye/> Revelar frase</>}
           </button>
+          {visible && <div className="ear-rate">
+            <button onClick={()=>{
+              const audio=media.current!
+              audio.currentTime=0
+              advance(false)
+              void play(audio)
+            }}><Play/> Ouvir de novo</button>
+            {!sample && <>
+              <button aria-pressed={difficult.has(id)} onClick={()=>assess(true)}>
+                {difficult.has(id)?'Na fila de difíceis':'Difícil'}
+              </button>
+              <button className="primary" onClick={()=>assess(false)}>Entendi</button>
+            </>}
+          </div>}
         </div>
         {mode==='shadow'&&<div ref={shadow}/>}
         <audio key={id} ref={media} src={src} loop={repeat && mode!=='shadow'} crossOrigin="anonymous"
@@ -254,12 +283,12 @@ export function ListeningPractice({db,mode}:{db:Data;mode:Exclude<Mode,'reinforc
             {[0.75,0.9,1,1.25,1.5].map(v=><option key={v} value={v}>{v}×</option>)}
           </select>
         </div>
-      </> : <p role="status">{only||topic||count?'Nenhuma frase local com esses filtros.':errors?'Nenhum erro recente com áudio nesta seleção.':
+      </> : <p role="status">{retryOnly?'Nenhuma fala difícil pendente nesta seleção.':only||topic||count?'Nenhuma frase local com esses filtros.':errors?'Nenhum erro recente com áudio nesta seleção.':
         'Use uma frase avulsa ou sincronize cartões com áudio da sentença.'}</p>}
       <div className="ear-extra">
         <button aria-pressed={global} onClick={()=>{enable(!global);warn('')}}>Atalhos globais {global?'ativos':''}</button>
         <small>{warning||'Ctrl + Alt + ← / Espaço / → enquanto o treino estiver aberto.'}</small>
       </div>
-      <small>Os cartões com erro na última revisão aparecem primeiro. Este treino preserva os intervalos e o histórico de consumo.</small>
+      <small>“Difícil” separa a fala neste aparelho. “Entendi” a retira da fila de difíceis. As notas dos cartões permanecem iguais.</small>
     </section>
 }

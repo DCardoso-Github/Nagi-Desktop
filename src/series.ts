@@ -1,4 +1,5 @@
 import { seriesTitle } from './seasonTitle'
+import { resumeOf, storyIndex, type Story } from './franchises.js'
 import { decision, identityFor } from './partPlan'
 import { identifyName, localInfo, partCounter, type Candidate } from './identity'
 import type { Work, Data } from './core'
@@ -37,7 +38,7 @@ export function partOf(w: Work) {
     parsed,
   }
 }
-export type Series = { key: string; title: string; items: Work[]; resume: Work }
+export type Series = { key: string; title: string; items: Work[]; resume: Work; story?: Story }
 // Keep the adaptation intact. Selecting an edition is only a view of its parts.
 export function editionsOf(items: Work[]) {
   const editions = new Map<string, { label: string; items: Work[]; resume: Work }>()
@@ -184,6 +185,35 @@ export function collections(works: Work[], settings: Settings) {
     g.resume = unopened?g.items[0]:recent[0] ?? g.items.find((w) => w.path && w.status !== 'Concluída') ?? g.items[0]
   }
   return Array.from(groups.values())
+}
+// A shelf is a projection. Keep editing, deletion, and file management scoped
+// to the original adaptation, even when several titles share a cover.
+export function shelfCollections(works: Work[], settings: Settings, combine = true, index?:Map<string,Story>) {
+  const original = collections(works, settings)
+  if (!combine) return original
+  const stories = index || storyIndex(works, settings)
+  const byId = new Map(works.map(w=>[w.id,w]))
+  const result = new Map<string, Series>()
+  for (const series of original) {
+    if (!series.items.some(w => {
+      const s = stories.get(w.linkedBook || w.id) || stories.get(w.id)!
+      return s.grouped || s.related.length || s.format === 'Filmes'
+    })) {
+      result.set(series.key, series)
+      continue
+    }
+    for (const w of series.items) {
+      const story = stories.get(w.linkedBook || w.id) || stories.get(w.id)!
+      const key = 'story:' + story.key
+      if (result.has(key)) continue
+      const items = story.items.flatMap(item => {
+        const audio = item.linkedAudio && byId.get(item.linkedAudio)
+        return audio && audio.id !== item.id ? [item,audio] : [item]
+      })
+      result.set(key, { key, items, story, title:story.title, resume:resumeOf(story.items) })
+    }
+  }
+  return [...result.values()]
 }
 export function groupSummary(items: Work[]) {
   const first = items[0]

@@ -1,4 +1,5 @@
 import type { Card, Data } from './core'
+import { timingSource } from './deckTiming'
 
 export type Instant = { scores: Record<string, number>; asOf: number; retention?: number; cooldown?: number }
 const retention = 0.9
@@ -10,26 +11,33 @@ function recall(card: Card, instant: Data['instant']) {
 }
 
 // Cards without a score are new, in relearning, or using the FSRS fallback.
-export function eligible(card: Card, instant: Data['instant'], now: number) {
+export function eligible(card: Card, instant: Data['instant'], now: number, targets?: Map<string, number>) {
   if (card.suspended) return false
   const r = recall(card, instant)
   if (r === undefined) return card.due <= now
-  return r <= (instant?.retention ?? retention) &&
+  let target = targets?.get(card.deck)
+  if (target === undefined) {
+    const own = timingSource(card.deck)?.timing
+    target = own ? own.retention / 100 : (instant?.retention ?? retention)
+    targets?.set(card.deck, target)
+  }
+  return r <= target &&
     now - card.last_review >= (instant?.cooldown ? instant.cooldown * 60_000 : cooldown)
 }
 
 export function reviewQueue(cards: Card[], instant: Data['instant'], now: number) {
+  const targets = new Map<string, number>()
   // Due relearning steps first, then least likely to be recalled, then new cards.
   const priority = (c: Card) => recall(c, instant) ?? (c.reps ? -1 : 2)
   return cards
-    .filter((c) => eligible(c, instant, now))
+    .filter((c) => eligible(c, instant, now, targets))
     .sort(
       (a, b) =>
         priority(a) - priority(b) || a.due - b.due || a.created - b.created || a.id.localeCompare(b.id),
     )
 }
 
-export type SavedGrade = Data['reviews'][number] & { id: string; due: number; stability: number }
+export type SavedGrade = Data['reviews'][number] & { id: string; due: number; stability: number; difficulty?: number }
 
 // Apply only a confirmed transaction. The next Instant calculation runs outside review.
 export function recordAnswer(db: Data, answer: SavedGrade): Data {
@@ -47,6 +55,7 @@ export function recordAnswer(db: Data, answer: SavedGrade): Data {
             reps: c.reps + 1,
             last_review: answer.stamp,
             stability: answer.stability,
+            difficulty: answer.difficulty ?? c.difficulty,
             due: answer.due,
           }
         : c,

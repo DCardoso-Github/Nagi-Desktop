@@ -1,6 +1,8 @@
 import { ChapterActions } from './ChapterControls'
 import { WorkCoverage } from './StudyFit'
-import {MonitorSmartphone, Download, Files, UsersRound, ChartNoAxesCombined, PanelsTopLeft} from 'lucide-react'
+import {storyFor} from './franchises.js'
+import {stillTime} from './episodes.js'
+import {MonitorSmartphone, Download, ChartNoAxesCombined, PanelsTopLeft} from 'lucide-react'
 import { WorkDossier, stillOf } from './WorkDossier'
 import { identify as dossierOf } from './dossier.js'
 import { getEpisodes } from './DiscoverFeed'
@@ -170,9 +172,13 @@ export function WorkPage({
   back: () => void
 }) {
   const { db } = api
-  const adaptation = collections(db.works, db.settings).find((g) => g.items.some((x) => x.id === w.id))
+  const original = collections(db.works, db.settings).find((g) => g.items.some((x) => x.id === w.id))
+  const story = storyFor(w,db.works,db.settings)
+  const adaptation = original && story.grouped ? {...original,title:story.title,items:story.items} : original
   const related = relatedImports(db.works,w)
-  const editions = editionsOf(adaptation?.items ?? [w])
+  const sequence = story.grouped && (story.format==='Filmes' || (
+    story.parts.every(p=>p.number>0) && new Set(story.parts.map(p=>p.season+'/'+p.number)).size===story.parts.length))
+  const editions = sequence ? [] : editionsOf(adaptation?.items ?? [w])
   const activeEdition = editions.find(e => e.value === edition && e.items.some(item => item.id === w.id))
   const group = adaptation && activeEdition
     ? { ...adaptation, items: activeEdition.items, resume: w }
@@ -186,7 +192,7 @@ export function WorkPage({
   const byCard = new Map(db.cards.map((c) => [c.id, c]))
   const cards = Array.from(new Set(examples.map((e) => e.card)))
   const binding=dossierOf(w)
-  const parts = group?.items.some((x) => x.linkedAudio && x.linkedAudio !== x.id)
+  const parts = story.format==='Filmes' ? 'Filmes' : !sequence && group?.items.some((x) => x.linkedAudio && x.linkedAudio !== x.id)
     ? 'Livro e áudio'
     : ['Vídeo', 'Anime', 'Série'].includes(w.kind)
       ? 'Episódios'
@@ -201,17 +207,16 @@ export function WorkPage({
     {title:'Vocabulário', Icon:ChartNoAxesCombined, hint:'Cobertura e frequência'},
     {title:'Cartões', Icon:Layers3, hint:cards.length+' na coleção'},
     {title:'Histórico', Icon:History, hint:sessions.length+' sessões'},
-    {title:'Créditos e edições', Icon:UsersRound, hint:'Equipe e publicação'},
-    {title:'Arquivos e fontes', Icon:Files, hint:'Mídia e catálogos'},
-    ...(w.kind==='Vídeo'?[{title:'Capítulos do episódio', Icon:Clapperboard, hint:'Abertura, final e outros'}]:[]),
   ]
   const [still,setStill]=useState({id:'',src:''})
   const [expanded,expand]=useState(false)
+  const [chapters,showChapters]=useState(false)
   useEffect(()=>{
     let active=true
     expand(false)
-    if(w.kind==='Vídeo' && w.path && w.fileOnline!==0 && w.position>2)
-      void stillOf(w,Math.min(85,Math.floor(w.position/2))).then(src=>{if(active)setStill({id:w.id,src})}).catch(()=>{})
+    showChapters(false)
+    if(w.kind==='Vídeo' && w.path && w.fileOnline!==0)
+      void stillOf(w,stillTime(w)).then(src=>{if(active)setStill({id:w.id,src})}).catch(()=>{})
     return ()=>{active=false}
   },[w.id,w.fileRevision])
   const backdrop=(still.id===w.id && still.src)||coverOf(w)
@@ -234,7 +239,6 @@ export function WorkPage({
   const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
   const available = !!w.path
   const Icon = iconOf(w.kind)
-  const pct = progress(w)
   return (
     <>
 
@@ -247,25 +251,25 @@ export function WorkPage({
         <div className="ep-lead">
           <div className="ep-poster"><Artwork work={w}/></div>
           <div className="ep-info">
-            <div className="ep-eyebrow"><Icon/>{[mediaLabel(w),binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
-            <h1 lang="ja">{binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
+            <div className="ep-eyebrow"><Icon/>{[story.format||mediaLabel(w),story.format!=='Filmes'&&binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
+            <h1 lang="ja">{story.format==='Filmes'?w.title:story.grouped?story.title:binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
             <div className="stream-meta" ref={facts}/>
-            <div className="ep-facts">{[binding.part?'第'+binding.part+(binding.video||binding.chapter?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
+            <div className="ep-facts">{[story.format!=='Filmes'&&binding.part?'第'+binding.part+(binding.video||binding.chapter?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
             <div className="ep-actions">
               {available ? <button className="ep-resume" onClick={()=>start(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
               : <button className="ep-resume" onClick={()=>log()}><PenLine/>Registrar progresso</button>}
               {(binding.video||w.kind==='Mangá') && <button className="ep-manage" onClick={()=>download()}><Download/>Downloads</button>}
-              <button className="ep-manage work-expand" onClick={()=>expand(!expanded)} aria-expanded={expanded}><PanelsTopLeft/>Explorar obra<ChevronDown/></button>
+              <button className="ep-manage work-expand" onClick={()=>set(page===parts?'Sobre a obra':parts)} aria-pressed={page!==parts}><PanelsTopLeft/>{page===parts?'Explorar obra':parts}</button>
+              {binding.video&&available&&w.fileOnline!==0&&<button className="ep-manage compact-action" title="Capítulos do episódio" aria-label="Capítulos do episódio" onClick={()=>showChapters(true)}><Clapperboard/></button>}
+              <button className="ep-manage compact-action" aria-label="Gerenciar coleção" title="Gerenciar coleção" aria-expanded={expanded} onClick={()=>expand(!expanded)}><Settings2/></button>
             </div>
           </div>
         </div>
       </section>
-      {expanded && <section className="work-tools" aria-label="Explorar obra">
-        <nav className="work-shortcuts">
-          {sections.map(({title,hint,Icon})=><button key={title} aria-label={title} aria-pressed={page===title} onClick={()=>set(title)}>
-            <Icon/><span><b>{title}</b><small>{hint}</small></span><ChevronRight/>
-          </button>)}
-        </nav>
+      {chapters && <Modal title="Capítulos do episódio" close={()=>showChapters(false)} wide>
+        <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>
+      </Modal>}
+      {expanded && <section className="work-tools" aria-label="Gerenciar coleção">
         <div className="ep-admin line wrap">
         {!!w.path && <button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
         <IdentityButton w={w} api={api} labeled/>
@@ -291,8 +295,10 @@ export function WorkPage({
         </div>
       </section>}
       {section && <div className="work-heading ds-navigation">
-        <button className="work-return" onClick={()=>set(parts)}><ArrowLeft/>{parts}</button>
-        <h2><section.Icon/>{page}</h2>
+        <button className="work-return" onClick={()=>set(parts)}><ArrowLeft/>Voltar</button>
+        <nav className="ds-switch" aria-label="Explorar obra">
+          {sections.map(({title,hint,Icon})=><button key={title} aria-pressed={page===title} title={hint} onClick={()=>set(title)}><Icon/>{title}</button>)}
+        </nav>
         {grouped && ['Cartões', 'Histórico'].includes(page) && (
           <select aria-label="Parte da obra" value={part} onChange={(e) => scope(e.target.value)}>
             <option value="">Obra completa</option>
@@ -304,11 +310,8 @@ export function WorkPage({
           </select>
         )}
       </div>}
-      {page==='Capítulos do episódio' && <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>}
-      {page === 'Créditos e edições' && dossier('credits')}
-      {page === 'Arquivos e fontes' && dossier('sources')}
       {page === 'Vocabulário' && <WorkCoverage key={w.id} db={db} w={w}/>}
-      {page===parts && (binding.key||binding.video||w.kind==='Mangá') && parts!=='Livro e áudio' && w.kind!=='Escuta' ? dossier('parts') : page === parts && (
+      {page===parts && (binding.key||binding.video||story.grouped) && !activeEdition && editions.length<2 && parts!=='Livro e áudio' && w.kind!=='Escuta' ? dossier('parts') : page === parts && (
         <PartCards
           key={w.id}
           items={group?.items || [w]}
@@ -320,38 +323,6 @@ export function WorkPage({
       {page === 'Sobre a obra' && (
         <>
           {dossier('overview')}
-          <div className="study-links">
-            <button className="panel" onClick={() => log()}>
-              <Target />
-              <div className="grow">
-                <b>
-                  {pct ? pct + '% · ' : ''}
-                  {unitOf(w)}
-                </b>
-                <small>{w.rating ? 'Nota ' + w.rating + '/10' : 'Atualizar progresso'}</small>
-              </div>
-            </button>
-            <button className="panel" onClick={() => set('Histórico')}>
-              <Clock3 />
-              <div>
-                <b>{time(seen(sessions))}</b>
-                <small>Tempo de imersão</small>
-              </div>
-            </button>
-            <button className="panel" onClick={() => set('Cartões')}>
-              <Layers3 />
-              <div>
-                <b>{cards.length} cartões</b>
-                <small>
-                  {
-                    cards.filter((id) => byCard.has(id) && mastery(byCard.get(id)!) === 'Dominado')
-                      .length
-                  }{' '}
-                  dominados
-                </small>
-              </div>
-            </button>
-          </div>
           {w.chapterWarning && <p className="error">{w.chapterWarning}</p>}
           {w.notes && (
             <>

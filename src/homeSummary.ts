@@ -1,4 +1,5 @@
 import { call, initial, type Data } from './core'
+import { retentionTargets } from './deckTiming'
 
 export type HomeSummary = Pick<Data, 'works' | 'settings' | 'sessions' | 'drafts' | 'libraryRevision'> &
   NonNullable<Data['homeTotals']>
@@ -15,7 +16,7 @@ export function dashboardView(raw: HomeSummary): Data {
 
 export async function loadDashboard(): Promise<Data> {
   try {
-    return dashboardView(await call<HomeSummary>('homeSummary'))
+    return dashboardView(await call<HomeSummary>('homeSummary', { targets: retentionTargets() }))
   } catch {
     // An older bridge or an incomplete projection can still open the existing collection.
     return call<Data>('snapshot')

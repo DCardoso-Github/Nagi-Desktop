@@ -78,6 +78,7 @@ export type Card = {
   due: number
   reps: number
   stability: number
+  difficulty?: number
   last_review: number
   labels?: string
   related?: string | null

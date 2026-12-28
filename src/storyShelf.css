@@ -1,0 +1,23 @@
+.hy-grid .hy-tools .hy-family-link {
+  position: absolute;
+  top: 49px;
+  right: 9px;
+  width: 29px;
+  height: 29px;
+  padding: 5px;
+  border-radius: 50%;
+  color: white;
+  background: #15132bca;
+  backdrop-filter: blur(10px);
+}
+.browser-side .filter-item .source-toggle {
+  flex: 0 0 32px;
+  padding: 6px;
+  justify-content: center;
+  opacity: 1;
+}
+.browser-side .source-toggle[aria-expanded=true] svg {transform:rotate(180deg)}
+.browser-side .filter-item .source-part {
+  padding-inline-start: 34px;
+  font-size: 12px;
+}

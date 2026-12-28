@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   BookOpen,
   CheckSquare,
-  ChevronRight,
   Ellipsis,
   FolderPlus,
   GalleryVerticalEnd,
@@ -21,6 +20,7 @@ import {
   Unplug,
   X,
 } from 'lucide-react'
+import './storyShelf.css'
 import { RailHeading } from './RailHeading'
 import { paintStills } from './episodes.js'
 import { stillOf } from './WorkDossier'
@@ -148,39 +148,24 @@ function Result({
 }) {
   const series = row.entries[0]
   const w = series.resume
-  const family = row.entries.length > 1 && !!row.franchise
   const { title, place, credit } = display(series)
-  const name = family ? row.title : title
-  const heading = family ? name : name + ' · ' + w.kind + ' · ' + place
+  const format = series.story?.format || w.kind
+  const name = series.story?.title || title
+  const heading = name + ' · ' + format + ' · ' + place
   const familyTile = !!actions.family && grid
-  const origin = family ? row.key : 'adaptation:' + series.key
-  const label = family
-    ? row.entries.length + ' adaptações'
-    : series.items.length > 1
-      ? w.kind + ' · ' + groupSummary(series.items)
-      : w.kind
-  const Icon = family ? Layers3 : iconOf(w.kind)
+  const origin = 'adaptation:' + series.key
+  const seasons = new Set(series.story?.parts.map(p => p.season || 1)).size
+  const label = format === 'Filmes' ? (series.items.length === 1 ? 'Filme' : series.items.length + ' filmes')
+    : seasons > 1 ? format + ' · ' + seasons + ' temporadas'
+    : series.items.length > 1 ? format + ' · ' + groupSummary(series.items) : format
+  const Icon = iconOf(w.kind)
   const unavailable = !w.path || w.fileOnline === 0
   const cover = w.cover || w.autoCover ? w : series.items.find((x) => x.cover || x.autoCover) || w
-  const open = () => (family ? actions.visit(row.franchise!) : actions.detail(w))
-  const quick = () => (family || unavailable ? open() : actions.stage(w))
-  const context = () => (family ? actions.group({ work: w, scope: 'franchise' }) : actions.menu(w))
-  const Action = family ? ChevronRight : unavailable ? Unplug : Play
+  const open = () => actions.detail(w)
+  const quick = () => unavailable ? open() : actions.stage(w)
+  const Action = unavailable ? Unplug : Play
   return (
-    <article
-      className={'hy-item' + (family ? ' hy-cluster' : '')}
-      data-work-id={family || select ? undefined : w.id}
-      data-chosen={checked || undefined}
-      onContextMenu={
-        family && !select
-          ? (e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              context()
-            }
-          : undefined
-      }
-    >
+    <article className="hy-item" data-work-id={select ? undefined : w.id} data-chosen={checked || undefined}>
       <button
         type="button"
         data-origin={origin}
@@ -188,7 +173,7 @@ function Result({
         onClick={select || open}
         title={name}
         aria-pressed={select ? checked : undefined}
-        aria-label={(select ? 'Selecionar ' : family ? 'Ver franquia ' : 'Abrir ficha ') + heading}
+        aria-label={(select ? 'Selecionar ' : 'Abrir ficha ') + heading}
       >
         <span className="hy-cover">
           {familyTile && (cover.cover || cover.autoCover) && (
@@ -201,30 +186,22 @@ function Result({
             <Icon />
             {label}
           </span>
-          {!family && unavailable && (
+          {unavailable && (
             <span className="hy-offline">
               <Unplug />
               Indisponível
             </span>
           )}
-          {!family && !unavailable && (w.status==='Concluída' || w.position>0 && !!w.playback?.duration) &&
+          {!unavailable && (w.status==='Concluída' || w.position>0 && !!w.playback?.duration) &&
             <i className="stream-position" style={{width:(w.status==='Concluída'?100:Math.min(100,100*w.position/(w.playback?.duration||1)))+'%'}}/>}
         </span>
         <span className="hy-meta">
           <b lang="ja">{name}</b>
           {coverage!==undefined && <small className="profile-rate">{percent(coverage)} de cobertura</small>}
           {familyTile && credit && <small className="hy-credit">{credit}</small>}
-          {family ? (
-            <span className="hy-formats">
-              {[...new Set(row.entries.map((e) => e.resume.kind))].map((k) => (
-                <span key={k}>{k}</span>
-              ))}
-            </span>
-          ) : (
-            <small>{[place,studyReady(w)?'Pronta para estudar':w.processingState==='running'?'Preparando':''].filter(Boolean).join(' · ')}</small>
-          )}
-          {!grid && !familyTile && !family && credit && <small className="hy-credit">{credit}</small>}
-          {!grid && !family && (
+          <small>{[place,studyReady(w)?'Pronta para estudar':w.processingState==='running'?'Preparando':''].filter(Boolean).join(' · ')}</small>
+          {!grid && !familyTile && credit && <small className="hy-credit">{credit}</small>}
+          {!grid && (
             <small>
               {[
                 label,
@@ -250,7 +227,7 @@ function Result({
         </span>
       ) : (
         <div className="hy-tools">
-          {!grid && !family && (
+          {!grid && (
             <>
               <IdentityButton api={actions.api} w={w} />
               <button className="icon" title="Registrar progresso" onClick={() => actions.log(w)}>
@@ -260,18 +237,23 @@ function Result({
           )}
           <button
             className="icon hy-menu"
-            aria-label={(family ? 'Organizar franquia ' : 'Opções de ') + name}
-            onClick={context}
+            aria-label={'Opções de ' + name}
+            onClick={() => actions.menu(w)}
           >
             <Ellipsis />
           </button>
-          {(family || w.path) && (
+          {row.shortcut && row.franchise && <button className="icon hy-family-link"
+            aria-label={'Ver franquia ' + row.title} title={'Ver franquia ' + row.title}
+            data-origin={'franchise:' + row.franchise} onClick={() => actions.visit(row.franchise!)}>
+            <Layers3 />
+          </button>}
+          {!!w.path && (
             <button
               className="icon hy-quick"
               data-origin={'quick:' + origin}
-              title={family ? 'Ver adaptações' : unavailable ? 'Reconectar arquivo' : 'Continuar'}
+              title={unavailable ? 'Reconectar arquivo' : 'Continuar'}
               aria-label={
-                (family ? 'Ver adaptações de ' : unavailable ? 'Reconectar ' : 'Continuar ') + heading
+                (unavailable ? 'Reconectar ' : 'Continuar ') + heading
               }
               onClick={quick}
             >
@@ -307,8 +289,8 @@ export function HybridLibrary(props: Props) {
     change({ ...input, ...next })
   }
   const index = useMemo(
-    () => libraryIndex(db.works, db.settings, family ? '' : folder),
-    [db.works, db.settings, folder, family],
+    () => libraryIndex(db.works, db.settings, family ? '' : folder, byFamily && !family),
+    [db.works, db.settings, folder, family, byFamily],
   )
   const complete = useMemo(() => index.map((g) => g.series), [index])
   const filtered = useMemo(
@@ -320,7 +302,7 @@ export function HybridLibrary(props: Props) {
   )
   const canCombine = !family && input.section === 'Todas' && !input.filter
   const personal=input.sort==='Adequação ao meu nível'
-  const combine = canCombine && byFamily && !personal
+  const combine = !family && byFamily
   const base = useMemo(() => libraryRows(filtered, combine), [filtered, combine])
   const sources = useMemo(()=>base.map(row=>row.entries[0].resume),[base])
   const {result,failed}=useProfiles(props.api.db,sources,personal)
@@ -372,8 +354,7 @@ export function HybridLibrary(props: Props) {
     available(s.resume, 'continue') && (s.resume.position > 0 || s.resume.status === 'Em andamento')
   )).filter((s): s is Series => !!s).slice(0, 8) : [], [rows, browse])
   const first = filtered[0]
-  const countFamily = rows.filter((row) => row.entries.length > 1).length
-  const countSolo = rows.length - countFamily
+  const countSolo = rows.length
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -550,7 +531,6 @@ export function HybridLibrary(props: Props) {
                   )}
                   <small role="status">
                     {[
-                      countFamily ? countFamily + (countFamily === 1 ? ' franquia' : ' franquias') : '',
                       countSolo || !rows.length
                         ? countSolo +
                           (combine

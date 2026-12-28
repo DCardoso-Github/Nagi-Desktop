@@ -113,6 +113,10 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
         .map(|r| text(r, "id"))
         .collect();
     for work in data["works"].as_array_mut().unwrap() {
+        let hint = crate::editorial::navigation::hint(&tx, text(work, "id"))?;
+        if hint.is_object() {
+            work["story"] = hint;
+        }
         if !ids.contains(text(work, "id")) {
             work["path"] = json!("");
             work["subtitle"] = json!("");
@@ -497,6 +501,10 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                 if delta || !fresh.contains(id) {
                     update.insert(id.to_owned());
                 }
+            }
+            if t == "works" && n > 0 {
+                let hint = row.get("story").unwrap_or(&row["details"]["story"]);
+                crate::editorial::navigation::receive(&tx, text(row, "id"), hint)?;
             }
             if t == "works" && n == 0 {
                 if !text(row, "path").is_empty() {

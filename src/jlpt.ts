@@ -58,6 +58,10 @@ export function grammarLevel(definition: string) {
     /(?:JLPT|日本語能力試験)(?:\s*レベル)?[\s\]】・:【\[]*N\s*([1-5])\b/i,
   )?.[1]
 }
+export function vocabularyReference() {
+  const catalog = reference ??= JSON.parse(snapshot) as Reference
+  return catalog.words.map(([level, term, reading]) => ({level, term, reading}))
+}
 export function wordKnowledge(db: Pick<Data, 'cards' | 'settings'>) {
   const catalog = reference ??= JSON.parse(snapshot) as Reference
   const manual = new Map(db.settings.map(s => [s.key, s.value]))

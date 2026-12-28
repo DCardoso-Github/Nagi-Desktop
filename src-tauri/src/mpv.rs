@@ -230,8 +230,17 @@ pub fn handle(app: &tauri::AppHandle, label: &str, p: &Value) -> Result<Value> {
         let root = app.state::<PathBuf>();
         let (path, kind, _) = data::work(&data::open(&root)?, required(p, "id")?)?;
         ensure!(kind == "Vídeo", "Vídeo indisponível");
-        let frame_time = p["time"].as_f64().context("Instante ausente")?;
+        let mut frame_time = p["time"].as_f64().context("Instante ausente")?;
         ensure!(frame_time.is_finite() && frame_time >= 0., "Instante inválido");
+        if p["tile"] == true && frame_time == 0.0 {
+            // Older imports may not have duration or chapter information yet.
+            if let Ok(out) = media::cmd("ffprobe").args(["-v","error","-show_entries","format=duration","-of","csv=p=0"])
+                .arg(&path).output() {
+                if let Ok(seconds) = String::from_utf8_lossy(&out.stdout).trim().parse::<f64>() {
+                    if seconds.is_finite() && seconds > 0. { frame_time = seconds * 0.35; }
+                }
+            }
+        }
         let mut extract = media::cmd("ffmpeg");
         extract.args([
                 "-nostdin",

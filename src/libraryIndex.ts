@@ -1,6 +1,6 @@
 import type { Data, Work } from './core'
 import { matchesSection } from './navigation'
-import { collections, partOf, type Series } from './series'
+import { shelfCollections, partOf, type Series } from './series'
 import { decision, normalizeTitle } from './partPlan'
 import { localInfo, type Candidate } from './identity'
 
@@ -51,9 +51,14 @@ export function searchKey(text: string) {
 
 // Group once, before filtering. Searching for a single episode should not turn
 // it into a new series or hide the other volumes in its detail page.
-export function libraryIndex(works: Work[], settings: Data['settings'], folder: string) {
-  const scope = folder ? works.filter((w) => w.shelves?.split('\n').includes(folder)) : works
-  return collections(scope, settings).map((series) => ({
+export function libraryIndex(works: Work[], settings: Data['settings'], folder: string, combine = true) {
+  const complete = shelfCollections(works, settings, combine)
+  const names = new Map(complete.flatMap(s => s.story?.parts.map(p => [p.work.id,p.title] as const) || []))
+  const scope = folder ? complete.flatMap(s => {
+    const items = s.items.filter(w => w.shelves?.split('\n').includes(folder))
+    return items.length ? [{...s,items,resume:items.includes(s.resume)?s.resume:items[0]}] : []
+  }) : complete
+  return scope.map((series) => ({
     series,
     entries: series.items.map((work) => {
       const meta: Partial<Candidate> = work.metadata ? JSON.parse(work.metadata) : {}
@@ -68,6 +73,8 @@ export function libraryIndex(works: Work[], settings: Data['settings'], folder: 
       const label = unit === 'episode' ? 'episódio' : unit === 'chapter' ? 'capítulo' : 'volume'
       const terms = [
         series.title,
+        series.story?.format,
+        names.get(work.id),
         work.title,
         work.franchiseTitle,
         decision(work)?.title,
@@ -145,17 +152,12 @@ export function franchiseOf(s: Series) {
 }
 
 export function libraryRows(series: LibrarySeries[], combine: boolean) {
-  const rows = new Map<
-    string,
-    { key: string; title: string; entries: LibrarySeries[]; franchise?: string }
-  >()
-  for (const item of series) {
+  const seen = new Set<string>()
+  return series.map(item => {
     const family = combine ? franchiseOf(item) : undefined
-    const key = family ? 'franchise:' + family.id : 'work:' + item.key
-    const existing = rows.get(key)
-    if (existing) existing.entries.push(item)
-    else
-      rows.set(key, { key, title: family?.title || item.title, entries: [item], franchise: family?.id })
-  }
-  return Array.from(rows.values())
+    const shortcut = !!family && !seen.has(family.id)
+    if (family) seen.add(family.id)
+    return { key:'work:' + item.key, title:family?.title || item.title,
+      entries:[item], franchise:family?.id, shortcut }
+  })
 }

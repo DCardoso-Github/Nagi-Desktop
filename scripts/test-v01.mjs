@@ -86,7 +86,16 @@ await page.addInitScript((fixture) => {
     invoke: async (cmd, { action, payload: p } = {}) => {
       if (cmd === 'plugin:event|listen') return 1
       if (cmd === 'plugin:dialog|open')return window.nextFile||'C:/samples/Stars - 04.mkv'
+      if(action==='explore'){
+        ;(window.queries??=[]).push(p.query)
+        if(p.query==='昔')await new Promise(resolve=>setTimeout(resolve,650))
+        return [{key:'anilist:1',kind:'Anime',title:p.query,format:'TV',year:2020}]
+      }
       if (action === 'jimaku') {
+        if(p.op==='jimakuSave')window.hasJimaku=!!p.key
+        if(p.op==='jimakuClear')window.hasJimaku=false
+        if(p.op.startsWith('jimaku'))return {saved:!!window.hasJimaku}
+        if(p.op==='search'&&!p.key&&!window.hasJimaku)throw Error()
         if(p.op==='search')return [{id:81,name:'星の旅'}]
         if(p.op==='files'&&p.entry===81&&p.episode===4)return [{name:'Official',url:'https://jimaku.cc/entry/81/download/Stars.srt'}]
         if(p.op==='preview')return {path:'C:/samples/Stars.srt'}
@@ -99,7 +108,7 @@ await page.addInitScript((fixture) => {
       if(action==='stream'){
         if(p.op==='feed'){
           const work={id:271,title:{native:'星の旅',romaji:'A trip'},type:'ANIME',countryOfOrigin:'JP',isAdult:false,episodes:145,studios:{nodes:[{name:'Studio A'}]},duration:24,genres:['Drama'],startDate:{year:2026,month:4,day:6}}
-          return {season:{media:[work]},manga:{media:[{...work,id:99,type:'MANGA',episodes:null,title:{native:'空の旅'}}]},releases:{airingSchedules:[{airingAt:Date.now()/1000-5,episode:4,media:work},{airingAt:Date.now()/1000+3600,episode:5,media:work}]}}
+          return {season:{media:[work,...(p.page===2?[{...work,id:272}]:[])],pageInfo:{hasNextPage:p.page===1}},manga:{media:[{...work,id:99,type:'MANGA',episodes:null,title:{native:'空の旅'}}]},releases:{airingSchedules:[{airingAt:Date.now()/1000-5,episode:4,media:work},{airingAt:Date.now()/1000+3600,episode:5,media:work}]}}
         }
         if(p.op==='nyaa'&&p.manga){
           window.mangaRequest=p
@@ -188,6 +197,31 @@ try {
   await page.locator('[data-origin=playsandbox]').first().waitFor()
   await click('Descobrir')
   await shot('catalogo')
+  await page.getByLabel('Ano do anime').selectOption('2020')
+  await page.locator('[data-quarter="3"]').click()
+  await page.getByLabel('Próxima estação').click()
+  assert.equal(await page.getByLabel('Ano do anime').inputValue(),'2021')
+  await page.locator('[data-quarter="0"][aria-pressed="true"]').waitFor()
+  await page.locator('[data-hub=more]').click()
+  assert.equal(await page.locator('[data-band=season] .hub-tile').count(),2)
+  await page.locator('[data-hub=prevSeason]').click()
+  await page.locator('[data-hub=nextSeason]').click()
+  assert.equal(await page.locator('[data-band=season] .hub-tile').count(),2)
+  await page.locator('[data-hub=today]').click()
+  const finder=page.getByLabel('Buscar por título')
+  await finder.dispatchEvent('compositionstart')
+  await finder.fill('muka')
+  await page.waitForTimeout(480)
+  assert.equal(await page.evaluate(()=>window.queries?.length||0),0)
+  await finder.fill('昔')
+  await finder.dispatchEvent('compositionend')
+  await page.waitForFunction(()=>window.queries?.includes('昔'))
+  await finder.fill('今')
+  await finder.press('Enter')
+  await page.locator('.find-grid .found').filter({hasText:'今'}).waitFor()
+  await page.waitForTimeout(800)
+  assert.deepEqual(await page.locator('.find-grid .found b').allTextContents(),['今'])
+  await finder.fill('')
   await page.locator('[data-filter=manga]').click()
   assert.equal(await page.locator('.hub-band').count(),1)
   await page.locator('.hub-tile').first().click()
@@ -238,10 +272,15 @@ try {
   await page.locator('[data-resume]').click()
   assert.equal(await page.locator('input[aria-label=Episódio]').inputValue(),'4')
   await page.locator('.hub-sub input').fill('test-value')
+  await click('Salvar neste aparelho')
+  await page.locator('.hub-key').filter({hasText:'Chave salva neste aparelho'}).waitFor()
+  assert.equal(await page.locator('.hub-sub input').inputValue(),'')
   await page.locator('[data-hub=subs]').click()
   await page.locator('.hub-files button').filter({hasText:'星の旅'}).click()
   await page.locator('.hub-files button').filter({hasText:'Official'}).click()
   await page.locator('.hub-files').filter({hasText:'Legenda baixada'}).waitFor()
+  await click('Apagar chave')
+  await page.locator('.hub-key').filter({hasText:'Sem salvar'}).waitFor()
   await page.locator('[data-hub=import]').click()
   await page.locator('.hub-pending summary').waitFor({state:'detached'})
   const imported=await page.evaluate(()=>[window.downloadImport.subtitle,window.linkedVideo.local.episode,window.linkedVideo.result.key])
@@ -275,7 +314,6 @@ try {
   await page.locator('.cv-card').filter({hasText:'青空テスト 第1話'}).first().click()
   await page.locator('[data-cv=open]').click()
   await click('Explorar obra')
-  await click('Sobre a obra')
   await click('Revisar identificação')
   await page.locator('.ds-form [name=key]').fill('mal:anime:49918')
   await click('Conferir e salvar')
@@ -296,24 +334,20 @@ try {
   await page.locator('.ds-panel').filter({hasText:'Fichas restauradas'}).waitFor()
   await page.locator('[data-ds=close]').click()
   await page.locator('.ds-panel').filter({hasText:'Bones'}).waitFor()
-  await page.locator('.ds-navigation button').filter({hasText:'Episódios'}).click()
+  await page.locator('.ds-navigation .work-return').click()
   await page.locator('.ds-parts .is-current').filter({hasText:'Nº 114'}).waitFor()
   await page.locator('.ds-parts article').nth(24).waitFor()
   assert.equal(await page.locator('.ds-parts article').count(),25)
   await page.getByText('MyAnimeList · Anime #49918',{exact:false}).last().waitFor()
-  assert.equal(await page.getByText('未来の題名').count(),0)
   await shot('episodios')
-  assert.equal(await page.locator('.ep-card img[data-still]').count(),0)
-  await click('Mostrar títulos futuros')
+  assert.equal(await page.locator('[data-ds=spoilers]').count(),0)
+  assert.ok(await page.locator('.ep-card img[data-still]').count()>0)
   await page.locator('.ep-card.is-current img[data-still][src]').waitFor()
   await page.getByText('未来の題名').waitFor()
   await page.evaluate(()=>{window.catalogOffline=true})
   await click('Explorar obra')
-  await click('Sobre a obra')
   await page.locator('.ds-panel').filter({hasText:'Bones'}).waitFor()
-  await click('Explorar obra')
-  await click('Arquivos e fontes')
-  await page.locator('.ds-panel').filter({hasText:'49918'}).waitFor()
+  assert.equal(await page.getByText(/Arquivos e fontes|Créditos e edições/).count(),0)
   await click('Início')
   const before = await stable()
   await click('Revisar')

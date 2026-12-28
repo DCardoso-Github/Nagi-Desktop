@@ -72,6 +72,10 @@ fn home_consistent_with_collection_and_queue() -> Result<()> {
         let instant = json!({"scores":{"c3":0.8,"c4":0.91},"retention":0.9,"cooldown":30});
         assert_eq!(data::home_counts(&c,&instant,1_799_999)?,(0,1));
         assert_eq!(data::home_counts(&c,&instant,1_800_000)?,(1,1));
+        c.execute("UPDATE cards SET deck='日本語::動画' WHERE id='c4'",[])?;
+        let mut overridden = instant;
+        overridden["targets"] = json!({"日本語":95});
+        assert_eq!(data::home_counts(&c,&overridden,1_800_000)?,(2,1));
     }
     std::fs::remove_dir_all(root)?;
     Ok(())

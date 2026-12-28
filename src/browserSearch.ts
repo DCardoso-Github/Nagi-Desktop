@@ -1,4 +1,5 @@
-import { collections, partOf } from './series'
+import { collections, partOf, shelfCollections } from './series'
+import { storyIndex, subdivisions } from './franchises.js'
 import { seriesTitle, displayTitle } from './seasonTitle'
 import { type Card, type Data } from './core'
 import { eligible } from './reviewQueue'
@@ -21,11 +22,11 @@ export function deckPaths(names: string[]) {
   return [...paths]
 }
 
-type WorkFilter = { title: string; key: string; ids: Set<string> }
-const cachedFilters = new WeakMap<Data, WorkFilter[]>()
-export function sourceGroups(db: Data) {
-  const cached = cachedFilters.get(db)
-  if (cached) return cached
+type WorkFilter = {title:string; key:string; ids:Set<string>}
+type WorkGroup = WorkFilter & {children:WorkFilter[]; anchors:Set<string>}
+const anchorOf = (id:string) => 'series:source-' + encodeURIComponent(lower(id)).toLowerCase()
+const cachedFilters = new WeakMap<Data, WorkGroup[]>()
+function legacySources(db: Data) {
   const linked = new Set(deckGroups(db).works.map(w => w.id))
   const bySeries = new Map<string, WorkFilter>()
   // Resolve provider and manual links against the entire library, even if
@@ -47,9 +48,42 @@ export function sourceGroups(db: Data) {
     for (const w of works) entry.ids.add(lower(w.id))
     bySeries.set(key,entry)
   }
-  const entries = [...bySeries.values()].sort((a,b)=>a.title.localeCompare(b.title,'ja',{numeric:true}))
+  return [...bySeries.values()]
+}
+export function sourceGroups(db: Data) {
+  const cached = cachedFilters.get(db)
+  if (cached) return cached
+  const linked = new Set(deckGroups(db).works.map(w => w.id))
+  const entries: WorkGroup[] = []
+  const stories = storyIndex(db.works, db.settings)
+  for (const group of shelfCollections(db.works, db.settings, true, stories)) {
+    const works = group.items.filter(w=>linked.has(w.id))
+    if (!works.length) continue
+    const story = group.story || stories.get(works[0].id)!
+    const title = (story.related.length ? story.title+' · '+story.format :
+      group.story?.title || (group.items.length===1 && !works[0].metadata && !works[0].adaptationId
+        ? displayTitle(works[0].title).replace(/(?:\s*第\s*[0-9０-９]+\s*[期巻話章])+$/u,'').trim() : group.title)) || works[0].title
+    // Encode an anchor ID, never an original directory name, in saved searches.
+    const anchors = new Set(group.items.map(w=>anchorOf(w.id)))
+    const key = anchorOf(group.items[0].id)
+    const children = subdivisions(story,new Set(works.map(w=>w.id))).map(part=>({
+      key:key+'/'+encodeURIComponent(lower(part.key)).toLowerCase(), title:part.title,
+      ids:new Set([...part.ids].map(lower)),
+    }))
+    entries.push({title,key,children,anchors,ids:new Set(works.map(w=>lower(w.id)))})
+  }
+  entries.sort((a,b)=>a.title.localeCompare(b.title,'ja',{numeric:true}))
   cachedFilters.set(db,entries)
   return entries
+}
+function sourceFilter(db:Data, key:string) {
+  // An earlier season might have become the first item after this search was saved.
+  const [anchor,part] = key.split('/')
+  for (const group of sourceGroups(db)) {
+    if (!group.anchors.has(anchor)) continue
+    return part ? group.children.find(c=>c.key===group.key+'/'+part) : group
+  }
+  return legacySources(db).find(group=>group.key===key)
 }
 
 export function browserSearch(db: Data, query: string, now: number) {
@@ -63,7 +97,7 @@ export function browserSearch(db: Data, query: string, now: number) {
     const at = raw.indexOf(':')
     const k = at < 0 ? '' : raw.slice(0, at),
       v = raw.slice(at + 1)
-    const series = k==='series' ? sourceGroups(db).find(entry=>entry.key==='series:'+v) : undefined
+    const series = k==='series' ? sourceFilter(db,'series:'+v) : undefined
     const recent = day - (Math.max(1, Number(v)) - 1) * 86400000
     function matches(c: Card) {
       switch (k) {

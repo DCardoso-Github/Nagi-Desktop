@@ -113,6 +113,7 @@ export function binding(value) {
 }
 export function identify(w) {
   const identity = w.details?.identity || {}
+  const story = object(w.details?.story || w.story)
   const local = object(identity.local || w.identity),
     candidate = object(identity.result)
   const m = { ...object(w.metadata || w.details?.catalog?.metadata), ...candidate }
@@ -125,16 +126,18 @@ export function identify(w) {
     binding(m.key) ||
     binding(m.alias) ||
     binding(w.identityKey) ||
+    binding(story.catalog) ||
     binding(m.mal ? 'mal:' + (video ? 'anime' : 'manga') + ':' + m.mal : '')
   const title = String(w.title).normalize('NFKC')
   const known = key === 'mal-anime:49918' || key === 'anilist:139630'
   const season = positive(
-    pref.season || local.season || title.match(/第\s*(\d+)\s*期/u)?.[1] || (known ? 6 : 0),
+    pref.season || local.season || story.season || title.match(/第\s*(\d+)\s*期/u)?.[1] || (known ? 6 : 0),
   )
   const chapterNumber = w.kind === 'Mangá' && positive(local.chapter || title.match(/第\s*(\d+)\s*[話章]/u)?.[1])
   const raw = positive(
     pref.part ||
       chapterNumber ||
+      story.number ||
       local.episode ||
       local.volume ||
       local.chapter ||
@@ -173,6 +176,11 @@ export function identify(w) {
 export function sameFamily(w, other) {
   if (w.id === other.id) return true
   if (w.kind !== other.kind) return false
+  const hint = object(w.details?.story || w.story), otherHint = object(other.details?.story || other.story)
+  if (hint.manual === '-' || otherHint.manual === '-') return false
+  const group = w.franchiseId || hint.franchiseId
+  const second = other.franchiseId || otherHint.franchiseId
+  if (group && second && group !== second) return false
   const a = identify(w),
     b = identify(other)
   if ([a.key, b.key].some((k) => k.startsWith('tmdb-movie:'))) return a.key === b.key
@@ -317,7 +325,8 @@ export function normalize(key, section, raw) {
       staff: credits(r.staff?.edges),
       relations: arr(r.relations?.edges)
         .filter((e) => e.node && !e.node.isAdult)
-        .map((e) => rel('anilist:' + e.node.id, label(e.node.title), e.relationType, e.node.format)),
+        .map(({node,relationType}) => ({...rel('anilist:' + node.id, label(node.title), relationType, node.format),
+          ...(node.coverImage?.large ? {cover:node.coverImage.large} : {}), ...(node.startDate?.year ? {start:date(node.startDate)} : {})})),
     })
   }
   if (section === 'credits') {
@@ -514,18 +523,27 @@ export function episodeKey(w, data) {
     return binding('mal:anime:' + data.mal)
   return /^(mal-anime|tvmaze|tmdb-tv):/.test(key) ? key : ''
 }
-export function buildParts(w, works, data, episodes, season, resolve) {
+export function buildParts(w, works, data, episodes, season, resolve, story) {
   const m = identify(w)
+  const movie = story?.format === 'Filmes'
+  const book = !m.video && !m.chapter && ['Novel', 'Mangá'].includes(w.kind)
+  // Keep the catalogue's numbering local to its own season or arc. The shelf
+  // already resolved the complete sequence, including different catalogue IDs.
+  if (movie) return story.parts.map(({ work, title }, index) => ({
+    w: work, n: index + 1, partTitle: title, abs: 0,
+  }))
+  const parts = new Map(story?.parts.map(p => [p.work.id, p]))
   const list = works.filter(
     (x) =>
-      (resolve || sameFamily(w, x)) &&
-      (!season || (resolve ? resolve(x).season : identify(x).season || 1) === season),
+      (resolve || (story?.grouped && parts.has(x.id)) || sameFamily(w, x)) &&
+      (book || !season || (parts.get(x.id)?.season || (resolve ? resolve(x).season : identify(x).season || 1)) === season),
   )
   const ep = episodes.filter((e) => !e.season || !season || e.season === season)
   const rows = list.map((a) => {
     const i = identify(a)
-    const n = (resolve ? resolve(a).part : i.part) || (list.length === 1 && +data.total === 1 ? 1 : 0)
-    return { w: a, n, abs: i.absolute, detail: ep.find((e) => n && n === e.n) }
+    const part = parts.get(a.id)
+    const n = part?.number || (resolve ? resolve(a).part : i.part) || (list.length === 1 && +data.total === 1 ? 1 : 0)
+    return { w: a, n, abs: i.absolute, partTitle: book ? part?.title : undefined, detail: ep.find((e) => n && n === e.n) }
   })
   const used = new Set(rows.map((r) => r.n))
   const count =
@@ -533,7 +551,9 @@ export function buildParts(w, works, data, episodes, season, resolve) {
     (!data.seasons && !/^(tvmaze|tmdb-tv):/.test(m.key) && positive(data.total))
   const target = Math.max(...rows.map((r) => r.n), Math.min(500, count || 0))
   const gaps = new Set(ep.filter((e) => e.n).map((e) => e.n))
-  for (let n = 1; n <= Math.min(500, target); n++) gaps.add(n)
+  const start = book && target > (count || 0) && rows.length
+    ? Math.min(...rows.filter(row=>row.n).map(row=>row.n)) : 1
+  for (let n = start; n <= Math.min(500, target); n++) gaps.add(n)
   for (const n of gaps)
     if (!used.has(n))
       rows.push({

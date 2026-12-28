@@ -24,8 +24,27 @@ fn subtitle(raw: &str) -> Result<Url> {
     Ok(u)
 }
 
+fn check_key(raw: &str) -> Result<&str> {
+    let key = raw.trim();
+    ensure!(!key.is_empty() && key.len() < 512 && key.bytes().all(|b| b.is_ascii_graphic()), "Chave inválida.");
+    Ok(key)
+}
+
 pub fn jimaku(root: &Path, p: &Value) -> Result<Value> {
+    use std::io::Write;
+    let file = root.join("jimaku-account.dat");
     match required(p, "op")? {
+        "jimakuStatus" => Ok(json!({"saved": file.is_file()})),
+        "jimakuSave" => {
+            let key = check_key(required(p, "key")?)?;
+            let bytes = cloud::protect(key.as_bytes(), true)?;
+            cloud::atomic(&file, |out| Ok(out.write_all(&bytes)?))?;
+            Ok(json!({"saved": true}))
+        }
+        "jimakuClear" => {
+            if file.try_exists()? { std::fs::remove_file(file)?; }
+            Ok(json!({"saved": false}))
+        }
         "search" | "files" => {
             let mut u = Url::parse("https://jimaku.cc/api/entries/search")?;
             if text(p, "op") == "search" {
@@ -38,13 +57,14 @@ pub fn jimaku(root: &Path, p: &Value) -> Result<Value> {
                     u.query_pairs_mut().append_pair("episode", &n.to_string());
                 }
             }
-            let key = required(p, "key")
-                .context("Informe a chave pessoal do Jimaku.")?
-                .trim();
-            ensure!(
-                key.len() < 512 && key.bytes().all(|b| b.is_ascii_graphic()),
-                "Chave inválida."
-            );
+            let stored;
+            let key = if text(p, "key").trim().is_empty() {
+                ensure!(file.is_file() && file.metadata()?.len() < 65536, "Informe a chave pessoal do Jimaku.");
+                stored = String::from_utf8(cloud::protect(&std::fs::read(file)?, false)?)?;
+                check_key(&stored)?
+            } else {
+                check_key(required(p, "key")?)?
+            };
             let data =
                 catalog::request_bytes(u.as_str(), None, Some(format!("Authorization: {key}\n")))?;
             let results: Value = serde_json::from_slice(&data)?;
@@ -143,5 +163,26 @@ fn online_boundaries() -> Result<()> {
             .len(),
         1
     );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn jimaku_device_key() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("nagi-jimaku-{}-{}", std::process::id(), stamp()));
+    std::fs::create_dir(&root)?;
+    let status = json!({"op":"jimakuStatus"});
+    assert_eq!(jimaku(&root, &status)?, json!({"saved": false}));
+    assert!(jimaku(&root, &json!({"op":"jimakuSave","key":"ab\ncd"})).is_err());
+    for value in ["sample-key-first", "sample-key-next"] {
+        jimaku(&root, &json!({"op":"jimakuSave","key":value}))?;
+        assert_eq!(jimaku(&root, &status)?, json!({"saved":true}));
+        let bytes = std::fs::read(root.join("jimaku-account.dat"))?;
+        assert!(!bytes.windows(value.len()).any(|w| w == value.as_bytes()));
+        assert_eq!(cloud::protect(&bytes, false)?, value.as_bytes());
+    }
+    jimaku(&root, &json!({"op":"jimakuClear"}))?;
+    assert_eq!(jimaku(&root, &status)?, json!({"saved":false}));
+    std::fs::remove_dir(&root)?;
     Ok(())
 }

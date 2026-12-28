@@ -40,12 +40,16 @@ import { movePreferences, usePreference } from './preferences'
 
 import { openMenu } from './ContextMenu'
 import { scheduled, optionsFor, type DeckOptions } from './deckOptions'
+import { defaultTiming, parentDeck, timingSource } from './deckTiming'
+import { forecast } from './studyPlan'
+import './deckTiming.css'
 export function counts(cards: Iterable<Card>, db: Data, now: number) {
+  const targets = new Map<string, number>()
   let fresh = 0,
     learning = 0,
     due = 0
   for (const card of cards) {
-    if (!eligible(card, db.instant, now)) continue
+    if (!eligible(card, db.instant, now, targets)) continue
     if (!card.reps) fresh++
     else if (card.stability < 1) learning++
     else due++
@@ -82,6 +86,23 @@ export function QueueSummary({ total }: { total: number[] }) {
 }
 
 type Nav = (route: 'Revisão' | 'Cartões' | 'Configurações', seed?: string) => void
+function ReviewWeek({ db, deck }: { db: Data; deck: string }) {
+  const days = useMemo(() => {
+    const selected = deck ? db.cards.filter(c=>c.deck===deck || c.deck.startsWith(deck+'::')) : db.cards
+    return forecast(selected, [], Date.now()).days
+  }, [db.cards,deck])
+  const max = Math.max(1,...days.map(d=>d.reviews))
+  const total = days.reduce((sum,d)=>sum+d.reviews,0)
+  return <aside className="deck-week">
+    <header><b>Próximos 7 dias</b><span>{num(total)} {total===1?'vencimento':'vencimentos'}</span></header>
+    <ol>{days.map(({date,reviews},i)=><li key={+date} title={date.toLocaleDateString('pt-BR')}>
+      <b>{num(reviews)}</b>
+      <i style={{height: (4 + 36 * reviews / max) + 'px'}}/>
+      <span>{i?date.toLocaleDateString('pt-BR',{weekday:'short'}).replace('.',''):'Hoje'}</span>
+    </li>)}</ol>
+    <p>Hoje inclui os cartões atrasados. A fila pode variar com o Instant.</p>
+  </aside>
+}
 function Options({
   db,
   deck,
@@ -101,10 +122,16 @@ function Options({
     [CalendarRange, 'Limites', 'Dia e sessão'],
     [ListOrdered, 'Ordem de estudo', 'Fila e prioridade'],
     [PanelTop, 'Apresentação', 'Frente e áudio'],
+    [Brain, 'Memória', 'FSRS e reaprendizagem'],
     [SlidersVertical, 'Gerenciar', deck ? 'Baralho e opções' : 'Cartões e agenda'],
   ] as const
-  const [, save] = usePreference<DeckOptions | null>(db, 'deck-options.' + deck, null)
-  const [options, change] = useState(() => optionsFor(db, deck))
+  const [stored, save] = usePreference<DeckOptions | null>(db, 'deck-options.' + deck, null)
+  const [options, change] = useState(() => ({
+    ...optionsFor(db, deck), timing: deck ? stored?.timing : undefined,
+  }))
+  const parent = timingSource(parentDeck(deck))
+  const inherited = parent?.timing ?? defaultTiming(db)
+  const timing = options.timing ?? inherited
   return (
     <Modal wide title={deck ? 'Opções de ' + deck : 'Opções de todos os baralhos'} close={close}>
       <form
@@ -132,7 +159,7 @@ function Options({
           </h3>
           <p>
             {deck
-              ? 'Ajuste o ritmo de estudo deste baralho.'
+              ? (stored?'Limites próprios deste baralho.':'Limites herdados. Ao salvar, este baralho passa a ter opções próprias.')
               : 'Estes limites valem para cada baralho que usa as opções padrão.'}
           </p>
           <div>
@@ -148,7 +175,7 @@ function Options({
                 <input
                   type="number"
                   min={0}
-                  max={99999}
+                  max={9999}
                   onInvalid={() => choose(0)}
                   value={options[key] ?? 0}
                   onFocus={(e) => e.target.select()}
@@ -157,10 +184,8 @@ function Options({
               </label>
             ))}
           </div>
-          <small>
-            Use zero para deixar um limite em aberto. A contagem diária de cada baralho recomeça à
-            meia-noite.
-          </small>
+          <p>Zero deixa o limite em aberto. A contagem recomeça à meia-noite.</p>
+          <ReviewWeek db={db} deck={deck}/>
         </section>
         <section hidden={pane !== 1}>
           <h3>
@@ -204,6 +229,7 @@ function Options({
                 <option value="risk">Risco de esquecimento</option>
                 <option value="oldest">Maior atraso</option>
                 <option value="weak">Menor estabilidade</option>
+                <option value="hard">Maior dificuldade</option>
               </select>
             </label>
             <label className="toggle">
@@ -246,6 +272,31 @@ function Options({
           </label>
         </section>
         <section hidden={pane !== 3}>
+          <h3><Brain/> Memória e agendamento</h3>
+          <div className="deck-target">
+            <strong>{timing.retention}%</strong>
+            <div><b>Meta de retenção</b>
+              <p>{options.timing?'Personalizada neste baralho':parent?'Herdada de '+parent.name:'Padrão geral'}</p>
+            </div>
+          </div>
+          {deck ? <label className="toggle">
+            <input type="checkbox" checked={!!options.timing}
+              onChange={e=>change({...options,timing:e.target.checked?{...inherited}:undefined})}/>
+            Personalizar agendamento deste baralho
+          </label> : <button type="button" className="secondary" onClick={()=>go('Configurações','review')}>
+            <Settings2/> Editar padrão geral
+          </button>}
+          <div className="deck-numbers">
+            {([['retention','Retenção (%)',75,98],['maximum','Máximo (dias)',1,36500],['retry','Após erro (min)',1,1440]] as const)
+              .map(([key,label,min,max])=><label key={key}>{label}
+                <input type="number" disabled={!options.timing} required min={min} max={max}
+                  value={timing[key] || ''} onFocus={e=>e.target.select()} onInvalid={()=>choose(3)}
+                  onChange={e=>change({...options,timing:{...timing,[key]:+e.target.value}})}/>
+              </label>)}
+          </div>
+          <small>Aumentar a retenção costuma exigir mais revisões. O limite em dias vale para acertos. Após um erro, o cartão volta no intervalo em minutos. As datas já gravadas são preservadas.</small>
+        </section>
+        <section hidden={pane !== 4}>
           <h3>
             <SlidersVertical /> Gerenciar baralho
           </h3>
@@ -277,7 +328,7 @@ function Options({
                 value=""
                 onChange={(e) => {
                   if (e.target.value) {
-                    change(optionsFor(db, e.target.value))
+                    change({...optionsFor(db, e.target.value), timing:timingSource(e.target.value)?.timing})
                     setCopied(e.target.value)
                   }
                 }}
@@ -302,7 +353,7 @@ function Options({
                 save(null)
                 close()
               } else {
-                change({ limit: 0 })
+                change({ limit: 0, timing: undefined })
                 setCopied('')
               }
             }}

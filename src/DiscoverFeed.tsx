@@ -5,17 +5,18 @@ import { identifyName, libraryTitle } from './identity'
 import { identify } from './dossier.js'
 import { type Services } from './ui'
 import { wake } from './processing'
-import { mangaFile, finishTransfer, downloads, mountDiscover, type Hub, type Item } from './mediaHub.js'
+import { taste, mangaFile, finishTransfer, downloads, mountDiscover, type Hub, type Item } from './mediaHub.js'
 
 export const enabled = (api: Services) =>
   !api.db.settings.some((s) => s.key === 'identifyOnline' && s.value === 'no')
 export function hub(api: Services, visit: (w: Work) => void): Hub {
   return {
+    profile:()=>taste(api.db.works,api.db.sessions),
     online: () => enabled(api),
     cover: (src) =>
       enabled(api) && /^https:\/\/(?:s4?\.anilist\.co|cdn\.jiten\.moe)\//.test(src) ? src : '',
     request: (op, args = {}) =>
-      call(['search', 'files', 'preview'].includes(op) ? 'jimaku' : 'stream', { op, ...args }),
+      call(op.startsWith('jimaku') || ['search', 'files', 'preview'].includes(op) ? 'jimaku' : 'stream', { op, ...args }),
     match: (item, n, season) =>
       api.db.works.find((w) => {
         if (!w.path || w.fileOnline === 0) return false

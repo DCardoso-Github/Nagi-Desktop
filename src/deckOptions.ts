@@ -1,6 +1,8 @@
 import { type Card, type Data } from './core'
 import { reviewQueue } from './reviewQueue'
+import type { DeckTiming } from './studySync'
 export type DeckOptions = {
+  timing?: DeckTiming
   limit: number
   writing?: boolean
   newDaily?: number
@@ -8,7 +10,7 @@ export type DeckOptions = {
   order?: 'due' | 'new' | 'mix'
   autoplay?: boolean
   newOrder?: 'old' | 'recent' | 'shuffle'
-  reviewOrder?: 'risk' | 'oldest' | 'weak'
+  reviewOrder?: 'risk' | 'oldest' | 'weak' | 'hard'
   burySiblings?: boolean
 }
 export function optionsFor(db: Data, name: string): DeckOptions {
@@ -74,8 +76,9 @@ export function scheduled(
     slots.set(c.deck,indices)
   })
   for (const [name,indices] of slots) {
-    const criterion=prefs.get(name)?.reviewOrder==='weak'?'stability':'due'
-    const ordered=indices.map(i=>due[i]).sort((a,b)=>a[criterion]-b[criterion])
+    const criterion=prefs.get(name)?.reviewOrder
+    const ordered=indices.map(i=>due[i]).sort((a,b)=>criterion==='hard'?(b.difficulty||0)-(a.difficulty||0):
+      criterion==='weak'?a.stability-b.stability:a.due-b.due)
     indices.forEach((slot,i)=>{due[slot]=ordered[i]})
   }
   const rank=(c:Card)=>{

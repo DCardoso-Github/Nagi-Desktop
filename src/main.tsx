@@ -8,7 +8,6 @@ import { installLeveling } from './leveling'
 import {SessionCorrection} from './SessionCorrection'
 import { DesktopUpdate, useDesktopUpdate } from './DesktopUpdate'
 import { ComponentManager } from './ComponentManager'
-import { ImmersionHistory } from './ImmersionHistory'
 import { readerOptions, ReaderWindow } from './ReaderWindow'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen, emitTo } from '@tauri-apps/api/event'
@@ -17,6 +16,7 @@ import { CardExplorer, type Location as CardLocation } from './CardExplorer'
 import { CardBrowser } from './CardBrowser'
 import { ReviewLookup } from './ReviewLookup'
 import { optionsFor, scheduled } from './deckOptions'
+import { defaultTiming, timingSource } from './deckTiming'
 import { collections, groupSummary } from './series'
 import { GroupDialog, type GroupTarget } from './GroupDialog'
 import { SlidersHorizontal, Search as SearchIcon } from 'lucide-react'
@@ -44,7 +44,7 @@ import { usePronunciation } from './usePronunciation'
 import { useEntry, VoicePicker } from './DictionaryEntry'
 import { Offline } from './Offline'
 import { Explorer, meta, sourceInfo } from './Catalog'
-import { SavedRules, Activity, Pronunciation, filtered, type Rules } from './StudyTools'
+import { SavedRules, Pronunciation, filtered, type Rules } from './StudyTools'
 import { deckGroups } from './deckGroups'
 import { Studio } from './Studio'
 import { Folders, FolderEdit, foldersOf } from './Folders'
@@ -142,10 +142,9 @@ import './cardWeb.css'
 import { AppearanceSettings } from './Appearance'
 import { LayoutGrid, List, PanelsTopLeft, DoorOpen, FolderSync } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { WorkPage, StudyCalendar, Decks, titleOf } from './Shelves'
-import { Goals } from './StudyPath'
+import { WorkPage, Decks, titleOf } from './Shelves'
 import { JlptProgress } from './JlptProgress'
-import { activity, setting } from './jlpt'
+import { setting } from './jlpt'
 import {CompareSubs} from './CompareSubs'
 import { createPortal } from 'react-dom'
 import { Home } from './Home'
@@ -181,7 +180,7 @@ import { PartEditor } from './PartEditor'
 import { partOf, type Series } from './series'
 import { VoicePanel } from './ui'
 import { BatchImport } from './ImportDialog'
-import { GraduationCap, Languages, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes, CalendarRange } from 'lucide-react'
+import { GraduationCap, Languages, ChartColumn, History as HistoryIcon, BookOpenCheck, Boxes } from 'lucide-react'
 import { SettingsNav, initialPanel, SchedulePanel, StoragePanel } from './ControlCenter'
 import { ContextMenu, openMenu } from './ContextMenu'
 import { RecycleBin } from './CardTrash'
@@ -194,6 +193,7 @@ import './stream.css'
 const primary = [
   ['Início', House, 'Ctrl 1'],
   ['Biblioteca', LibraryBig, 'Ctrl 2'],
+  ['Imersão', ChartColumn, 'Ctrl Shift I'],
   ['Descobrir', Compass, 'Ctrl 8'],
   ['Revisão', BookMarked, 'Ctrl 6'],
   ['Treinar', Headphones, 'Ctrl 7'],
@@ -622,7 +622,7 @@ function Sections({
   return (
     <div className="zone-tools section-switch">
       {tabs.map((title, n) => {
-        const Icon=(tabs[0]==='JLPT'?[GraduationCap,Languages,ChartColumn,CalendarRange,HistoryIcon]:[BookOpenCheck,Boxes])[n]
+        const Icon=(tabs[0]==='JLPT'?[GraduationCap,Languages]:[BookOpenCheck,Boxes])[n]
         return (
         <button key={title} aria-pressed={current === n} onClick={() => set(n)}>
           {Icon && <Icon/>}{title}
@@ -962,7 +962,7 @@ function Browse({
     }
     if (focus && item && review) {
       let alive = true
-      call<Next[]>('preview', { card: item.id })
+      call<Next[]>('preview', { card: item.id, timing: timingSource(item.deck)?.timing })
         .then((n) => {
           if (alive) preview(n)
         })
@@ -995,6 +995,7 @@ function Browse({
       const skill = grade === 1 ? await askSkill(item.term) : ''
       const saved = await call<SavedGrade | { repeat: true }>('grade', {
         grade, skill,
+        timing: timingSource(item.deck)?.timing,
         card: item.id,
         id: op.current,
         example: ex?.id,
@@ -1223,7 +1224,7 @@ function Browse({
           )}
           <Offline api={api} queue={queue} />
           <small>
-            {db.instant ? 'RWKV-Instant + FSRS-7' : 'FSRS-7'}{db.instant?.retention && ' · Retenção de ' + Math.round(100 * db.instant.retention) + '%'}
+            {db.instant ? 'RWKV-Instant + FSRS-7' : 'FSRS-7'}{deck && ' · Meta de retenção de ' + (timingSource(deck)?.timing.retention ?? defaultTiming(db).retention) + '%'}
           </small>
         </div>
       )}
@@ -1377,52 +1378,15 @@ function Browse({
     </>
   )
 }
-import { ExchangeButton } from './Exchange'
-function Progress({ api, db, log }: { api: Services; db: Data; log: (w: Work, s?: Session) => void }) {
-  const [goals, edit] = useState(false)
-  const { today, week, streak } = activity(db)
-  const mins = week.reduce((a, d) => a + d.minutes, 0)
+function Progress({ api, history }: { api: Services; history: () => void }) {
   const [panel, to] = useState(0)
   return (
     <>
-      <Sections tabs={['JLPT', 'Jōyō Kanji', 'Atividade', 'Calendário', 'Histórico de imersão']} current={panel} set={to} />
-      {panel < 2 && <JlptProgress key={panel} api={api} joyo={panel === 1}/>}
-      {panel === 2 && (
-        <div className="stack">
-          <div className="progress-strip">
-            <div>
-              <small>Imersão hoje</small>
-              <strong>
-                {today.minutes} / {setting(db, 'minutes', '30')} min
-              </strong>
-            </div>
-            <div>
-              <small>Últimos 7 dias</small>
-              <strong>
-                {mins} / {setting(db, 'learn:weekly', '210')} min
-              </strong>
-            </div>
-            <div>
-              <small>Revisões hoje</small>
-              <strong>{today.answers}</strong>
-            </div>
-            <div>
-              <small>Sequência</small>
-              <strong>
-                {streak} {streak === 1 ? 'dia' : 'dias'}
-              </strong>
-            </div>
-            <ExchangeButton api={api} history />
-            <button className="secondary" onClick={() => edit(true)}>
-              Editar metas
-            </button>
-          </div>
-          <Activity db={db} />
-          {goals && <Goals api={api} close={() => edit(false)} />}
-        </div>
-      )}
-      {panel === 3 && <StudyCalendar db={db} />}
-      {panel === 4 && <ImmersionHistory db={db} log={log} />}
+      <div className="line wrap spread">
+        <Sections tabs={['JLPT', 'Jōyō Kanji']} current={panel} set={to} />
+        <button className="textbtn" onClick={history}><HistoryIcon /> Histórico de imersão</button>
+      </div>
+      <JlptProgress key={panel} api={api} joyo={panel === 1}/>
     </>
   )
 }
@@ -1687,6 +1651,8 @@ function App() {
       void call('toolWindow',{page:n,seed:query}).catch(e=>msg(notifyError(e)))
       return
     }
+    if(n === 'Biblioteca' && query === 'collection:history')n='Imersão'
+    if(n === 'Progresso' && ['activity','calendar','history'].includes(query))n='Imersão'
     if (n === 'Biblioteca') {
       if (query === 'pastas' || query.startsWith('pasta:')) n = 'Pastas'
       if (query === 'frases' || query.startsWith('frases:')) n = 'Buscar frases'
@@ -1800,7 +1766,7 @@ function App() {
         w ||
         focus ||
         e.altKey ||
-        document.querySelector('[role=dialog]')
+        document.querySelector('[role=dialog]:not(dialog),dialog[open]')
       )
         return
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable=true]')) return
@@ -2022,7 +1988,6 @@ function App() {
               </button>
             </div>
           )}
-          {scope==='history' ? <Collection api={api} open={openDetail}/> :
           <HybridLibrary key={seed} api={folder||seed.startsWith('franchise:')?api:{...api,db:{...db,works:immersion}}} query={libraryQuery} change={setLibraryQuery} folder={folder}
             scopeControl={!folder && !seed.startsWith('franchise:') && <CollectionNav scope={scope} change={v=>go('Biblioteca','collection:'+v)}/>}
             manage={!folder && <><Playlists api={api}/><RefreshDossiers api={api}/></>}
@@ -2031,7 +1996,7 @@ function App() {
             visit={id=>go('Biblioteca','franchise:'+id)}
             back={()=>index?jump(index-1):go('Biblioteca')}
             menu={options} detail={openDetail} stage={stage} group={editGroup}
-            trash={()=>showBin('work')} add={adding} log={item=>record({w:item})}/>}
+            trash={()=>showBin('work')} add={adding} log={item=>record({w:item})}/>
         </>
       )}
     </>
@@ -2184,7 +2149,8 @@ function App() {
                 review={tab === 'Revisão'}
               />
             )}
-            {tab === 'Progresso' && <Progress api={api} db={db} log={(w, old) => record({ w, old })} />}
+            {tab === 'Imersão' && <Collection api={api} open={openDetail} resume={item=>stage(item,true)} seed={seed}/>}
+            {tab === 'Progresso' && <Progress api={api} history={()=>go('Imersão')} />}
             {tab === 'Configurações' && <Settings key={seed} api={api} seed={seed} update={update} />}
           </main>
         )}

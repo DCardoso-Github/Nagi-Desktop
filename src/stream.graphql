@@ -1,5 +1,6 @@
-query NagiReleases($season: MediaSeason!, $year: Int!, $now: Int!) {
-  season: Page(perPage:20) {
+query NagiReleases($season: MediaSeason!, $year: Int!, $now: Int!, $page: Int!) {
+  season: Page(page:$page,perPage:20) {
+    pageInfo { hasNextPage }
     media(type:ANIME, season:$season, seasonYear:$year, isAdult:false, sort:POPULARITY_DESC) { ...Work }
   }
   manga: Page(perPage:20) {

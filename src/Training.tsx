@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { ArrowLeft, ArrowRight, Headphones, Mic, PenLine, Sparkles, RotateCcw } from 'lucide-react'
 import { ListeningPractice } from './ListeningPractice'
 import { Reinforce } from './LibraryExamples'
-import { activities, lastPractice, remember, type Mode } from './practiceSession'
+import { activities, difficultClips, lastPractice, remember, type Mode } from './practiceSession'
 import { reviewPanel } from './plannerPanels'
 import { eligible } from './reviewQueue'
 import { url, num } from './core'
@@ -26,8 +26,11 @@ export function Training({
   const stats = useMemo(() => {
     if (current) return
     const active = new Set(db.cards.filter((c) => !c.suspended).map((c) => c.id))
+    const clips = db.examples.filter((e) => active.has(e.card) && e.voice && e.sentence.trim())
+    const difficult = difficultClips()
     return {
-      audio: db.examples.filter((e) => active.has(e.card) && e.voice && e.sentence.trim()).length,
+      audio: clips.length,
+      difficult: clips.filter(e => difficult.has(e.id)).length,
       errors: reinforcement(db.cards, db.reviews).length,
     }
   }, [db, current])
@@ -66,9 +69,9 @@ export function Training({
       </div>
     )
   return (
-    <section className="v1-hub">
+    <section className="v1-hub ear-hub">
       <div className="v1-row">
-        <p>Pratique no seu ritmo. Os intervalos dos cartões permanecem iguais.</p>
+        <p>Treine sem mudar os intervalos dos cartões.</p>
         {last && (
           <button className="secondary" onClick={() => go(last.mode)}>
             <RotateCcw /> Retomar {activities[last.mode][0].toLowerCase()}
@@ -98,6 +101,7 @@ export function Training({
                   : count
                     ? num(count) + (count === 1 ? ' frase com áudio' : ' frases com áudio')
                     : 'Usar uma frase avulsa'}
+                {key === 'listen' && !!stats!.difficult && (' · ' + num(stats!.difficult) + ' para repetir')}
               </small>
             </button>
           )

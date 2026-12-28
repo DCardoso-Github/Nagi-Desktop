@@ -13,6 +13,8 @@ export const stillOf = (w:Work,time:number) => call<string>('mpv',{ op:'frame',p
 function catalogApi(api: Services) {
   return {
     works: api.db.works,
+    settings: api.db.settings,
+    catalogCover:(url:string)=>online(api)?url:'',
     online: () => online(api),
     fetch: (q: object) => call('catalogDetail', q),
   }

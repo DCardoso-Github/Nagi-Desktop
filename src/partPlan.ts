@@ -1,4 +1,5 @@
 import { displayTitle, seriesTitle } from './seasonTitle'
+import { volumeFile } from './franchises.js'
 import { base, type Work } from './core'
 import { identifyName, libraryTitle, type Identity } from './identity'
 
@@ -25,6 +26,8 @@ export function decision(w: Work): PartPlan | undefined {
 }
 
 export function suggestPart(path: string, kind: string): PartPlan {
+  const book = kind === 'Novel' || kind === 'Mangá' ? volumeFile(path) : undefined
+  if (book?.number) return {title:book.title,axis:'volume',number:book.number,season:null}
   const raw = base(path).replace(/\.[^.]+$/, '')
   const folders = path.split(/[/\\]/).slice(0,-1)
   const directory = (folders.at(-1) || '').normalize('NFKC')

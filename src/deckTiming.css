@@ -1,0 +1,19 @@
+.deck-preferences .deck-week {
+  background: var(--n-low);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+.deck-week header, .deck-target {display:flex; align-items:center; gap:14px; flex-wrap:wrap}
+.deck-week header {justify-content:space-between; font-size:14px}
+.deck-week header span {font-size:13px; font-weight:650; color:var(--accent)}
+.deck-week ol {list-style:none; display:grid; padding:0; margin:16px 0 12px; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px}
+.deck-week li {min-width:0; display:grid; align-content:end; justify-items:center; gap:6px; font-size:12px; font-variant-numeric:tabular-nums}
+.deck-week li span {color:var(--dim)}
+.deck-week li i {width:55%; max-width:40px; background:color-mix(in srgb,var(--accent) 35%,var(--panel)); border-radius:8px}
+.deck-week li:first-child i {background:var(--accent)}
+.deck-preferences .deck-target {padding:15px 18px; background:var(--n-mark); border-radius:16px; overflow-wrap:anywhere}
+.deck-target strong {color:var(--accent); font-size:34px; letter-spacing:-.05em}
+.deck-preferences .deck-numbers {display:grid; grid-template-columns:repeat(auto-fit,minmax(124px,1fr)); gap:12px}
+.deck-preferences .deck-numbers label {align-content:end}
+.deck-preferences .deck-numbers input:disabled {opacity:.66}

@@ -41,7 +41,22 @@ function pump(){
     task.run().finally(()=>{active--;pump()})
   }
 }
-// Decode only visible tiles. An unseen episode never supplies a frame unless spoilers are enabled.
+// Limit decoding to visible tiles and skip chapter ranges used by opening/ending sequences.
+export function stillTime(work, fallback = 0) {
+  let timing
+  try { timing = JSON.parse(localStorage.getItem('nagi:op-ed:2:'+work.id)) } catch {}
+  const duration = Number(work.playback?.duration) || Number(timing?.duration) || Number(fallback)
+  if (!(duration>0)) return 0
+  const avoid = (Array.isArray(timing?.marks) ? timing.marks : [])
+    .filter(m=>['op','ed','intro','recap','preview'].includes(m?.type))
+  const part = Number(episode(work).part) || 0
+  for (const ratio of [.32 + (part % 8)/100, .4, .3, .49, .57, .65, .24]) {
+    const t=Math.floor(duration*ratio)
+    if(!avoid.some(m=>t>=m.start-1 && t<=m.end+1))return t
+  }
+  return Math.floor(duration*.35)
+}
+
 export function paintStills(root,works,fetchFrame){
   if(!fetchFrame || !globalThis.IntersectionObserver)return ()=>{}
   const observer=new IntersectionObserver(entries=>{
@@ -51,7 +66,7 @@ export function paintStills(root,works,fetchFrame){
       const el=target.querySelector('img[data-still]')
       if(!el)continue
       const work=works[+el.dataset.still]
-      if(!work || !work.path || work.remote || work.kind!=='Vídeo')continue
+      if(!work || !work.path || work.remote || !['Vídeo','Anime','Série','Filme'].includes(work.kind))continue
       const time=+el.dataset.time || 0
       const key=JSON.stringify([work.id,work.fileRevision||work.path,time])
       pending.push({el,async run(){
@@ -63,6 +78,7 @@ export function paintStills(root,works,fetchFrame){
             if(seen.size>64)seen.delete(seen.keys().next().value)
           }
           const src=await frame
+          if(!src)seen.delete(key)
           if(el.isConnected && src)el.src=src
         }catch{seen.delete(key)}
       }})

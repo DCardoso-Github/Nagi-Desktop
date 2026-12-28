@@ -304,7 +304,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
             "settings": rows(&c,"SELECT key,value FROM settings WHERE key LIKE 'study:v%' OR key='jlpt.target'",[])?
         }),
         "readerStudyIndex" => reader::study_index(&c)?,
-        "homeSummary" => data::home_summary(&c)?,
+        "homeSummary" => data::home_with_targets(&c, &p["targets"])?,
         "instant" => review::queue(&c),
         "addWork" => data::add_work(&mut c, p)?,
         "collectionV2" => collection_v2::save(&mut c, p)?,
@@ -320,7 +320,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "recoverExampleAudio" => data::recover_audio(root,&mut c,p)?,
         "capture" => data::capture(root, &mut c, p)?,
         "captureDetails" => capture::details(&c, p)?,
-        "preview" => review::next(&c, required(p, "card")?, stamp())?,
+        "preview" => review::preview(&c, required(p, "card")?, stamp(), &p["timing"])?,
         "grade" => review::grade(&mut c, p)?,
         "trash" => data::trash(&mut c, p)?,
         "recycleList" => recycle::all(&c)?,

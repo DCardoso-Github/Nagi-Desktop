@@ -47,7 +47,7 @@ export function Navigation({items, active, compact, bin, help}: Props) {
   return <nav id="primary-menu" aria-label="Menu principal" className="n-navigation" data-compact={compact}>
     <div className="n-nav-section" role="group" aria-label="Coleção">
       <strong aria-hidden>Coleção</strong>
-      {items.filter(x => ['Início','Biblioteca','Descobrir'].includes(x.name)).map(link)}
+      {items.filter(x => ['Início','Biblioteca','Imersão','Descobrir'].includes(x.name)).map(link)}
     </div>
     <div className="n-nav-section" role="group" aria-label="Estudo">
       <strong aria-hidden>Estudo</strong>

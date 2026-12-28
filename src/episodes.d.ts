@@ -4,3 +4,5 @@ export function paintStills(
   works: Work[],
   fetchFrame: (work: Work, time: number) => Promise<string>,
 ): () => void
+
+export function stillTime(work: import('./core').Work, fallback?:number): number

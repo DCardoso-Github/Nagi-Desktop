@@ -86,7 +86,7 @@ export function LibraryQueue({api,state,reload,hardware,acceleration,device,busy
       </div>
       <div className="queue-device">
         <span>{!state?'Consultando fila…':state.paused?(jobs.some(j=>j.state==='running')?'Pausando após a etapa atual':'Fila pausada'):
-          jobs.filter(j=>j.state==='done').length+' de '+jobs.length+' tarefas concluídas'}
+          expanded?'':jobs.filter(j=>j.state==='done').length+' de '+jobs.length+' tarefas concluídas'}
           {issues>0&&' · '+issues+' para conferir'}
         </span>
         <button className="textbtn" onClick={hardware} disabled={busy} title={device||'Configurar processamento local'}>

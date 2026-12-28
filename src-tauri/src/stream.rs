@@ -15,9 +15,14 @@ pub(super) fn run(p: &Value) -> Result<Value> {
     match required(p, "op")? {
         "feed" => {
             let now = chrono::Utc::now() + chrono::Duration::hours(9);
-            let season = ["WINTER", "SPRING", "SUMMER", "FALL"][(now.month0() / 3) as usize];
+            let seasons = ["WINTER", "SPRING", "SUMMER", "FALL"];
+            let season = p["season"].as_str().unwrap_or(seasons[(now.month0()/3) as usize]);
+            let year = p["year"].as_i64().unwrap_or(i64::from(now.year()));
+            let page = p["page"].as_i64().unwrap_or(1);
+            ensure!(seasons.contains(&season) && (1917..=i64::from(now.year()+2)).contains(&year)
+                && (1..=200).contains(&page), "Confira o ano e a temporada.");
             let body = json!({"query":include_str!("../../src/stream.graphql"),
-                "variables":{"season":season,"year":now.year(),"now":stamp()/1000}});
+                "variables":{"season":season,"year":year,"page":page,"now":stamp()/1000}});
             let reply: Value =
                 serde_json::from_slice(&catalog::fetch("https://graphql.anilist.co", Some(body))?)?;
             ensure!(reply["data"].is_object(), "O AniList está indisponível.");

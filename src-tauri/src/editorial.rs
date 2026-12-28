@@ -3,6 +3,7 @@
 use super::*;
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use std::collections::BTreeSet;
+pub(crate) mod navigation;
 
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS editorial_groups(
@@ -93,6 +94,7 @@ pub fn save(c: &mut Connection, p: &Value) -> Result<Value> {
     }
     for id in previous.union(&selected) {
         tx.execute("DELETE FROM editorial_members WHERE work=? AND scope=?",params![id,scope])?;
+        navigation::clear_link(&tx, id, scope)?;
         if selected.contains(id) {
             tx.execute("INSERT INTO editorial_members(work,scope,group_id) VALUES(?,?,?)",params![id,scope,key])?;
         }

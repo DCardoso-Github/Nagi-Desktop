@@ -107,7 +107,7 @@ export function SchedulePanel({ api }: { api: Services }) {
     <h2><Brain /> Memória e agendamento</h2>
     <div className="plan-banner">
       <strong>{config.retention}%</strong>
-      <div><b>FSRS-7 · RWKV-Instant</b><small>Meta de retenção para todos os baralhos</small></div>
+      <div><b>FSRS-7 · RWKV-Instant</b><small>Meta padrão para baralhos sem ajuste próprio</small></div>
     </div>
     <label className="answer-count"><b>Botões de resposta</b>
       <small>Use as teclas numéricas na ordem dos botões. O treino livre continua com duas respostas.</small>

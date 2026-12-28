@@ -8,6 +8,8 @@ export function mountDossier(
   node: HTMLElement,
   api: Api & {
     work: Work
+    settings?:import('./core').Data['settings']
+    catalogCover?:(url:string)=>string
     play: (w: Work) => void
     choose: (w: Work) => void
     frame?: (w:Work,time:number)=>Promise<string>

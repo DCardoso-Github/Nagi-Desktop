@@ -49,6 +49,10 @@ fn details(db: &Connection, id: &str) -> Result<Value> {
         FROM works w LEFT JOIN tracking t ON w.id=t.work LEFT JOIN catalog c ON w.id=c.work LEFT JOIN identifications i ON w.id=i.work WHERE w.id=?",[id])?[0].take();
     let tracking = fields(&row, &["units", "total", "unit", "rating", "notes"]);
     let mut data = json!({});
+    let story = crate::editorial::navigation::hint(db, id)?;
+    if story.is_object() {
+        data["story"] = story;
+    }
     if tracking != json!({}) {
         data["tracking"] = tracking;
     }
@@ -90,6 +94,7 @@ fn marks(db: &Connection, id: &str) -> Result<Value> {
         .unwrap_or(Value::Null))
 }
 fn install(db: &Connection, id: &str, v: &Value) -> Result<()> {
+    crate::editorial::navigation::receive(db, id, &v["story"])?;
     let t = &v["tracking"];
     if t.is_object() {
         db.execute("INSERT OR REPLACE INTO tracking(work,units,total,unit,rating,notes) VALUES(?,?,?,?,?,?)",

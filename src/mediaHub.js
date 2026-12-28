@@ -1,5 +1,5 @@
 import { visualFacts, genreName, glyph } from './dossierView.js'
-import { offline } from './dossier.js'
+import { offline, identify } from './dossier.js'
 
 const feedKey = 'nagi-discover-v1',
   listKey = 'nagi-watchlist-v1'
@@ -228,7 +228,7 @@ function row(title, items, api, itemsById, landscape = false, category='') {
   if (!items.length) return ''
   return (
     '<section class="hub-band" data-band="'+category+'"><div class="hub-row-title"><h2>' +
-    glyph(({saved:'bookmark',season:'date',recent:'clock',manga:'trend'})[category])+
+    glyph(({saved:'bookmark',season:'date',recent:'clock',manga:'trend',recommended:'star'})[category])+
     esc(title) +
     '</h2><div>' +
     more('prev', glyph('left'), 'hub-skip') +
@@ -292,20 +292,67 @@ function bindRows(root, items, api, changed) {
       })
   }
 }
+const quarters=['WINTER','SPRING','SUMMER','FALL']
+const months=['Inverno','Primavera','Verão','Outono']
+export function periodAt(ms=Date.now()){
+  const d=new Date(ms+9*3600000)
+  return d.getUTCFullYear()*4+Math.floor(d.getUTCMonth()/3)
+}
+export function seasonQuery(period,page=1){
+  return {year:Math.floor(period/4),season:quarters[period%4],page}
+}
+export function taste(works,sessions){
+  const seen=new Set(sessions.filter(x=>!x.manual||x.seconds>0).map(x=>x.work))
+  const weights=new Map(), keys=new Set()
+  for(const w of works){
+    if(!seen.has(w.id))continue
+    const {key,base}=identify(w)
+    if(key&&keys.has(key))continue
+    if(key)keys.add(key)
+    const tags=Array.isArray(base.genres)?base.genres:String(base.genres||'').split(/[,·|]/)
+    for(const g of tags.map(s=>String(s?.name||s).trim()).filter(Boolean))weights.set(g,(weights.get(g)||0)+1)
+  }
+  return {weights,keys}
+}
+function seasonControls(period,today){
+  const {year}=seasonQuery(period),last=Math.floor(today/4)+2
+  return '<div class="hub-period"><button type="button" data-hub="prevSeason" aria-label="Estação anterior" '+(period===1917*4?'disabled':'')+'>'+glyph('left')+'</button>'+
+    '<div class="hub-quarters" role="group" aria-label="Temporadas do ano">'+months.map((m,i)=>'<button type="button" data-quarter="'+i+'" aria-pressed="'+(i===period%4)+'">'+m+'</button>').join('')+'</div>'+
+    '<select aria-label="Estação do anime">'+months.map((m,i)=>'<option value="'+i+'" '+(i===period%4?'selected':'')+'>'+m+'</option>').join('')+'</select>'+
+    '<select aria-label="Ano do anime">'+Array.from({length:last-1916},(_,i)=>'<option '+(last-i===year?'selected':'')+'>'+(last-i)+'</option>').join('')+'</select>'+
+    '<button type="button" data-hub="nextSeason" aria-label="Próxima estação" '+(period===last*4+3?'disabled':'')+'>'+glyph('right')+'</button>'+
+    (period!==today?more('today','Atual'):'')+'</div>'
+}
 export function mountDiscover(root, api) {
+  const today=periodAt(), profile=api.profile?.() || taste([],[])
+  let period=today, serial=0
+  try {
+    const last=Number(sessionStorage.getItem(feedKey+'-period'))
+    if(Number.isInteger(last)&&last>=1917*4&&last<=Math.floor(today/4)*4+11)period=last
+  }catch{}
+  const keyFor=()=>period===today?feedKey:feedKey+':'+period
+  function stored(){
+    const c=read(keyFor(),null)
+    return Array.isArray(c?.rows?.season)&&(c.period??periodAt(c.at))===period?c:null
+  }
   let alive = true,
     loading = false,
     error = false,
-    cache = read(feedKey, null),
+    cache = stored(),
     index = 0, category='all', genre=''
-  if (!cache?.rows?.season?.length) cache = null
   function draw() {
     if (!alive) return
     const saved = savedWorks(),
       items = []
     const rows = cache?.rows || { season: [], recent: [], manga: [] }
-    const groups={saved,season:rows.season,recent:rows.recent,manga:rows.manga}
+    const fromList=!profile.weights.size
+    const weights=fromList?new Map(saved.flatMap(w=>(w.genres||[]).map(g=>[g,1]))):profile.weights
+    const score=w=>(w.genres||[]).reduce((a,g)=>a+(weights.get(g)||0),0)
+    const recommended=[...new Map([...rows.season,...rows.manga,...rows.recent].map(w=>[w.key,w])).values()]
+      .filter(w=>!profile.keys.has(w.key)&&!saved.some(s=>s.key===w.key)&&score(w)>0).sort((a,b)=>score(b)-score(a))
+    const groups={saved,season:rows.season,recent:rows.recent,manga:rows.manga,recommended}
     const choices=[['all','grid','Tudo'],['season','film','Animes'],['recent','clock','Episódios'],['manga','book','Mangás'],['saved','bookmark','Ver depois']]
+    if(recommended.length||category==='recommended')choices.splice(1,0,['recommended','star','Para você'])
     const pool=category==='all'?Object.values(groups).flat():groups[category]
     const genres=[...new Set(pool.flatMap(w=>w.genres||[]))].sort((x,y)=>String(genreName(x)).localeCompare(String(genreName(y)),'pt-BR'))
     const include=w=>!genre||w.genres?.includes(genre)
@@ -315,6 +362,7 @@ export function mountDiscover(root, api) {
     const scroll = new Map([...root.querySelectorAll('.hub-strip')].map(n=>[n.closest('section').dataset.band,n.scrollLeft]))
     const railScroll=root.querySelector('.hub-filters nav')?.scrollLeft||0
     root.innerHTML =
+      ((category==='all'||category==='season')?seasonControls(period,today):'')+
       (current
         ? backdrop(
             current,
@@ -350,7 +398,9 @@ export function mountDiscover(root, api) {
       (genres.length || genre ? '<select aria-label="Filtrar por gênero"><option value="">Todos os gêneros</option>'+
         genres.map(g=>'<option value="'+esc(g)+'" '+(genre===g?'selected':'')+'>'+esc(genreName(g))+'</option>').join('')+'</select>':'')+'</div>'+
       band('saved','Ver depois')+
-      band('season','Animes da temporada · '+seasonAt(cache?.at||Date.now()))+
+      band('season','Animes da temporada · '+months[period%4]+' '+Math.floor(period/4))+
+      (cache?.more&&!loading&&(category==='all'||category==='season')?more('more','Mais animes','hub-load'):'')+
+      (category==='recommended'?band('recommended',fromList?'Com base na lista Ver depois':'Com base nos gêneros do seu histórico'):'')+
       band('recent','Últimos episódios exibidos')+
       band('manga','Mangás em alta')+
       (!items.length && (cache||category==='saved') ? '<div class="hub-empty">'+glyph('bookmark')+
@@ -376,8 +426,14 @@ export function mountDiscover(root, api) {
       resetFilters()
       root.querySelector('.hub-filters select')?.focus({preventScroll:true})
     }
+    for(const button of root.querySelectorAll('[data-quarter]'))button.onclick=()=>navigate(period-period%4+Number(button.dataset.quarter))
+    for(const field of root.querySelectorAll('.hub-period select'))field.onchange=()=>{
+      const [quarter,year]=root.querySelectorAll('.hub-period select')
+      navigate(+year.value*4+Number(quarter.value))
+    }
     const controls = {
-      refresh: refresh,
+      prevSeason:()=>navigate(period-1), nextSeason:()=>navigate(period+1), today:()=>navigate(today),
+      more:()=>refresh(true), refresh:()=>refresh(),
       open: () => showTitle(current, api, draw),
       watch: () => toggle(current, draw, root.querySelector('.hub-stamp span')),
       advance: () => {
@@ -398,32 +454,59 @@ export function mountDiscover(root, api) {
       }
     }
   }
-  async function refresh() {
-    if (loading) return
-    loading = true
-    error = false
+  function navigate(to){
+    if(to===period)return
+    serial++
+    period=to
+    try{sessionStorage.setItem(feedKey+'-period',String(period))}catch{}
+    index=0
+    genre=''
+    loading=error=false
+    cache=stored()
+    loadPeriod()
+    root.querySelectorAll('.hub-strip').forEach(n=>n.scrollLeft=0)
+  }
+  async function refresh(append=false) {
+    if(loading)return
+    const ticket=++serial,page=append?(cache?.page||1)+1:1
+    loading=true
+    error=false
     draw()
-    try {
-      const data = await api.request('feed')
-      if (!alive) return
-      const at = Date.now(),
-        rows = sections(data, at)
-      if (!rows.season.length) throw Error()
-      cache = { at, rows }
-      index = 0
-      try {
-        localStorage.setItem(feedKey, JSON.stringify(cache))
-      } catch {}
-    } catch {
-      error = true
-    } finally {
-      loading = false
-      draw()
+    try{
+      if(!api.online())throw Error()
+      const data=await api.request('feed',seasonQuery(period,page))
+      if(!alive||ticket!==serial)return
+      if(!Array.isArray(data?.season?.media))throw Error()
+      const at=Date.now(),rows=sections(data,at)
+      if(append){
+        const found=new Set(cache.rows.season.map(w=>w.key))
+        rows.season=[...cache.rows.season,...rows.season.filter(w=>!found.has(w.key))]
+      }
+      cache={period,page,at,rows,more:page<200&&!!data.season.pageInfo?.hasNextPage}
+      if(!append)index=0
+      try{
+        const key=keyFor()
+        if(key!==feedKey){
+          const recent=[key,...read(feedKey+'-keys',[]).filter(k=>k!==key&&/^nagi-discover-v1:\d+$/.test(k))]
+          recent.slice(6).forEach(k=>localStorage.removeItem(k))
+          localStorage.setItem(feedKey+'-keys',JSON.stringify(recent.slice(0,6)))
+        }
+        localStorage.setItem(key,JSON.stringify(cache))
+      }catch{}
+    }catch{
+      if(ticket===serial)error=true
+    }finally{
+      if(ticket===serial){
+        loading=false
+        draw()
+      }
     }
   }
-  if (!cache || Date.now() - cache.at > 30 * 60000 || seasonAt(cache.at) !== seasonAt(Date.now()))
-    void refresh()
-  else draw()
+  function loadPeriod(){
+    if(!cache||Date.now()-cache.at>30*60000)void refresh()
+    else draw()
+  }
+  loadPeriod()
   const changed = () => draw()
   window.addEventListener('nagi-list', changed)
   return () => {
@@ -639,7 +722,7 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     (manga?'':'<section class="hub-sub"><h3>Legendas japonesas · Jimaku</h3><div class="hub-actions"><input type="password" maxlength="511" autocomplete="off" aria-label="Chave do Jimaku" placeholder="Chave pessoal do Jimaku">' +
     more('subs', 'Buscar legendas') +
     '</div>' +
-    '<small>A chave é usada apenas nesta janela.</small><div class="hub-files" aria-live="polite"></div></section>') +
+    '<div class="hub-actions hub-key"><small role="status"></small>'+more('saveKey','Salvar neste aparelho')+more('forgetKey','Apagar chave')+'</div><div class="hub-files" aria-live="polite"></div></section>') +
     '<footer class="hub-actions"><span role="status">Já terminou o download?</span>' +
     more('import', 'Importar na biblioteca', 'main') +
     '</footer></div></div>'
@@ -774,6 +857,41 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     mode(false)
     num.focus()
   }
+  let savedKey=false,keyEpoch=0
+  if(!manga){
+    const field=find('input[type=password]'),message=find('.hub-key small'),save=control('saveKey'),forget=control('forgetKey')
+    function keyState(){
+      message.textContent=savedKey?'Chave salva neste aparelho.':'Sem salvar, a chave vale só nesta janela.'
+      field.placeholder=savedKey?'Digite outra chave para substituir':'Chave pessoal do Jimaku'
+      save.textContent=savedKey?'Substituir chave':'Salvar neste aparelho'
+      forget.hidden=!savedKey
+      save.disabled=!field.value.trim()
+    }
+    async function changeKey(op){
+      const id=++keyEpoch
+      if(op!=='jimakuStatus'){
+        subSerial++
+        field.disabled=save.disabled=forget.disabled=true
+        files.replaceChildren()
+      }
+      try{
+        const response=await api.request(op,op==='jimakuSave'?{key:field.value.trim()}:{})
+        if(id!==keyEpoch)return
+        savedKey=response?.saved===true
+        if(op!=='jimakuStatus')field.value=''
+        keyState()
+      }catch{
+        if(id===keyEpoch)message.textContent='Não foi possível acessar a chave salva neste aparelho.'
+      }finally{
+        if(id===keyEpoch){field.disabled=forget.disabled=false;save.disabled=!field.value.trim()}
+      }
+    }
+    field.oninput=()=>{save.disabled=!field.value.trim()}
+    save.onclick=()=>changeKey('jimakuSave')
+    forget.onclick=()=>changeKey('jimakuClear')
+    keyState()
+    void changeKey('jimakuStatus')
+  }
   async function jimaku(op = 'search', args = {}) {
     if (!allowed()) {
       files.textContent = disabled
@@ -781,14 +899,14 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     }
     if (!form.reportValidity()) return
     const key = find('input[type=password]').value.trim()
-    if (!key) {
+    if (!key&&!savedKey) {
       files.textContent = 'Informe a chave da sua conta Jimaku.'
       return
     }
     const ticket = ++subSerial
     files.textContent = 'Consultando o Jimaku…'
     try {
-      const rows = await api.request(op, { ...args, key, query: title.value.trim(), episode: ep() })
+      const rows = await api.request(op, { ...args, key:op==='preview'?'':key, query: title.value.trim(), episode: ep() })
       if (ticket !== subSerial || !d.open) return
       if (op === 'preview') {
         if (!rows.path) throw Error()

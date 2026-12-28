@@ -37,6 +37,7 @@ export function mountCollection(root,api,state={}){
   const conflict=w=>sameName.get(w.title.normalize('NFKC').trim())>1
   const dialog=document.createElement('dialog')
   dialog.className='cv cv-dialog'
+  dialog.setAttribute('role','dialog')
   root.classList.add('cv')
   root.append(dialog)
   const section=document.createElement('section')
@@ -218,7 +219,7 @@ export function mountCollection(root,api,state={}){
   function render(){
     const mode=state.mode||'Estante'
     const listKeys=[...new Set(works.flatMap(w=>split(w.personal.lists)))]
-    const tabNames=['Estante','Diário','Calendário']
+    const tabNames=api.embedded?[]:['Estante','Diário','Calendário']
     section.innerHTML='<div class="cv-row cv-between"><div class="cv-tabs">'+tabNames.map((t,i)=>action('tab'+i,t,mode===t?'is-current':'')).join('')+'</div>'+
       action('new','＋ Registrar sem arquivo','cv-main')+'</div>'+
       '<div class="cv-filterbar">'+input('search','Buscar',state.search,'type="search" placeholder="Título, etiqueta ou nota"')+
@@ -236,13 +237,13 @@ export function mountCollection(root,api,state={}){
   }
   function draw(){
     const content=el('.cv-content'),mode=state.mode||'Estante'
-    const dated=sessions.filter(s=>(!state.year||s.day.startsWith(state.year))&&(!state.month||s.day.slice(5,7)===state.month))
+    const dated=sessions.filter(s=>(!api.fromDay||s.day>=api.fromDay)&&(!state.year||s.day.startsWith(state.year))&&(!state.month||s.day.slice(5,7)===state.month))
     const ids=new Set(dated.map(s=>s.work))
     const filtered=works.filter(w=>{
       const p=w.personal
       return (!state.search||[w.title,p.tags,p.notes,p.lists].join(' ').toLowerCase().includes(state.search.trim().toLowerCase()))
         && (!state.status||w.status===state.status) && (!state.kind||w.kind===state.kind)
-        && (!state.level||p.level===state.level) && ((!state.year&&!state.month)||ids.has(w.id))
+        && (!state.level||p.level===state.level) && ((!state.year&&!state.month&&!api.fromDay)||ids.has(w.id))
         && (!state.list || (state.list==='*'?p.favorite:state.list==='!'?w.archived:state.list==='?'?conflict(w)||w.personal.linkTo:split(p.lists).includes(state.list)))
     }).sort((a,b)=>(b.lastDay||'').localeCompare(a.lastDay||'')||b.changed-a.changed)
     const shown=new Set(filtered.map(w=>w.id))
@@ -269,12 +270,21 @@ export function mountCollection(root,api,state={}){
         if(!days.has(d))days.set(d,[])
         days.get(d).push(i)
       })
-      content.innerHTML=Array.from(months,([m,days],idx)=>{
+      content.innerHTML=Array.from(months,([m,days])=>{
         const [y,n]=m.split('-').map(Number)
-        const date=new Date(y,n-1,1)
-        return '<article><h3>'+date.toLocaleString('pt-BR',{month:'long',year:'numeric'})+'</h3><div class="cv-days">'+
-          [...'DSTQQSS'].map(d=>'<small>'+d+'</small>').join('')+'<span></span>'.repeat(date.getDay())+
-          Array.from({length:new Date(y,n,0).getDate()},(_,i)=>days.has(i+1)?'<button type="button" aria-label="Dia '+(i+1)+' · '+days.get(i+1).length+' registros" data-day="'+days.get(i+1).join(',')+'">'+(i+1)+'</button>':'<span>'+(i+1)+'</span>').join('')+'</div><div class="cv-date-rows">'+(idx?'':days.values().next().value.map(i=>line(rows[i],i)).join(''))+'</div></article>'
+        const month=new Date(y,n-1,1)
+        const latest=Math.max(...days.keys())
+        const title=month.toLocaleString('pt-BR',{month:'long',year:'numeric'})
+        const summary=metric(totals([...days.values()].flat().map(i=>rows[i])))
+        const grid=Array.from({length:new Date(y,n,0).getDate()},(_,i)=>{
+          const d=i+1, ids=days.get(d)
+          if(!ids)return '<span>'+d+'</span>'
+          const label='Dia '+d+' · '+ids.length+(ids.length===1?' registro':' registros')+' · '+metric(totals(ids.map(j=>rows[j])))
+          return '<button type="button" title="'+label+'" aria-label="'+label+'" aria-pressed="'+(d===latest)+'" data-day="'+ids.join(',')+'">'+d+'</button>'
+        }).join('')
+        return '<article><h3>'+title+'</h3><small>'+days.size+(days.size===1?' dia':' dias')+' · '+summary+'</small><div class="cv-days">'+
+          [...'DSTQQSS'].map(d=>'<small>'+d+'</small>').join('')+'<span></span>'.repeat(month.getDay())+grid+'</div>'+
+          '<div class="cv-date-rows" aria-live="polite">'+days.get(latest).map(i=>line(rows[i],i)).join('')+'</div></article>'
       }).join('')
     }else content.innerHTML=mode==='Estante'?filtered.map(card).join(''):rows.map(line).join('')
     if(!content.children.length)content.innerHTML='<div class="cv-empty"><b>'+(!works.length?'Sua estante começa aqui':'Nenhum registro para exibir')+'</b><small>Registre uma obra sem arquivo ou ajuste os filtros da coleção.</small></div>'
@@ -284,7 +294,11 @@ export function mountCollection(root,api,state={}){
       const {index,log,day}=b.dataset
       if(index!=null)profile(filtered[index])
       if(log!=null)entry(byId.get(rows[log].work),rows[log])
-      if(day)el('.cv-date-rows',b.closest('article')).innerHTML=day.split(',').map(i=>line(rows[i],i)).join('')
+      if(day){
+        const month=b.closest('article')
+        month.querySelectorAll('[data-day]').forEach(d=>d.setAttribute('aria-pressed',String(d===b)))
+        el('.cv-date-rows',month).innerHTML=day.split(',').map(i=>line(rows[i],i)).join('')
+      }
     }
   }
   if(api.edit)entry(byId.get(api.edit.work),api.edit)

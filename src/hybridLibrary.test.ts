@@ -18,7 +18,7 @@ const book = (id: string, fields: Partial<Work> = {}): Work => ({
   ...fields,
 })
 
-it('reúne só os vínculos explícitos, sem compartilhar a posição', () => {
+it('mostra cada formato da franquia em sua capa sem compartilhar a posição', () => {
   const works = [
     book('m1', { position: 42 }),
     book('a1', { kind: 'Anime', position: 735 }),
@@ -28,13 +28,14 @@ it('reúne só os vínculos explícitos, sem compartilhar a posição', () => {
   const all = queryLibrary(index, libraryDefaults)
   expect(libraryRows(all, false)).toHaveLength(3)
   const rows = libraryRows(all, true)
-  expect(rows).toHaveLength(2)
+  expect(rows).toHaveLength(3)
   expect(
     rows
-      .find((r) => r.franchise)
-      ?.entries.map((s) => s.resume.position)
+      .filter((r) => r.franchise)
+      .flatMap(r=>r.entries.map(s=>s.resume.position))
       .sort(),
   ).toEqual([42, 735])
+  expect(rows.filter(r=>r.shortcut)).toHaveLength(1)
   expect(queryLibrary(index, { ...libraryDefaults, q: 'Medalist' })).toHaveLength(2)
   expect(groupSummary([works[1], works[1]])).toBe('2 episódios')
 })

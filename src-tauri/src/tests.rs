@@ -1165,6 +1165,27 @@ fn multiple_captions_edit_and_schedule_are_transactional() -> Result<()> {
 }
 
 #[test]
+fn deck_timing_applies_only_to_new_answers() -> Result<()> {
+    let root = sandbox()?;
+    let mut db = data::open(&root)?;
+    let item = data::capture(&root, &mut db, &capture())?;
+    let card = required(&item, "card")?;
+    let custom = json!({"retention":95,"retry":12,"maximum":1});
+    let prev = review::preview(&db, card, stamp(), &custom)?;
+    assert_eq!(prev[0]["delay"], 720_000);
+    assert_eq!(prev[1]["delay"], 86_400_000);
+    assert_eq!(review::next(&db, card, stamp())?[0]["delay"], 60_000);
+    let result = review::grade(&mut db, &json!({
+        "id":"one","card":card,"timing":custom,"reps":0,"grade":1
+    }))?;
+    let due = result["due"].as_i64().unwrap();
+    assert_eq!(due-result["stamp"].as_i64().unwrap(), 720_000);
+    review::replay(&db, card)?;
+    assert_eq!(db.query_row("SELECT due FROM cards WHERE id=?", [card], |r| r.get::<_,i64>(0))?, due);
+    Ok(())
+}
+
+#[test]
 fn four_grades_replay_when_binary_is_restored() -> Result<()> {
     let root=sandbox()?;
     let mut db=data::open(&root)?;

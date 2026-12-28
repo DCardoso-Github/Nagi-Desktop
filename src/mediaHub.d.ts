@@ -1,7 +1,9 @@
 import type { Work } from './core'
 import type { Candidate } from './identity'
 export type Item = Candidate & { mangaUnit?: 'volume'|'chapter'; episode?: number; seasonNumber?: number }
+export function taste(works: Work[], sessions: import('./core').Data['sessions']): {weights: Map<string,number>; keys:Set<string>}
 export type Hub = {
+  profile:()=>ReturnType<typeof taste>
   cover: (url: string) => string
   online: () => boolean
   request: (op: string, args?: Record<string, unknown>) => Promise<unknown>

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { BookOpen, Check, Search, Play, Subtitles, Bookmark, ArrowLeftRight, ChevronRight } from 'lucide-react'
 import { call, notifyError, time, parseSubs, type Capture, type Cue, type Work } from './core'
 import { CaptureDialog, type Services } from './ui'
@@ -30,6 +30,10 @@ export function videoId(value: string) {
 }
 export function Online({ api, go }: { api: Services; go: (section: string) => void }) {
   const [tab, select] = useState('Jimaku')
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    void call<{saved:boolean}>('jimaku',{op:'jimakuStatus'}).then(r=>setSaved(!!r?.saved)).catch(()=>{})
+  }, [])
   const [token, auth] = useState(''),
     [query, search] = useState(''),
     [episode, number] = useState('')
@@ -171,19 +175,25 @@ export function Online({ api, go }: { api: Services; go: (section: string) => vo
               </label>
             </div>
             <label>
-              Chave pessoal do Jimaku
-              <input
-                type="password"
-                autoComplete="off"
-                value={token}
-                onChange={(e) => auth(e.target.value)}
-              />
+              {saved ? 'Chave salva neste aparelho' : 'Chave pessoal do Jimaku'}
+              <input type="password" maxLength={511} autoComplete="off" value={token}
+                placeholder={saved?'Digite uma nova chave para substituir':''}
+                onChange={(e) => auth(e.target.value)} />
             </label>
-            <small>
-              O título e o episódio são enviados ao Jimaku ao buscar. A chave permanece nesta tela até
-              sair da importação.
-            </small>
-            <button className="primary" disabled={!active || !token || busy}>
+            <div className="line wrap">
+              <button type="button" disabled={busy||!token.trim()} onClick={()=>void run(async()=>{
+                await call('jimaku',{op:'jimakuSave',key:token.trim()})
+                setSaved(true)
+                auth('')
+              })}>{saved?'Substituir chave':'Salvar neste aparelho'}</button>
+              {saved&&<button type="button" disabled={busy} onClick={()=>void run(async()=>{
+                await call('jimaku',{op:'jimakuClear'})
+                setSaved(false)
+                auth('')
+              })}>Apagar chave</button>}
+            </div>
+            <small>O título e o episódio são enviados ao Jimaku ao buscar. A chave salva fica apenas neste aparelho.</small>
+            <button className="primary" disabled={!active || (!token && !saved) || busy}>
               <Search /> Buscar legendas
             </button>
           </form>

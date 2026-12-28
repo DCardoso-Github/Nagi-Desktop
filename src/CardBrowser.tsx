@@ -1,4 +1,5 @@
 import { BrowserDivider } from './BrowserDivider'
+import './storyShelf.css'
 import { cardCitation } from './partPlan'
 import { AudioBatch } from './AudioBatch'
 import {CareReport} from './CareReport'
@@ -88,8 +89,12 @@ export function CardBrowser({
   const [sourcesOpen, sources] = useState(false)
   const [health,openHealth]=useState(false),[undoCare,rememberCare]=useState<Repair[]>([])
   const groups = deckGroups(db)
-  const workFilters = useMemo(() => sourceGroups(db).map(g => [g.title, g.key]), [db])
-  const citations = useMemo(() => [...workFilters, ...groups.works.map(w => [cardCitation(w), 'work:' + w.id])], [groups, workFilters])
+  const workFilters = useMemo(() => sourceGroups(db), [db])
+  const [openSource, expandSource] = useState('')
+  const citations = useMemo(() => [
+    ...workFilters.flatMap(g=>[[g.title,g.key],...g.children.map(c=>[g.title+' · '+c.title,c.key])]),
+    ...groups.works.map(w => [cardCitation(w), 'work:' + w.id])
+  ], [groups, workFilters])
   const deckFilters = useMemo(
     () =>
       deckPaths(groups.names).map((name) => [
@@ -424,7 +429,24 @@ export function CardBrowser({
                 'Etiquetas',
                 tagList.map((n) => [n, 'tag:"' + n + '"']),
               )}
-            {!!workFilters.length && filters('Obras', workFilters)}
+            {!!workFilters.length && <details>
+              <summary><FilterIcon name="Obras"/>Obras<ChevronDown/></summary>
+              {workFilters.map(g=><div key={g.key}>
+                <div className="filter-item">
+                  <button title={g.title} aria-pressed={source?.[1]===g.key}
+                    onClick={()=>{search(g.key+(source && text?' '+text:''));expandSource(g.key)}}>
+                    <Library/><span>{g.title}</span>
+                  </button>
+                  {!!g.children.length && <button className="source-toggle" aria-expanded={openSource===g.key}
+                    title={'Partes de '+g.title} aria-label="Mostrar partes da obra"
+                    onClick={()=>expandSource(openSource===g.key?'':g.key)}><ChevronDown/></button>}
+                </div>
+                {openSource===g.key && g.children.map(part=><div key={part.key} className="filter-item">
+                  <button className="source-part" title={part.title} aria-pressed={source?.[1]===part.key}
+                    onClick={()=>search(part.key+(source && text?' '+text:''))}><span>{part.title}</span></button>
+                </div>)}
+              </div>)}
+            </details>}
           </aside>
         )}
         {sidebar && <BrowserDivider side="filters"/>}

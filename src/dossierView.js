@@ -1,4 +1,5 @@
-import {episode, family as episodeFamily, stamp, paintStills} from './episodes.js'
+import {episode, family as episodeFamily, paintStills, stillTime} from './episodes.js'
+import {storyFor} from './franchises.js'
 import {
   sources,
   fields,
@@ -26,11 +27,6 @@ const time = (t) => (t ? new Date(t).toLocaleDateString('pt-BR') : '')
 const list = (v) => (Array.isArray(v) ? v : [])
 const sourceName = (k) => sources[k?.split(':')[0]] || k
 const originName = (k) => (sources[k?.split(':')[0]] ? sourceName(k) + ' #' + k.split(':')[1] : k)
-const tags = (a) =>
-  a
-    .filter(Boolean)
-    .map((t) => '<span class="ds-tag">' + esc(t) + '</span>')
-    .join('')
 const btn = (action, text, style = '') =>
   '<button type="button" class="ds-btn ' +
   style +
@@ -61,29 +57,6 @@ export function remember(w, kind, value) {
     localStorage.setItem(token(w, kind), String(value))
   } catch {}
 }
-function facts(d, keys) {
-  const values = keys.filter((k) => d[k])
-  return values.length
-    ? '<dl>' +
-        values
-          .map((k) => '<div><dt>' + esc(fields[k]) + '</dt><dd>' + esc(d[k]) + '</dd></div>')
-          .join('') +
-        '</dl>'
-    : ''
-}
-function group(title, lines, open = false) {
-  return lines.length
-    ? '<details class="ds-group" ' +
-        (open ? 'open' : '') +
-        '><summary>' +
-        esc(title) +
-        '<small>' +
-        lines.length +
-        '</small></summary><div>' +
-        lines.map((t) => '<p>' + esc(t) + '</p>').join('') +
-        '</div></details>'
-    : ''
-}
 const labels = {
   FINISHED: 'Concluída',
   RELEASING: 'Em publicação',
@@ -101,23 +74,48 @@ const labels = {
   SPECIAL: 'Especial',
 }
 const readable = (v) => Object.prototype.hasOwnProperty.call(labels,v) ? labels[v] : v
-const relation = (d, works) =>
-  list(d.relations)
-    .filter((r) => r?.key && r.title)
-    .slice(0, 18)
-    .map((r) => {
-      const i = works.findIndex((a) => identify(a).key === r.key)
-      return (
-        '<div class="ds-item"><div><small>' +
-        esc([readable(r.role), readable(r.format), originName(r.key)].filter(Boolean).join(' · ')) +
-        '</small><b lang="ja">' +
-        esc(r.title) +
-        '</b></div>' +
-        (i >= 0 ? btn('choose-' + i, 'Ver ficha') : '') +
-        '</div>'
-      )
-    })
-    .join('')
+function relatedCards(w,api,d,story){
+  const order=[],other=[],seasons=new Map(),keys=new Set()
+  function add(list,work,title,caption,image,rank){
+    if(!title)return
+    const index=work ? api.works.findIndex(x=>x.id===work.id) : -1
+    const art=(work&&api.cover(work))||image
+    const tag=index>=0 && work.id!==w.id ? 'button' : 'div'
+    const attrs=tag==='button'?' type="button" data-ds="choose-'+index+'"':''
+    const content='<'+tag+attrs+' class="ds-related-tile'+(work?.id===w.id?' is-here':'')+'">'+
+      '<span>'+(art?'<img src="'+esc(art)+'" loading="lazy" alt="">':'<b lang="ja">'+esc(Array.from(title)[0])+'</b>')+'</span>'+
+      '<small>'+esc(caption)+'</small><strong lang="ja">'+esc(title)+'</strong></'+tag+'>'
+    list.push({rank,content})
+  }
+  for(const part of story.parts){
+    const a=part.work
+    const key=identify(a).key
+    if(key)keys.add(key)
+    if(story.format==='Anime'){
+      const n=part.season||1
+      if(!seasons.has(n)||a.id===w.id)seasons.set(n,a)
+    }
+    if(story.format==='Filmes')add(order,a,part.title||a.title,'Filme',null,order.length+1)
+  }
+  for(const [n,a] of seasons)add(order,a,'Temporada '+n,a.id===w.id?'Em foco':'Na coleção',null,n)
+  for(const row of story.related){
+    const key=identify(row.work).key
+    if(key)keys.add(key)
+    add(other,row.work,row.title,row.format,null,0)
+  }
+  for(const row of list(d.relations)){
+    if(!row?.key || !row.title || keys.has(row.key))continue
+    keys.add(row.key)
+    const match=api.works.find(a=>identify(a).key===row.key)
+    const img=api.online() && /^https:\/\/s4?\.anilist\.co\//.test(row.cover) ? api.catalogCover?.(row.cover) : ''
+    const role=String(row.role||'').toUpperCase(),chronological=['PREQUEL','SEQUEL'].includes(role)
+    const caption=[readable(role),readable(row.format),row.start?.slice?.(0,4)].filter(Boolean).join(' · ')
+    const rank=role==='PREQUEL'?-1:chronological?10000:1
+    add(chronological?order:other,match,row.title,caption,img,rank)
+  }
+  const rail=(heading,rows)=>rows.length?'<section class="ds-shelf"><h3>'+heading+'</h3><div>'+rows.sort((a,b)=>a.rank-b.rank).map(x=>x.content).join('')+'</div></section>':''
+  return rail(story.format==='Filmes'?'Ordem de lançamento':'Ordem da série',order.length>1||!seasons.size?order:[])+rail('Obras relacionadas',other)
+}
 const editable = [
   'title',
   'alt',
@@ -276,6 +274,7 @@ const paths = {
   film:'M3 5h18v15H3zM3 10h18M10 5l-3 5m10-5-3 5',
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
   trend:'M3 17l7-7 4 4 7-9M15 5h6v6',
+  star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
   bookmark:'M6 3h12v18l-6-4-6 4z',
   plus:'M4 12h16M12 4v16', check:'M4 12l5 5L20 6', down:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6', close:'M6 6l12 12M18 6 6 18',
@@ -311,149 +310,38 @@ export function connectFacts(node,w) {
   if(key)void cached(key).then(snap=>{if(alive && snap)show(snap)}).catch(()=>{})
   return ()=>{alive=false}
 }
-function overview(w, api, snap) {
-  const m = identify(w),
-    { data: d, origin } = pack(w, snap)
-  const rel = relation(d, api.works)
-  const personal = w.personal || {}
-  const title = m.known && m.season === 6 && !m.pref.edits?.title ? m.name : d.title || m.name
-  const subtitles = [d.alt, d.isbn && 'ISBN ' + d.isbn].filter((t) => t && t !== title).join(' · ')
-  const about = clean(d.synopsis)
-  const summary = about ? '<details class="ds-summary"><summary>Sinopse</summary><p>'+esc(about)+'</p></details>' : ''
-  return (
-    heading(title, subtitles, btn('edit', 'Revisar identificação')) +
-    '<div class="ds-line">' +
-    tags([
-      readable(d.format) || w.kind,
-      readable(d.status),
-      m.season ? 'Temporada ' + m.season : '',
-      m.absolute ? 'Nº absoluto ' + m.absolute : '',
-      d.score ? d.score + ' · ' + sourceName(origin.score?.entity) : '',
-      personal.score ? 'Minha nota ' + personal.score + '/10' : '',
-    ]) +
-    '</div>' +
-    facts(
-      d,
-      [
-        'start',
-        'end',
-        !d.start && 'year',
-        'country',
-        'language',
-        'duration',
-        'total',
-        'chapters',
-        'pages',
-        'author',
-        'studio',
-        'publisher',
-        'genres',
-        'themes',
-        'words',
-        'difficulty',
-      ].filter(Boolean),
-    ) +
-    summary +
-    (!summary && !d.start && !d.genres && !d.author && !m.key
-      ? info('Vincule uma obra ou edição para consultar sinopse, datas e créditos.')
-      : '') +
-    (rel
-      ? '<details class="ds-rel"><summary>Ordem e obras relacionadas</summary>' + rel + '</details>'
-      : '')
-  )
+function overview(w, api, snap, story) {
+  const m=identify(w), {data:d}=pack(w,snap)
+  const text=clean(d.synopsis)
+  const blurb=Array.from(text)
+  const summary=blurb.length>235 ?
+    '<details class="ds-brief"><summary><span>'+esc(blurb.slice(0,232).join('').trim())+'…</span></summary><p>'+esc(text)+'</p></details>' :
+    text?'<p>'+esc(text)+'</p>':''
+  const credits=[d.studio,d.author,d.start||d.year,d.duration].filter(Boolean).join(' · ')
+  return '<div class="ds-story">'+
+    '<div class="ds-summary-head"><div><h3>Sinopse</h3><small>'+esc(credits)+'</small></div>'+btn('edit','Revisar identificação')+'</div>'+
+    (summary || info(m.key?'Sinopse indisponível.':'Vincule a obra ao catálogo para consultar a sinopse.'))+
+    '</div>'+relatedCards(w,api,d,story)
 }
-function creditView(d) {
-  const content =
-    facts(d, [
-      'author',
-      'illustrator',
-      'studio',
-      'producers',
-      'narrator',
-      'publisher',
-      'imprint',
-      'edition',
-      'isbn',
-      'pages',
-      'start',
-    ]) +
-    (d.contents
-      ? '<details open><summary>Sumário</summary><p>' + esc(d.contents) + '</p></details>'
-      : '') +
-    group('Equipe', list(d.staff), true) +
-    group('Personagens e vozes', list(d.cast), true)
-  return (
-    heading('Créditos e edições') +
-    (content || info('Ainda não há créditos disponíveis para este cadastro.'))
-  )
-}
-function provenance(w, api, snap) {
-  const m = identify(w),
-    { origin, data } = pack(w, snap)
-  const label = w.originalPath || w.path
-  const files = [
-    label?.split(/[\\/]/).pop(),
-    w.edition,
-    w.subtitle ? 'Com legenda' : '',
-    w.processingState,
-    w.fileRevision ? 'Arquivo identificado' : '',
-    w.path && w.fileOnline !== 0 ? 'Neste aparelho' : 'Sem cópia local',
-  ].filter(Boolean)
-  return (
-    heading('Arquivos e fontes', files.join(' · '), btn('edit', 'Revisar identificação')) +
-    (m.absolute
-      ? info(
-          'Episódio ' +
-            m.part +
-            ' · Nº absoluto ' +
-            m.absolute +
-            (m.known && !m.pref.absolute && !m.local.absolute && !w.absolute
-              ? ' · Catálogo oficial da temporada 6'
-              : ''),
-        )
-      : '') +
-    '<div class="ds-line">' +
-    tags([m.key && originName(m.key), data.mal ? 'MAL #' + data.mal : '', m.base?.imdb]) +
-    '</div>' +
-    (m.key ? btn('refresh', 'Procurar atualizações') : '') +
-    Object.entries(origin)
-      .map(
-        ([k, s]) =>
-          '<div class="ds-item"><div><small>' +
-          esc(fields[k]) +
-          '</small><b>' +
-          esc(Array.isArray(data[k]) ? data[k].length + ' itens' : String(data[k]).slice(0, 130)) +
-          '</b></div><small>' +
-          esc(
-            [originName(s.entity), time(s.at), s.expires ? 'Rever em ' + time(s.expires) : '']
-              .filter(Boolean)
-              .join(' · '),
-          ) +
-          '</small></div>',
-      )
-      .join('')
-  )
-}
-
-function partsView(w, api, d, season, episodes, reveal, hasMore) {
-  const m = identify(w),
-    family = api.works.filter((a) => m.video ? episodeFamily(w,a) : sameFamily(w, a))
+function partsView(w, api, d, season, episodes, story, hasMore) {
+  const m=identify(w),films=story.format==='Filmes'
+  const family=story.grouped||films ? story.items : api.works.filter(a=>m.video?episodeFamily(w,a):sameFamily(w,a))
   const seasons = [
     ...new Set(
       [
         ...list(d.seasons).map((s) => s.n),
-        ...family.map((a) => m.video ? episode(a).season : identify(a).season),
+        ...(story.grouped?story.parts.map(p=>p.season):family.map(a=>m.video?episode(a).season:identify(a).season)),
         ...episodes.map((e) => e.season),
       ].filter((n) => Number.isInteger(n) && n > 0 && n <= 500),
     ),
   ].sort((a, b) => a - b)
-  const label = m.video ? 'Episódios' : w.kind === 'Escuta' || m.chapter ? 'Capítulos' : 'Volumes'
+  const label = films ? 'Filmes' : m.video ? 'Episódios' : w.kind === 'Escuta' || m.chapter ? 'Capítulos' : 'Volumes'
   const manga=w.kind==='Mangá'
   const related=family.filter(a=>identify(a).chapter===m.chapter)
   const other=manga && family.find(a=>identify(a).chapter!==m.chapter)
-  const items = buildParts(w, related, m.chapter?{...d,total:d.chapters}:d, episodes, season, m.video ? episode : undefined)
+  const items = buildParts(w, related, m.chapter?{...d,total:d.chapters}:d, episodes, season, m.video ? episode : undefined, story)
   const known = items.filter((r) => r.w)
-  const select = seasons.length
+  const select = !films && m.video && seasons.length
     ? '<select aria-label="Temporada">' +
       seasons
         .map(
@@ -476,33 +364,32 @@ function partsView(w, api, d, season, episodes, reveal, hasMore) {
     '<div class="ep-tools"><h3>'+esc(label)+'</h3><span>'+esc(count)+'</span>'+select+
     (other?btn('choose-'+index.get(other.id),m.chapter?'Ver volumes':'Ver capítulos'):'')+
     (m.video && items.findIndex(x=>x.w?.id===w.id)>3 ? btn('now','Ir ao atual'):'')+
-    (m.video ? btn('spoilers', reveal ? 'Ocultar spoilers' : 'Mostrar títulos futuros') : '')+
     (!m.key ? btn('edit','Vincular ao catálogo'):'')+'</div>'+
     '<div class="ds-parts ep-grid">' +
     items
-      .map(({ w: a, n, abs, detail: e }) => {
+      .map(({ w: a, n, abs, detail: e, partTitle }) => {
 
         const i=a?index.get(a.id):-1
         const active=a?.id===w.id
         const done=a?.status==='Concluída'
         const local=a?.path && !a.remote && a.fileOnline!==0
-        const safe=reveal || !m.video || done
         const pos=Number(a?.position)||0
-        const duration=e?.duration||d.duration||''
+        const duration=e?.duration||(!films&&d.duration)||''
         const seconds=Number(a?.playback?.duration)||Number(String(duration).match(/(\d+)\s*min/)?.[1]||0)*60
         const pct=done?100:seconds?Math.min(100,pos*100/seconds):0
-        const name=n?'第'+n+(m.video||m.chapter?'話':w.kind==='Escuta'?'章':'巻'):e?.extra?'Especial':safe?a?.title||'Extra':'Extra'
-        const image=(safe && a && api.cover(a)) || api.cover(w)
-        const still=local && m.video && (safe||pos>2)
-        const time=pos>2?Math.min(75,Math.floor(pos/2)):Math.min(75,Math.floor((seconds||120)*.2))
+        const name=films?(partTitle||a?.title||'Filme'):n?'第'+n+(m.video||m.chapter?'話':w.kind==='Escuta'?'章':'巻'):e?.extra?'Especial':a?.title||'Extra'
+        const image=(a && api.cover(a)) || api.cover(w)
+        const still=local && m.video
+        const time=still?stillTime(a,seconds):0
         const acquire=!local && !a && !!n && (m.video||manga) && api.acquire
         const downloadLabel=m.video?'Baixar episódio':m.chapter?'Baixar capítulo':'Baixar volume'
         const action=acquire?downloadLabel:local?(done?'Rever':pos?'Continuar':'Abrir'):a?'Obter':'Fora da coleção'
         const attr=acquire?'data-get-episode="'+Number(n)+'"':local?'data-ds="play-'+i+'"':a&&api.transfer?'data-ds="transfer"':'disabled'
-        const caption=safe && e?.title && e.title!==name?e.title:''
+        const title=films?'':e?.title||partTitle||''
+        const caption=title!==name?title:''
         const detail=[abs?'Nº '+abs:'', !a?(acquire?downloadLabel:'Fora da coleção'):!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
         return '<article class="ep-card'+(active?' is-current':'')+'" '+(active?'aria-current="true"':'')+'>'+
-          '<button type="button" class="ep-main" '+attr+' aria-label="'+esc(action+' · '+name)+'">'+
+          '<button type="button" class="ep-main" '+attr+' aria-label="'+esc(action+' · '+name+(caption?' · '+caption:''))+'">'+
           '<span class="ep-art" style="--ep-tone:'+((n||0)*29%70+213)+'">'+
           (image?'<img class="ep-cover" loading="lazy" src="'+esc(image)+'" alt="">':'')+
           '<span class="ep-type" aria-hidden="true">'+esc(n?String(n).padStart(2,'0'):'SP')+'</span>'+
@@ -528,14 +415,13 @@ export function mountDossier(root, api, tab = 'overview') {
   const w = api.work,
     m = identify(w),
     key = m.key
+  const story = storyFor(w,api.works,api.settings)
   let disposeStills = () => {}
   let alive = true,
     serial = 0,
-    reveal = false,
-    season = Number(pref(w, 'season')) || episode(w).season || 1
+    season = Number(pref(w, 'season')) || story.parts.find(p=>p.work.id===w.id)?.season || episode(w).season || 1
   let snapshot,
     episodes = [],
-    extra,
     more = false,
     nextPage = 1,
     status = '',
@@ -549,14 +435,7 @@ export function mountDossier(root, api, tab = 'overview') {
     root.classList.add('ds')
     root.classList.toggle('ds-grid-mode',tab==='parts')
     root.classList.toggle('ds-book-mode',w.kind==='Mangá' || w.kind==='Novel')
-    const content =
-      tab === 'credits'
-        ? creditView({ ...data, ...extra })
-        : tab === 'sources'
-          ? provenance(w, api, snapshot)
-          : tab === 'parts'
-            ? partsView(w, api, data, season, episodes, reveal, more)
-            : overview(w, api, snapshot)
+    const content = tab==='parts' ? partsView(w, api, data, season, episodes, story, more) : overview(w, api, snapshot, story)
     root.innerHTML =
       '<section class="ds-panel">' +
       content +
@@ -568,14 +447,10 @@ export function mountDossier(root, api, tab = 'overview') {
             .join(' · '),
       ) +
       '</small>' +
-      (key && tab !== 'sources' ? btn('refresh', 'Atualizar') : '') +
+      (key ? btn('refresh', 'Atualizar') : '') +
       '</footer></section>'
     if(tab==='parts') disposeStills=paintStills(root,api.works,api.frame)
     button(root, 'now', ()=>root.querySelector('.ep-card.is-current')?.scrollIntoView({block:'center'}))
-    button(root, 'spoilers', () => {
-      reveal = !reveal
-      draw()
-    })
     button(root, 'edit', () => {
       editing = true
       serial++
@@ -604,9 +479,9 @@ export function mountDossier(root, api, tab = 'overview') {
       select.onchange = () => {
         season = +select.value
         remember(w, 'season', season)
-        reveal = false
-        const item = api.works.find((a) => sameFamily(w, a) && identify(a).season === season)
-        if (item && identify(item).key !== key) {
+        const item = story.parts.find(p=>p.season===season)?.work ||
+          api.works.find((a) => sameFamily(w,a) && identify(a).season===season)
+        if (item && item.id!==w.id && (story.grouped || identify(item).key !== key)) {
           remember(item, 'season', season)
           api.choose(item)
           return
@@ -624,7 +499,6 @@ export function mountDossier(root, api, tab = 'overview') {
     if (page === 1) {
       episodes = []
       more = false
-      extra = null
     }
     snapshot = key ? await cached(key) : null
     if (!current()) return
@@ -660,25 +534,18 @@ export function mountDossier(root, api, tab = 'overview') {
         status = 'Há diferenças no catálogo. Use Atualizar para comparar.'
       if (!api.online()) status = 'Consulta desativada · Ficha local'
       const d = pack(w, snapshot).data
-      if (tab === 'parts' && !m.season && !pref(w, 'season') && list(d.seasons).length)
+      if (tab === 'parts' && !story.grouped && !m.season && !pref(w, 'season') && list(d.seasons).length)
         season = d.seasons.find((s) => s.n > 0)?.n || 1
-      const target =
-        tab === 'parts'
-          ? episodeKey(w, d)
-          : tab === 'credits' && !/^(isbn|mal-manga):/.test(key)
-            ? key
-            : ''
+      const target = tab==='parts' && story.format!=='Filmes' ? episodeKey(w,d) : ''
       if (target) {
         const n = target.startsWith('tmdb-tv:') && tab === 'parts' ? season : page
         const slot = target + '/' + tab + '/' + n
         let res = await cached(slot)
         if (!current()) return
         const assign = () => {
-          if (tab === 'parts') {
-            episodes = [...episodes, ...list(res?.data.parts)]
-            more = !!res?.data.more
-            nextPage = page + 1
-          } else extra = res?.data
+          episodes = [...episodes, ...list(res?.data.parts)]
+          more = !!res?.data.more
+          nextPage = page + 1
           if (res?.at) status = originName(res.origin?.cast?.entity || target) + ' · ' + time(res.at)
         }
         const old = episodes

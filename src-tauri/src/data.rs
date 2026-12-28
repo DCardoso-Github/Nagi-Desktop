@@ -104,7 +104,7 @@ pub(super) fn home_counts(c: &Connection, instant: &Value, now: i64) -> Result<(
     let threshold = instant["retention"].as_f64().unwrap_or(0.9);
     let cooldown = instant["cooldown"].as_i64().unwrap_or(30) * 60_000;
     let mut stmt = c.prepare(
-        "SELECT id, reps, due, last_review FROM cards
+        "SELECT id, reps, due, last_review, deck FROM cards
          WHERE id NOT IN (SELECT card FROM card_trash)
          AND NOT EXISTS (SELECT 1 FROM settings WHERE key='suspended:'||cards.id)"
     )?;
@@ -113,7 +113,20 @@ pub(super) fn home_counts(c: &Connection, instant: &Value, now: i64) -> Result<(
     while let Some(row) = cursor.next()? {
         let key = row.get_ref(0)?.as_str()?;
         let eligible = match instant["scores"].get(key).and_then(Value::as_f64) {
-            Some(score) => score <= threshold && row.get::<_, i64>(3)? <= now - cooldown,
+            Some(score) => {
+                let mut target = threshold;
+                if let Some(overrides) = instant["targets"].as_object() {
+                    let mut deck = row.get_ref(4)?.as_str()?;
+                    while !deck.is_empty() {
+                        if let Some(n) = overrides.get(deck).and_then(Value::as_u64).filter(|n| (75..=98).contains(n)) {
+                            target = n as f64 / 100.;
+                            break;
+                        }
+                        deck = deck.rsplit_once("::").map_or("", |(parent, _)| parent);
+                    }
+                }
+                score <= target && row.get::<_, i64>(3)? <= now - cooldown
+            }
             None => row.get::<_, i64>(2)? <= now,
         };
         if eligible {
@@ -123,9 +136,18 @@ pub(super) fn home_counts(c: &Connection, instant: &Value, now: i64) -> Result<(
     Ok((due, fresh))
 }
 
+#[cfg(test)]
 pub fn home_summary(c: &Connection) -> Result<Value> {
+    home_with_targets(c, &Value::Null)
+}
+
+pub fn home_with_targets(c: &Connection, targets: &Value) -> Result<Value> {
     let tx = c.unchecked_transaction()?;
-    let (due, fresh) = home_counts(&tx, &review::queue(&tx), stamp())?;
+    let mut instant = review::queue(&tx);
+    if instant.is_object() && targets.as_object().is_some_and(|v| !v.is_empty()) {
+        instant["targets"] = targets.clone();
+    }
+    let (due, fresh) = home_counts(&tx, &instant, stamp())?;
     // One real timestamp per local day. JS uses the same local calendar as the
     // desktop and keeps its interval union for overlapping immersion sessions.
     let answers = rows(&tx,

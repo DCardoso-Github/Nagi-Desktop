@@ -52,10 +52,10 @@ import { Artwork } from './Artwork'
 import { type Volume, groupInputs, range, exportVolumes, natural, vtt, timestamp } from './studioFiles'
 
 const panels = [
+  ['fila', 'Fila', ListChecks],
   ['mangas', 'Volumes e OCR', ScanText],
   ['audio', 'Livros e áudio', AudioLines],
   ['legendas', 'Legendas', Subtitles],
-  ['fila', 'Fila', ListChecks],
   ['online', 'Fontes externas', FolderInput],
 ] as const
 const names: Record<string, string> = {
@@ -474,7 +474,7 @@ export function Studio({ api, section, go, detail, openWork, initialWork }: Prop
             acceleration={!machine?'Configurar processamento':machine.device==='cpu'?'CPU · Configurar':
               machine.manga||machine.kitsune||machine.kanaria||machine.alignment?
                 'CUDA automático · Configurar':machine.name?'Configurar GPU':'CPU · Configurar'}/>
-          <IdentitySettings api={api} />
+          <details className="task-settings"><summary>Identificação das obras</summary><IdentitySettings api={api} /></details>
         </>
       ) : (
         <>

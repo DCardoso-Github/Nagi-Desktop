@@ -2,16 +2,23 @@ import { useEffect, useRef, useState } from 'react'
 import type { Services } from './ui'
 import { call, url, type Work, type Session } from './core'
 import { mountCollection, scopes } from './collectionView.js'
+import { mountImmersion } from './immersionLibraryView.js'
+import { vocabularyReference, setting, wordKnowledge } from './jlpt'
+import { Goals } from './StudyPath'
+import { ExchangeButton } from './Exchange'
+import { Target } from 'lucide-react'
 import './collectionHistory.css'
+import './immersionLibrary.css'
 
 export function CollectionNav({scope,change}:{scope:string;change:(scope:string)=>void}){
   return <select className="stream-scope" aria-label="Disponibilidade da coleção" value={scope} onChange={e=>change(e.target.value)}>
     {scopes.map(([key,label])=><option key={key} value={key}>{label}</option>)}
   </select>
 }
-export function Collection({api,open,edit,close}:{api:Services;open?:(w:Work)=>void;edit?:Session;close?:()=>void}){
+export function Collection({api,open,edit,close,resume,seed}:{api:Services;seed?:string;resume?:(w:Work)=>void;open?:(w:Work)=>void;edit?:Session;close?:()=>void}){
   const root=useRef<HTMLDivElement>(null)
-  const filters=useRef({})
+  const [goals,editGoals]=useState(false)
+  const filters=useRef({mode:seed==='collection:history'?'Estante':seed==='calendar'?'Calendário':seed==='history'?'Diário':'Visão geral'})
   const {works,sessions}=api.db
   const cleanup=useRef<()=>void>(()=>{})
   const [revision,redraw]=useState(0)
@@ -19,11 +26,11 @@ export function Collection({api,open,edit,close}:{api:Services;open?:(w:Work)=>v
   useEffect(()=>{
     const node=root.current!
     if(node.querySelector('dialog[open]')){
-      node.querySelector('dialog')?.addEventListener('close',()=>redraw(n=>n+1),{once:true})
+      node.querySelector('dialog[open]')?.addEventListener('close',()=>redraw(n=>n+1),{once:true})
       return
     }
     cleanup.current()
-    cleanup.current=mountCollection(node,{
+    const options:Parameters<typeof mountCollection>[1]={
       works,sessions,edit,open,close,
       catalogCover:src=>/^https:\/\/(?:s4?\.anilist\.co|cdn\.jiten\.moe)\//.test(src)?src:'',
       cover:w=>w.cover||w.autoCover?url(w.cover||w.autoCover||''):'',
@@ -35,7 +42,24 @@ export function Collection({api,open,edit,close}:{api:Services;open?:(w:Work)=>v
       canRelease:w=>!!(w.path && w.originalPath && !w.external),
       release:async w=>{await call('releaseCopy',{work:w.id});await api.refresh();api.msg('Cópia local removida.')},
       save:async data=>{await call('collectionV2',data);await api.refresh();api.msg('Coleção atualizada.')}
+    }
+    const {cards,examples,reviews,settings}=api.db
+    cleanup.current=edit?mountCollection(node,options,filters.current):mountImmersion(node,{
+      ...options,cards,examples,reviews,settings,resume,goal:+setting(api.db,'minutes','30'),
+      reference:vocabularyReference,
+      known:()=>{const index=wordKnowledge(api.db);return (term,reading)=>index.state(term,reading)==='known'},
+      sample:async w=>{
+        const s=await call<{lines:{body:string}[]}|null>('library',{op:'studySample',work:w.id})
+        return s?.lines?.length?{...s,lines:s.lines.map(x=>x.body)}:null
+      },
     },filters.current)
-  },[works,sessions,edit,revision])
-  return <div ref={root}/>
+  },[api.db,edit,revision])
+  return <>
+    <div ref={root}/>
+    {!edit&&<div className="line wrap im-foot">
+      <button type="button" className="textbtn" onClick={()=>editGoals(true)}><Target/>Editar metas</button>
+      <ExchangeButton api={api} history/>
+      {goals&&<Goals api={api} close={()=>editGoals(false)}/>}
+    </div>}
+  </>
 }
