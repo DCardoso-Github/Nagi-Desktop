@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { periodAt, seasonQuery, taste } from './mediaHub.js'
-import { stillTime } from './episodes.js'
+import { stillTime, partLayout, previewFrame, partProgress } from './episodes.js'
 
 it('usa o fuso de Tóquio e avança do outono para o inverno seguinte', () => {
   const last = periodAt(Date.UTC(2026,11,31,14,59))
@@ -53,4 +53,22 @@ it('tempo sem amostra não recebe nível e sessões repetidas somam a duração 
   const sessions=[{work:'a',seconds:120},{work:'b',seconds:130},{work:'a',seconds:90},{work:'c',seconds:80}]
   const profiles=new Map([['a',{level:'N2'}],['b',{level:null}]])
   expect(levelDistribution(sessions,profiles)).toEqual([['N5',0],['N4',0],['N3',0],['N2',210],['N1',0]])
+})
+
+it('acomoda onze episódios na ficha larga e dimensiona capas sem contar resultados', () => {
+  expect(partLayout(1329, 826)).toEqual({columns: 6, capacity: 12})
+  expect(partLayout(1120, 826)).toEqual({columns: 5, capacity: 10})
+  expect(partLayout(1329, 826, true)).toEqual({columns: 7, capacity: 7})
+  expect(partLayout(288, 620, true)).toEqual({columns: 2, capacity: 4})
+  expect(partProgress({units: 3, total: 5})).toBe(60)
+  expect(partProgress({position: 32, playback: {duration: 80}})).toBe(40)
+})
+
+it('compartilha o quadro do episódio, recupera uma falha e respeita a troca do arquivo', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce('').mockResolvedValueOnce('jpeg').mockResolvedValueOnce('novo')
+  const work = {id:'ep', path:'ep.mkv'}
+  const read = () => previewFrame(work, 500, fetch)
+  expect(await Promise.all([read(), read()])).toEqual(['jpeg', 'jpeg'])
+  expect(fetch.mock.calls.map(x => x[1])).toEqual([500, 0])
+  expect(await previewFrame({...work, fileRevision:'2'}, 500, fetch)).toBe('novo')
 })

@@ -1,7 +1,7 @@
 import { ChapterActions } from './ChapterControls'
 import { WorkCoverage } from './StudyFit'
 import {storyFor} from './franchises.js'
-import {stillTime} from './episodes.js'
+import {stillTime, previewFrame, partProgress} from './episodes.js'
 import {MonitorSmartphone, Download, ChartNoAxesCombined, PanelsTopLeft} from 'lucide-react'
 import { WorkDossier, stillOf } from './WorkDossier'
 import { identify as dossierOf } from './dossier.js'
@@ -216,9 +216,10 @@ export function WorkPage({
     expand(false)
     showChapters(false)
     if(w.kind==='Vídeo' && w.path && w.fileOnline!==0)
-      void stillOf(w,stillTime(w)).then(src=>{if(active)setStill({id:w.id,src})}).catch(()=>{})
+      void previewFrame(w,stillTime(w),stillOf).then(src=>{if(active)setStill({id:w.id,src})}).catch(()=>{})
     return ()=>{active=false}
   },[w.id,w.fileRevision])
+  const completion=partProgress(w)
   const backdrop=(still.id===w.id && still.src)||coverOf(w)
 
   const [active,activate]=useState({id:'',page:''})
@@ -242,11 +243,16 @@ export function WorkPage({
   return (
     <>
 
-      <section data-work-id={w.id} className="ep-hero">
+      <section data-work-id={w.id} className={section ? "ep-hero is-exploring" : "ep-hero"}>
         {backdrop && <img className="ep-scene" alt="" src={backdrop}/>}
         <div className="ep-top">
           <button className="icon" aria-label="Voltar" onClick={back}><ArrowLeft/></button>
-          <button className="icon" aria-label="Opções da obra" onClick={menu}><Ellipsis/></button>
+          <div className="ep-utilities">
+            {(binding.video||w.kind==='Mangá') && <button className="icon" title="Downloads" aria-label="Downloads" onClick={()=>download()}><Download/></button>}
+            {binding.video&&available&&w.fileOnline!==0&&<button className="icon" title="Capítulos do episódio" aria-label="Capítulos do episódio" onClick={()=>showChapters(true)}><Clapperboard/></button>}
+            <button className="icon" aria-label="Gerenciar coleção" title="Gerenciar coleção" aria-expanded={expanded} onClick={()=>expand(!expanded)}><Settings2/></button>
+            <button className="icon" aria-label="Opções da obra" title="Opções da obra" onClick={menu}><Ellipsis/></button>
+          </div>
         </div>
         <div className="ep-lead">
           <div className="ep-poster"><Artwork work={w}/></div>
@@ -254,14 +260,13 @@ export function WorkPage({
             <div className="ep-eyebrow"><Icon/>{[story.format||mediaLabel(w),story.format!=='Filmes'&&binding.season?'Temporada '+binding.season:'',w.personal?.favorite?'Favorita':''].filter(Boolean).join('  ·  ')}</div>
             <h1 lang="ja">{story.format==='Filmes'?w.title:story.grouped?story.title:binding.video?binding.name:grouped?adaptation?.title||titleOf(w):titleOf(w)}</h1>
             <div className="stream-meta" ref={facts}/>
-            <div className="ep-facts">{[story.format!=='Filmes'&&binding.part?'第'+binding.part+(binding.video||binding.chapter?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}</div>
+            <div className="ep-facts">{[story.format!=='Filmes'&&binding.part?'第'+binding.part+(binding.video||binding.chapter?'話':w.kind==='Escuta'?'章':'巻'):'',binding.absolute?'Nº '+binding.absolute:'',w.progress||w.status].filter(Boolean).join('  ·  ')}
+              {completion>0 && <progress aria-label="Progresso da parte" max={100} value={completion}/>}
+            </div>
             <div className="ep-actions">
               {available ? <button className="ep-resume" onClick={()=>start(w)}><Play fill="currentColor"/>{w.fileOnline===0?'Reconectar':w.position?'Continuar':binding.video?'Assistir':'Abrir obra'}</button>
               : <button className="ep-resume" onClick={()=>log()}><PenLine/>Registrar progresso</button>}
-              {(binding.video||w.kind==='Mangá') && <button className="ep-manage" onClick={()=>download()}><Download/>Downloads</button>}
-              <button className="ep-manage work-expand" onClick={()=>set(page===parts?'Sobre a obra':parts)} aria-pressed={page!==parts}><PanelsTopLeft/>{page===parts?'Explorar obra':parts}</button>
-              {binding.video&&available&&w.fileOnline!==0&&<button className="ep-manage compact-action" title="Capítulos do episódio" aria-label="Capítulos do episódio" onClick={()=>showChapters(true)}><Clapperboard/></button>}
-              <button className="ep-manage compact-action" aria-label="Gerenciar coleção" title="Gerenciar coleção" aria-expanded={expanded} onClick={()=>expand(!expanded)}><Settings2/></button>
+              {!section && <button className="ep-manage work-expand" onClick={()=>set('Sobre a obra')}><PanelsTopLeft/>Explorar obra</button>}
             </div>
           </div>
         </div>
@@ -295,7 +300,7 @@ export function WorkPage({
         </div>
       </section>}
       {section && <div className="work-heading ds-navigation">
-        <button className="work-return" onClick={()=>set(parts)}><ArrowLeft/>Voltar</button>
+        <button className="work-return" onClick={()=>set(parts)}><ArrowLeft/>{parts}</button>
         <nav className="ds-switch" aria-label="Explorar obra">
           {sections.map(({title,hint,Icon})=><button key={title} aria-pressed={page===title} title={hint} onClick={()=>set(title)}><Icon/>{title}</button>)}
         </nav>
@@ -340,7 +345,8 @@ export function WorkPage({
         </>
       )}
       {page === 'Cartões' && (
-        <div className="panel list">
+        <div className="panel list work-records">
+          <div className="ep-heading"><h3>Frases da obra</h3><span>{examples.length}</span></div>
           {!examples.length && <p>Ao criar um cartão nesta obra, a frase aparecerá aqui.</p>}
           {examples.map((e) => {
             const card = byCard.get(e.card)
@@ -371,7 +377,10 @@ export function WorkPage({
         </div>
       )}
       {page === 'Histórico' && (
-        <div className="panel">
+        <div className="panel work-records">
+          <div className="ep-heading"><h3>Sessões</h3><span>{sessions.length}</span>
+            <button className="secondary" onClick={()=>log()}><NotebookPen/>Registrar progresso</button>
+          </div>
           {!sessions.length && <p>Sem sessões registradas.</p>}
           {sessions.map((s) => (
             <button className="row widebtn" key={s.id} onClick={() => log(s)}>

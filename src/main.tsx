@@ -197,6 +197,7 @@ import './design/stage.css'
 import './design/studyStage.css'
 import './design/operationsStage.css'
 import './design/collectionTheme.css'
+import './design/workStage.css'
 import { recordResult, resumeQueue, queueTitle, type Totals } from './studySession'
 // Stable route names keep existing pins and shortcuts working.
 const primary = [

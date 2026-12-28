@@ -92,7 +92,9 @@ await page.addInitScript((fixture) => {
   if(location.search==='?stage-grid'){
     const sample=db.works[0]
     db.works=Array.from({length:14},(_,i)=>({...sample,id:'series-'+i,title:'星の旅 '+String(i).padStart(2,'0')+' 第1期 第1話',part:1,changed:100-i}))
-    db.works.push({...db.works.at(-1),id:'season2',title:'星の旅 13 第2期 第1話',changed:2})
+    const last = db.works.at(-1)
+    for(let part=1;part<=11;part++)db.works.push({...last,id:'season2-'+part,
+      title:'星の旅 13 第2期 第'+part+'話',part,path:'part-'+part+'.mp4',changed:12-part,position:part===1?45:0})
     db.sessions=[]
   }
   const readerCase=new URLSearchParams(location.search).get('reader')
@@ -162,6 +164,15 @@ await page.addInitScript((fixture) => {
       if (action === 'jlpt') return {grammar:[],words:[]}
       if (action === 'snapshot') return structuredClone(db)
       if(action==='readerWindow'){window.readerRequest=p;return true}
+      if(location.search==='?stage-grid' && action==='mpv' && p.tile) {
+        const canvas=document.createElement('canvas')
+        canvas.width=16
+        canvas.height=9
+        const ctx=canvas.getContext('2d')
+        ctx.fillStyle='hsl('+((Number(p.id.split('-').at(-1))*31+175)%360)+' 45% 47%)'
+        ctx.fillRect(0,0,16,9)
+        return canvas.toDataURL()
+      }
       if(stageTest && action==='mpv' && p.tile)await new Promise(resolve=>setTimeout(resolve,400))
       if(stageTest && action==='homeSummary')return structuredClone({...db,due:db.cards.length,fresh:0,answers:[]})
       if (action === 'homeSummary') return structuredClone({ ...db, due: 2, fresh: 1, answers: [] })
@@ -496,7 +507,7 @@ try {
   await page.locator('.ds-panel').filter({hasText:'Bones'}).waitFor()
   await page.locator('.ds-navigation .work-return').click()
   await page.locator('.ds-parts .is-current').filter({hasText:'Nº 114'}).waitFor()
-  const partsPager=page.locator('.ds .ng-pagination select')
+  const partsPager=page.locator('.ds .ep-tools .ng-pagination select')
   await partsPager.waitFor()
   assert.ok(await page.locator('.ds-parts article').count()<=12)
   await partsPager.selectOption({index:(await partsPager.locator('option').count())-1})
@@ -504,7 +515,11 @@ try {
   await page.locator('[data-ds=now]').click()
   await page.locator('.ds-parts .is-current').waitFor()
   await page.getByText('MyAnimeList · Anime #49918',{exact:false}).last().waitFor()
+  assert.equal(await page.locator('.ep-card .ep-cover').count(),0)
+  await page.setViewportSize({width:1536,height:826})
+  await page.waitForFunction(()=>document.querySelectorAll('.ep-card').length===12)
   await shot('episodios')
+  await page.setViewportSize({width:1366,height:860})
   assert.equal(await page.locator('[data-ds=spoilers]').count(),0)
   assert.ok(await page.locator('.ep-card img[data-still]').count()>0)
   await page.locator('.ep-card.is-current img[data-still][src]').waitFor()
@@ -802,6 +817,16 @@ try {
   assert.match(await page.locator('.ng-pick:focus').innerText(),/Temporada 2/)
   await key('Enter')
   await page.locator('.ep-hero').waitFor()
+  await page.setViewportSize({width:1536,height:826})
+  await page.waitForFunction(()=>document.querySelectorAll('.ep-card img[data-still][src]').length===11)
+  assert.equal(await page.locator('.ep-tools .ng-pagination select').count(),0)
+  assert.equal(await page.locator('.ep-art img[data-still]').evaluateAll(images=>new Set(images.map(i=>i.src)).size),11)
+  const geometry=await page.locator('.ep-art').evaluateAll(tiles=>tiles.map(el=>el.getBoundingClientRect().top))
+  assert.equal(new Set(geometry).size,2)
+  await switchTheme.click()
+  await shot('ficha-temporada')
+  await switchTheme.click()
+  await page.setViewportSize({width:1366,height:860})
   await page.locator('.chrome[aria-label="Voltar"]').click()
   await page.locator('.ng-pick:focus').filter({hasText:'Temporada 2'}).waitFor()
   await page.getByRole('button',{name:'Voltar à coleção'}).click()

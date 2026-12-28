@@ -1,4 +1,4 @@
-import {episode, family as episodeFamily, paintStills, stillTime} from './episodes.js'
+import {episode, family as episodeFamily, paintStills, stillTime, stamp, partLayout, partProgress} from './episodes.js'
 import {storyFor} from './franchises.js'
 import {
   sources,
@@ -97,7 +97,7 @@ function relatedCards(w,api,d,story){
     }
     if(story.format==='Filmes')add(order,a,part.title||a.title,'Filme',null,order.length+1)
   }
-  for(const [n,a] of seasons)add(order,a,'Temporada '+n,a.id===w.id?'Em foco':'Na coleção',null,n)
+  for(const [n,a] of seasons)add(order,a,'Temporada '+n,a.id===w.id?'Atual':'Na coleção',null,n)
   for(const row of story.related){
     const key=identify(row.work).key
     if(key)keys.add(key)
@@ -268,6 +268,7 @@ const genreNames = {
 export const genreName = name => Object.prototype.hasOwnProperty.call(genreNames, name) ? genreNames[name] : name
 // Only named icons enter the markup, never paths or attributes from a catalog.
 const paths = {
+  play:'M6 4l13 8L6 20z', more:'M4 12h.5m7.25 0h.5m7.25 0h.5', minus:'M5 12h14',
   studio:'M3 21V4h12v17M15 10h6v11H3M7 8h4m-4 4h4m-4 4h4',
   date:'M3 6h18v15H3zM7 3v5m10-5v5M3 11h18',
   book:'M12 7Q7 3 2 5v14q5-2 10 2 5-4 10-2V5q-5-2-10 2v14',
@@ -317,10 +318,13 @@ function overview(w, api, snap, story) {
   const summary=blurb.length>235 ?
     '<details class="ds-brief"><summary><span>'+esc(blurb.slice(0,232).join('').trim())+'…</span></summary><p>'+esc(text)+'</p></details>' :
     text?'<p>'+esc(text)+'</p>':''
-  const credits=[d.studio,d.author,d.start||d.year,d.duration].filter(Boolean).join(' · ')
+  const credits=[d.studio,d.author,d.publisher,d.start||d.year,d.duration,d.pages?d.pages+' pág.':''].filter(Boolean).join(' · ')
+  const genres=[...new Set([d.genres,d.themes].filter(Boolean).flatMap(value=>String(value).split(/\s*·\s*/)).filter(Boolean).map(genreName))]
+  if(d.difficulty)genres.push('Jiten · '+d.difficulty)
   return '<div class="ds-story">'+
     '<div class="ds-summary-head"><div><h3>Sinopse</h3><small>'+esc(credits)+'</small></div>'+btn('edit','Revisar identificação')+'</div>'+
     (summary || info(m.key?'Sinopse indisponível.':'Vincule a obra ao catálogo para consultar a sinopse.'))+
+    (genres.length?'<div class="ds-genres">'+genres.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>':'')+
     '</div>'+relatedCards(w,api,d,story)
 }
 import { pager, rangeFor } from './catalogGrid.js'
@@ -342,11 +346,11 @@ function partsView(w, api, d, season, episodes, story, hasMore, view) {
   const other=manga && family.find(a=>identify(a).chapter!==m.chapter)
   const items = buildParts(w, related, m.chapter?{...d,total:d.chapters}:d, episodes, season, m.video ? episode : undefined, story)
   const known = items.filter((r) => r.w)
-  const columns=innerWidth<600?2:innerWidth<930?3:innerWidth<1280?4:innerWidth<1700?5:6
-  const capacity=columns*(innerHeight>=790 && (m.video || innerWidth<600) ? 2:1)
+  const {columns,capacity}=partLayout(view.width,innerHeight,manga||w.kind==='Novel')
   const current=items.findIndex(x=>x.w?.id===w.id)
-  view.range=rangeFor(items.length,view.page??Math.floor(current/capacity),capacity)
-  const select = !films && m.video && seasons.length
+  view.capacity=capacity
+  view.range=rangeFor(items.length,Math.floor((view.anchor ?? current)/capacity),capacity)
+  const select = !films && m.video && seasons.length>1
     ? '<select aria-label="Temporada">' +
       seasons
         .map(
@@ -366,11 +370,11 @@ function partsView(w, api, d, season, episodes, story, hasMore, view) {
   const count = known.length+' na coleção'+(items.length>known.length?' · '+(items.length-known.length)+' ausentes':'')
   const index = new Map(api.works.map((item,i)=>[item.id,i]))
   return (
-    '<div class="ep-tools"><h3>'+esc(label)+'</h3><span>'+esc(count)+'</span>'+select+
+    '<div class="ep-tools"><div class="ep-heading"><h3>'+esc(label)+'</h3><span>'+esc(count)+'</span></div>'+select+
     (other?btn('choose-'+index.get(other.id),m.chapter?'Ver volumes':'Ver capítulos'):'')+
     (current>=0 && (current<view.range.start || current>=view.range.end) ? btn('now','Ir ao atual'):'')+
-    (!m.key ? btn('edit','Vincular ao catálogo'):'')+'</div>'+
-    '<div class="ng-pagination"></div><div class="ds-parts ep-grid" style="--parts-cols:'+columns+'">' +
+    '<div class="ng-pagination"></div></div>'+
+    '<div class="ds-parts ep-grid" style="--parts-cols:'+columns+'">' +
     items.slice(view.range.start,view.range.end)
       .map(({ w: a, n, abs, detail: e, partTitle }) => {
 
@@ -381,9 +385,10 @@ function partsView(w, api, d, season, episodes, story, hasMore, view) {
         const pos=Number(a?.position)||0
         const duration=e?.duration||(!films&&d.duration)||''
         const seconds=Number(a?.playback?.duration)||Number(String(duration).match(/(\d+)\s*min/)?.[1]||0)*60
-        const pct=done?100:seconds?Math.min(100,pos*100/seconds):0
+        const pct=partProgress(a,m.video?seconds:0)
+        const runtime=m.video && Number(a?.playback?.duration)>0?stamp(a.playback.duration):duration
         const name=films?(partTitle||a?.title||'Filme'):n?'第'+n+(m.video||m.chapter?'話':w.kind==='Escuta'?'章':'巻'):e?.extra?'Especial':a?.title||'Extra'
-        const image=(a && api.cover(a)) || api.cover(w)
+        const image=a && (!m.video || films) ? api.cover(a) : ''
         const still=local && m.video
         const time=still?stillTime(a,seconds):0
         const acquire=!local && !a && !!n && (m.video||manga) && api.acquire
@@ -399,12 +404,12 @@ function partsView(w, api, d, season, episodes, story, hasMore, view) {
           (image?'<img class="ep-cover" loading="lazy" src="'+esc(image)+'" alt="">':'')+
           '<span class="ep-type" aria-hidden="true">'+esc(n?String(n).padStart(2,'0'):'SP')+'</span>'+
           (still?'<img alt="" data-still="'+i+'" data-time="'+time+'">':'')+
-          (active||done?'<span class="ep-badge">'+(active?'Em foco':'✓')+'</span>':'')+
-          '<span class="ep-play" aria-hidden="true">'+(local?'▶':a||acquire?'↓':'–')+'</span>'+
-          (duration?'<time>'+esc(duration)+'</time>':'')+
+          (active||done?'<span class="ep-badge">'+(active?'Atual':glyph('check'))+'</span>':'')+
+          '<span class="ep-play" aria-hidden="true">'+glyph(local?'play':a||acquire?'down':'minus')+'</span>'+
+          (runtime?'<time>'+esc(runtime)+'</time>':'')+
           (pct>0?'<i style="width:'+pct+'%"></i>':'')+'</span>'+
           '<span class="ep-copy"><b lang="ja">'+esc(name)+(caption?' · '+esc(caption):'')+'</b><small>'+esc(detail.join(' · '))+'</small></span></button>'+
-          (a&&!active?'<button class="ep-details" data-ds="choose-'+i+'" aria-label="Ficha · '+esc(name)+'" title="Ver ficha">•••</button>':'')+
+          (a&&!active?'<button class="ep-details" data-ds="choose-'+i+'" aria-label="Ficha · '+esc(name)+'" title="Ver ficha">'+glyph('more')+'</button>':'')+
           '</article>'
       })
       .join('') +
@@ -441,9 +446,10 @@ export function mountDossier(root, api, tab = 'overview') {
     root.classList.add('ds')
     root.classList.toggle('ds-grid-mode',tab==='parts')
     root.classList.toggle('ds-book-mode',w.kind==='Mangá' || w.kind==='Novel')
+    view.width=root.clientWidth || innerWidth
     const content = tab==='parts' ? partsView(w, api, data, season, episodes, story, more, view) : overview(w, api, snapshot, story)
     root.innerHTML =
-      '<section class="ds-panel">' +
+      '<section class="ds-panel '+(tab==='parts'?'work-parts':'work-overview')+'">' +
       content +
       '<footer aria-live="polite"><small>' +
       esc(
@@ -453,11 +459,11 @@ export function mountDossier(root, api, tab = 'overview') {
             .join(' · '),
       ) +
       '</small>' +
-      (key ? btn('refresh', 'Atualizar') : '') +
+      (key ? btn('refresh', 'Atualizar') : tab==='parts' ? btn('edit','Vincular ao catálogo') : '') +
       '</footer></section>'
     if(tab==='parts') disposeStills=paintStills(root,api.works,api.frame)
     function flip(page){
-      view.page=page
+      view.anchor=page==null ? undefined : page*view.capacity
       draw()
       const target=root.querySelector('.ep-card.is-current .ep-main') || root.querySelector('.ep-main')
       target?.focus({preventScroll:true})
@@ -488,10 +494,10 @@ export function mountDossier(root, api, tab = 'overview') {
     })
     for(const node of root.querySelectorAll('[data-ds="transfer"]'))node.onclick=()=>api.transfer?.()
     for(const el of root.querySelectorAll('[data-get-episode]'))el.onclick=()=>api.acquire(+el.dataset.getEpisode,season)
-    const select = root.querySelector('.ep-tools select')
+    const select = root.querySelector('.ep-tools select[aria-label="Temporada"]')
     if (select)
       select.onchange = () => {
-        view.page=undefined
+        view.anchor=undefined
         season = +select.value
         remember(w, 'season', season)
         const item = story.parts.find(p=>p.season===season)?.work ||
@@ -590,13 +596,21 @@ export function mountDossier(root, api, tab = 'overview') {
   const resize=()=>{
     clearTimeout(resizeTimer)
     resizeTimer=setTimeout(()=>{
-      if(view.page!=null && view.range)view.page=undefined
+      if(!active())return
+      const layout=partLayout(root.clientWidth||innerWidth,innerHeight,root.classList.contains('ds-book-mode'))
+      if(layout.capacity===view.capacity)return
+      const focus=root.contains(document.activeElement)?document.activeElement.closest('.ep-card'):null
+      if(focus)view.anchor=view.range.start + [...root.querySelectorAll('.ep-card')].indexOf(focus)
       draw()
-    },150)
+      if(focus)root.querySelectorAll('.ep-main')[view.anchor-view.range.start]?.focus({preventScroll:true})
+    },120)
   }
+  const observer=tab==='parts' && globalThis.ResizeObserver ? new ResizeObserver(resize) : null
+  observer?.observe(root)
   if(tab==='parts')window.addEventListener('resize',resize)
   return () => {
     clearTimeout(resizeTimer)
+    observer?.disconnect()
     window.removeEventListener('resize',resize)
     disposeStills()
     alive = false

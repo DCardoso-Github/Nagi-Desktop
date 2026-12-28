@@ -102,6 +102,11 @@ export function PartCards({
   const [error, fail] = useState('')
   const isBook = work.kind === 'Novel' && /\.epub$/i.test(work.path)
   const isAudio = work.kind === 'Escuta' && !!work.chapterCount
+  const audioCount = items.filter(item => item.kind === 'Escuta').length
+  const heading = audioCount === items.length
+    ? 'Áudio'
+    : audioCount ? 'Livro e áudio'
+    : work.kind === 'Novel' || work.kind === 'Mangá' ? 'Volumes' : 'Partes'
   useEffect(() => {
     let active = true
     set([])
@@ -128,7 +133,11 @@ export function PartCards({
   }, [work.id])
   return (
     <>
-      <section className="parts-grid">
+      <div className="ep-heading part-heading">
+        <h3>{heading}</h3>
+        <span>{items.length} na coleção</span>
+      </div>
+      <section className="parts-grid work-editions">
         {items.map((x) => {
           const part = partOf(x)
           const available = !!x.path
@@ -174,7 +183,7 @@ export function PartCards({
             <h2>{isBook ? 'Sumário' : 'Faixas do audiobook'}</h2>
             <small>{chapters.length} capítulos</small>
           </div>
-          <section className="chapter-grid">
+          <section className="chapter-grid work-chapters">
             {chapters.map((c, i) => (
               <button
                 key={i}

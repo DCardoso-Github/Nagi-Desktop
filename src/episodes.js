@@ -57,35 +57,76 @@ export function stillTime(work, fallback = 0) {
   return Math.floor(duration*.35)
 }
 
-export function paintStills(root,works,fetchFrame){
-  if(!fetchFrame || !globalThis.IntersectionObserver)return ()=>{}
-  const observer=new IntersectionObserver(entries=>{
-    for(const {target,isIntersecting} of entries){
-      if(!isIntersecting)continue
+// Width belongs to the work pane. Opening the sidebar must never stretch a short row.
+export function partLayout(width, height, book = false) {
+  const columns = book
+    ? Math.max(2, Math.min(8, Math.floor((width + 18) / 182)))
+    : width < 580 ? 2 : width < 780 ? 3 : width < 1000 ? 4 : width < 1220 ? 5 : 6
+  const rows = width < 580 ? 2 : !book && height >= 690 ? 2 : 1
+  return { columns, capacity: columns * rows }
+}
+
+export function partProgress(w, seconds = 0) {
+  if (!w) return 0
+  if (w.status === 'Concluída') return 100
+  const duration = Number(w.playback?.duration) || seconds
+  const ratio = duration > 0 ? w.position / duration : w.total > 0 ? w.units / w.total : 0
+  return Math.max(0, Math.min(100, 100 * ratio || 0))
+}
+
+// Share a single decode across the backdrop, tiles and any late catalog refresh.
+export function previewFrame(work, time, fetchFrame) {
+  const key = JSON.stringify([work.id, work.path, work.fileRevision, time])
+  if (seen.has(key)) return seen.get(key)
+  const frame = (async () => {
+    // A catalog duration can exceed the actual clip. Zero asks the native reader
+    // to locate a frame based on the file's own duration.
+    for (const at of [time, time ? 0 : 1]) {
+      try {
+        const src = await fetchFrame(work, at)
+        if (!src) continue
+        if (globalThis.Image) {
+          const image = new Image()
+          image.src = src
+          if (image.decode) await image.decode()
+        }
+        return src
+      } catch { /* Try the other position before falling back to a numbered tile. */ }
+    }
+    return ''
+  })()
+  seen.set(key, frame)
+  if (seen.size > 64) seen.delete(seen.keys().next().value)
+  frame.then(src => { if (!src && seen.get(key) === frame) seen.delete(key) })
+  return frame
+}
+
+export function paintStills(root, works, fetchFrame) {
+  if (!fetchFrame) return () => {}
+  let stopped = false
+  const schedule = el => {
+    const work = works[+el.dataset.still]
+    if (!work?.path || work.remote || work.fileOnline === 0) return
+    pending.push({ el, async run() {
+      if (stopped) return
+      const src = await previewFrame(work, +el.dataset.time || 0, fetchFrame)
+      if (!stopped && el.isConnected && src) el.src = src
+    } })
+  }
+  const observer = globalThis.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue
       observer.unobserve(target)
-      const el=target.querySelector('img[data-still]')
-      if(!el)continue
-      const work=works[+el.dataset.still]
-      if(!work || !work.path || work.remote || !['Vídeo','Anime','Série','Filme'].includes(work.kind))continue
-      const time=+el.dataset.time || 0
-      const key=JSON.stringify([work.id,work.fileRevision||work.path,time])
-      pending.push({el,async run(){
-        try{
-          let frame=seen.get(key)
-          if(!frame){
-            frame=Promise.resolve(fetchFrame(work,time))
-            seen.set(key,frame)
-            if(seen.size>64)seen.delete(seen.keys().next().value)
-          }
-          const src=await frame
-          if(!src)seen.delete(key)
-          if(el.isConnected && src)el.src=src
-        }catch{seen.delete(key)}
-      }})
+      const el = target.querySelector('img[data-still]')
+      if (el) schedule(el)
     }
     pump()
-  },{rootMargin:'120px'})
-  // A still has display:none until loaded. Observe its sized card instead.
-  root.querySelectorAll('img[data-still]').forEach(el=>observer.observe(el.parentElement))
-  return ()=>observer.disconnect()
+  }, { rootMargin: '160px' })
+  // The empty image has no size until loaded, so observe its card.
+  root.querySelectorAll('img[data-still]').forEach(el => {
+    if (observer) observer.observe(el.parentElement)
+    else schedule(el)
+  })
+  pump()
+  return () => { stopped = true; observer?.disconnect() }
 }
