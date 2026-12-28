@@ -9,7 +9,7 @@ import { getEpisodes } from './DiscoverFeed'
 import { connectFacts } from './dossierView.js'
 import { WorkInfo, PartCards } from './WorkInfo'
 import { CardExplorer, type Location as CardLocation } from './CardExplorer'
-import { groupSummary, collections, editionsOf, partOf, type Series } from './series'
+import { groupSummary, collections, editionsOf, shelfPart, type Series } from './series'
 import { Picker } from './design/Picker'
 import { relatedImports } from './importIdentity'
 import { useState, useRef, useEffect } from 'react'
@@ -129,7 +129,7 @@ export function Tile({
         <b>{grouped ? series.title : titleOf(w)}</b>
         <small>
           {grouped
-            ? [partOf(w).label, w.progress].filter(Boolean).join(' · ')
+            ? [shelfPart(w,series.story), w.progress].filter(Boolean).join(' · ')
             : w.status === 'Concluída'
               ? 'Concluída'
               : unitOf(w)}
@@ -236,7 +236,7 @@ export function WorkPage({
   const download=(episode=binding.part,season=binding.season)=>getEpisodes(api,w,episode,season)
   const dossier=(tab:string)=><WorkDossier facts={html=>{if(facts.current)facts.current.innerHTML=html}} acquire={download} w={w} tab={tab} api={api} play={start} choose={a=>go('Biblioteca','id:'+a.id)}/>
   const [web, browse] = useState<CardLocation>()
-  const label = (id: string) => partOf(ids.get(id)!).label || ids.get(id)?.title
+  const label = (id: string) => shelfPart(ids.get(id)!,story) || ids.get(id)?.title
   const available = !!w.path
   const Icon = iconOf(w.kind)
   return (
@@ -304,7 +304,7 @@ export function WorkPage({
             <option value="">Obra completa</option>
             {group.items.map((x) => (
               <option key={x.id} value={x.id}>
-                {partOf(x).label} · {x.title}
+                {shelfPart(x,story)}{story.format!=='Filmes' && ' · '+x.title}
               </option>
             ))}
           </select>

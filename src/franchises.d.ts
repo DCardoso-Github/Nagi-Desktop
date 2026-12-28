@@ -4,6 +4,7 @@ export type Story = {
   title:string
   format:string
   axis:string
+  axis:string
   grouped:boolean
   items:Work[]
   parts:{work:Work;title:string;season:number;number:number}[]

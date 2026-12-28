@@ -38,6 +38,20 @@ export function partOf(w: Work) {
     parsed,
   }
 }
+// Labels on a shelf must use the same numbering as the list it opens.
+// An imported copy may have a numeric storage name unrelated to its source.
+export function shelfPart(w: Work, story?: Story) {
+  const part = story?.parts.find(p => p.work.id === (w.linkedBook || w.id))
+  if (story?.format === 'Filmes') return part?.title || w.title
+  if (story && part?.number) {
+    const episode = ['Vídeo','Anime','Série'].includes(story.format)
+    const prefix = episode && part.season ? '第' + part.season + '期 ' : ''
+    const unit = episode || story.axis === 'chapter' ? '話' : story.format === 'Escuta' ? '章' : '巻'
+    return prefix + '第' + part.number + unit
+  }
+  const fallback = partOf(w)
+  return fallback.number != null ? fallback.label : ''
+}
 export type Series = { key: string; title: string; items: Work[]; resume: Work; story?: Story }
 // Keep the adaptation intact. Selecting an edition is only a view of its parts.
 export function editionsOf(items: Work[]) {

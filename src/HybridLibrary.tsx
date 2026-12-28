@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import './storyShelf.css'
 import { RailHeading } from './RailHeading'
-import { paintStills } from './episodes.js'
+import { paintStills, stillTime } from './episodes.js'
 import { stillOf } from './WorkDossier'
 import { available, studyReady } from './collectionV2.js'
 import { Artwork } from './Artwork'
@@ -46,7 +46,7 @@ import {
 } from './libraryIndex'
 import { matchesSection } from './navigation'
 import { usePreference } from './preferences'
-import { groupSummary, partOf, type Series } from './series'
+import { groupSummary, shelfPart, type Series } from './series'
 import { titleOf } from './Shelves'
 import { iconOf, type Services } from './ui'
 import { mediaSections } from './Workspace'
@@ -89,8 +89,7 @@ function display(s: Series) {
   const w = s.resume
   const info = localInfo(w)
   const meta = catalogInfo(w)
-  const part = partOf(w)
-  const place = [part.number != null ? part.label : '', w.progress || w.status]
+  const place = [shelfPart(w, s.story), w.progress || w.status]
     .filter(Boolean)
     .join(' · ')
   return {
@@ -115,10 +114,9 @@ function ContinueShelf({ list, play }: {list: Series[]; play: (w: Work) => void}
           const w = series.resume
           const { title, place } = display(series)
           const duration = w.playback?.duration
-          const time = Math.min(85, Math.floor(w.position / 2))
           return <button key={w.id} onClick={() => play(w)} title={title}>
             <Artwork work={w}/>
-            {w.kind === 'Vídeo' && time > 0 && <img data-still={index} data-time={time} alt="" />}
+            {w.kind === 'Vídeo' && w.path && w.fileOnline!==0 && <img data-still={index} data-time={stillTime(w)} alt="" />}
             <span className="stream-caption">
               <Play fill="currentColor"/>
               <span><b lang="ja">{title}</b><small>{place || w.kind}</small></span>

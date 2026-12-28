@@ -2,6 +2,7 @@ import { it, expect } from 'vitest'
 import { storyFor, storyIndex, subdivisions } from './franchises.js'
 import { buildParts } from './dossier.js'
 import { libraryDefaults, libraryIndex, queryLibrary } from './libraryIndex'
+import { shelfPart } from './series'
 import { suggestPart } from './partPlan'
 
 const titles = [
@@ -22,6 +23,8 @@ it('ordena os dez arquivos pela numeração de origem e encontra o subtítulo in
   expect(index).toHaveLength(1)
   const {story}=index[0].series
   expect(story.title).toBe('戯言シリーズ')
+  expect(shelfPart(index[0].series.resume,story)).toBe('第1巻')
+  expect(shelfPart(novels[2],story)).toBe('第8巻')
   expect(story.parts.map(p=>p.title)).toEqual(titles)
   expect(story.parts.map(p=>p.number)).toEqual([1,2,3,4,5,6,7,8,9,10])
   expect(queryLibrary(index,{...libraryDefaults,q:'赤き征裁'})[0].resume.id).toBe('n8')
@@ -59,6 +62,7 @@ it('mantém anime, filmes e mangá vinculados, com a ordem de lançamento e nume
   const series = libraryIndex(works,[],'').map(s=>s.series.story)
   expect(series.map(s=>s.format).sort()).toEqual(['Anime','Filmes','Mangá'])
   const anime=series.find(s=>s.format==='Anime')
+  expect(shelfPart(works[2],anime)).toBe('第6期 第1話')
   expect(anime.parts.map(p=>p.season)).toEqual([6,7,8])
   expect(anime.parts.map(p=>p.number)).toEqual([1,1,1])
   expect(anime.related.map(p=>p.format).sort()).toEqual(['Filmes','Mangá'])
