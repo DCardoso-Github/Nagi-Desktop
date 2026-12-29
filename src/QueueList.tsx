@@ -116,7 +116,6 @@ export function QueueList({ route, jobs, known, busy, change, open, origins, pau
                     value={j.total ? j.done : undefined}
                   />
                 )}
-                {j.state === 'done' && <Vocabulary known={known} report={j.report} />}
               </div>
               <div className="queue-actions">
                 <button
@@ -166,6 +165,7 @@ export function QueueList({ route, jobs, known, busy, change, open, origins, pau
               </div>
               {expanded === j.work && (
                 <div className="queue-receipt">
+                  {j.state === 'done' && <Vocabulary known={known} report={j.report} />}
                   <dl>
                     <div>
                       <dt>Origem</dt>
@@ -219,28 +219,13 @@ export function QueueList({ route, jobs, known, busy, change, open, origins, pau
   }
   return (
     <div className="queue-board">
-      <section className="task-focus ops-hero">
-        <div>
-          <small>{paused?'Fila pausada':focus?jobFacts(focus,paused).state:'Processamento local'}</small>
-          <h2>{focus?.title || (jobs.length?'Nenhum resultado':'Prepare sua biblioteca')}</h2>
-          <span>{focus ? focus.total>0 && focus.state==='running' ? jobFacts(focus,paused).units :
-            jobFacts(focus,paused).next : jobs.length?'Mude o filtro para encontrar outras tarefas.':'Importe uma obra ou escolha uma pasta para acompanhar.'}</span>
-          {focus && <button className="ops-cta" aria-expanded={expanded===focus.work} onClick={()=>{
-            expand(expanded===focus.work?'':focus.work)
-            if(expanded!==focus.work)requestAnimationFrame(()=>{
-              const row=document.querySelector<HTMLElement>('.queue-item:has(.queue-receipt)')
-              const group=row?.closest('details')
-              if(group)group.open=true
-              row?.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus({preventScroll:true})
-              row?.scrollIntoView({block:'nearest'})
-            })
-          }}>{expanded===focus.work?'Fechar detalhes':'Ver processamento'} <ChevronDown/></button>}
-        </div>
-        <div className="task-meter">
-          <b>{completed} / {jobs.length}</b><span>concluídas</span>
+      <aside className="job-sidebar">
+        <header>
+          <small>{paused?'Fila pausada':'Processamento local'}</small>
+          <strong>{completed} de {jobs.length}</strong>
+          <span>tarefas concluídas</span>
           <progress max={jobs.length||1} value={completed} aria-label="Tarefas concluídas"/>
-        </div>
-      </section>
+        </header>
       <div className="queue-stats" role="group" aria-label="Filtrar processamento">
         {filters.map(([key, label, Icon]) => (
           <button
@@ -258,6 +243,8 @@ export function QueueList({ route, jobs, known, busy, change, open, origins, pau
           </button>
         ))}
       </div>
+      </aside>
+      <section className="job-workbench">
       <div className="queue-tools">
         <div className="queue-query">
           <Search />
@@ -296,6 +283,21 @@ export function QueueList({ route, jobs, known, busy, change, open, origins, pau
         )}
         <Pages page={current} size={chunk} total={total} set={n=>{turn(n);expand('')}}/>
       </div>
+      {focus && groupOf(focus)!=='done' && <div className="job-current" data-group={groupOf(focus)}>
+        <div>
+          <b>{jobFacts(focus,paused).state} · {focus.title}</b>
+          <small>{jobFacts(focus,paused).next}</small>
+        </div>
+        <button className="secondary" aria-expanded={expanded===focus.work} onClick={()=>{
+          inform('')
+          expand(expanded===focus.work?'':focus.work)
+          if(expanded!==focus.work)requestAnimationFrame(()=>{
+            const row=document.querySelector<HTMLElement>('.queue-item:has(.queue-receipt)')
+            row?.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus({preventScroll:true})
+            row?.scrollIntoView({block:'nearest'})
+          })
+        }}>{expanded===focus.work?'Fechar detalhes':'Ver processamento'} <ChevronDown/></button>
+      </div>}
       <div className="queue-items" role="list" aria-label="Tarefas de processamento">
         {visible.map(renderJob)}
       </div>
@@ -312,6 +314,7 @@ export function QueueList({ route, jobs, known, busy, change, open, origins, pau
           )}
         </div>
       )}
+      </section>
     </div>
   )
 }

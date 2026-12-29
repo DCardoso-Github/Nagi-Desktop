@@ -14,7 +14,7 @@ import { Picker } from './design/Picker'
 import { relatedImports } from './importIdentity'
 import { useState, useRef, useEffect } from 'react'
 import { deckGroups } from './deckGroups'
-import { Ellipsis, ListOrdered, ScanText } from 'lucide-react'
+import { Ellipsis } from 'lucide-react'
 import { decision, plannedTitle } from './partPlan'
 import {
   ArrowRight,
@@ -22,7 +22,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Play,
-  Settings2,
   Flame,
   Layers3,
   Target,
@@ -61,7 +60,6 @@ import { meta, sourceInfo } from './Catalog'
 import { Goals } from './StudyPath'
 import { activity, coverage, setting, type Topic } from './jlpt'
 import { Artwork, coverOf } from './Artwork'
-import { IdentityButton, identityLabel } from './Identification'
 import { workSection } from './identity'
 import { eligible } from './reviewQueue'
 export type Go = (
@@ -145,11 +143,8 @@ export function Tile({
   )
 }
 export function WorkPage({
-  reviewFranchise,
-  processMedia,
   edition,
   selectEdition,
-  organize,
   api,
   w,
   log,
@@ -162,13 +157,10 @@ export function WorkPage({
   w: Work
   log: (s?: Session) => void
   edition: string
-  processMedia: (work:Work) => void
-  reviewFranchise: (ids:string[]) => void
   selectEdition: (value:string) => void
   stage: (w: Work, playNow?:boolean) => void
   go: Go
-  organize: (selection?: Series) => void
-  menu: () => void
+  menu: (selection?: Series, suggested?: string[]) => void
   back: () => void
 }) {
   const { db } = api
@@ -209,11 +201,9 @@ export function WorkPage({
     {title:'Histórico', Icon:History, hint:sessions.length===1 ? '1 sessão' : sessions.length+' sessões'},
   ]
   const [still,setStill]=useState({id:'',src:''})
-  const [expanded,expand]=useState(false)
   const [chapters,showChapters]=useState(false)
   useEffect(()=>{
     let active=true
-    expand(false)
     showChapters(false)
     if(w.kind==='Vídeo' && w.path && w.fileOnline!==0)
       void previewFrame(w,stillTime(w),stillOf).then(src=>{if(active)setStill({id:w.id,src})}).catch(()=>{})
@@ -226,7 +216,6 @@ export function WorkPage({
   const page=active.id===w.id ? active.page : parts
   const section=sections.find(s=>s.title===page)
   const set=(name:string)=>{
-    expand(false)
     scope('')
     activate({id:w.id,page:name})
     requestAnimationFrame(()=>document.querySelector<HTMLElement>('.work-return, .ep-actions .work-expand')?.focus({preventScroll:true}))
@@ -243,15 +232,14 @@ export function WorkPage({
   return (
     <>
 
-      <section data-work-id={w.id} className={section ? "ep-hero is-exploring" : "ep-hero"}>
+      <section className={section ? "ep-hero is-exploring" : "ep-hero"}>
         {backdrop && <img className="ep-scene" alt="" src={backdrop}/>}
         <div className="ep-top">
           <button className="icon" aria-label="Voltar" onClick={back}><ArrowLeft/></button>
           <div className="ep-utilities">
             {(binding.video||w.kind==='Mangá') && <button className="icon" title="Downloads" aria-label="Downloads" onClick={()=>download()}><Download/></button>}
             {binding.video&&available&&w.fileOnline!==0&&<button className="icon" title="Capítulos do episódio" aria-label="Capítulos do episódio" onClick={()=>showChapters(true)}><Clapperboard/></button>}
-            <button className="icon" aria-label="Gerenciar coleção" title="Gerenciar coleção" aria-expanded={expanded} onClick={()=>expand(!expanded)}><Settings2/></button>
-            <button className="icon" aria-label="Opções da obra" title="Opções da obra" onClick={menu}><Ellipsis/></button>
+            <button className="icon" aria-label="Opções da obra" title="Opções da obra" onClick={()=>menu(activeEdition ? group : undefined,related)}><Ellipsis/></button>
           </div>
         </div>
         <div className="ep-lead">
@@ -274,19 +262,7 @@ export function WorkPage({
       {chapters && <Modal title="Capítulos do episódio" close={()=>showChapters(false)} wide>
         <ChapterActions key={w.id} work={w} db={db} items={group?.items || [w]}/>
       </Modal>}
-      {expanded && <section className="work-tools" aria-label="Gerenciar coleção">
-        <div className="ep-admin line wrap">
-        {!!w.path && <button className="secondary" onClick={()=>organize(activeEdition ? group : undefined)}><ListOrdered/>Organizar partes</button>}
-        <IdentityButton w={w} api={api} labeled/>
-        <button className="secondary" onClick={()=>log()}><NotebookPen/>Registrar progresso</button>
-        {cards.length>0 && <button className="secondary" onClick={()=>go('Revisão','work:'+w.id)}><Layers3/>Revisar cartões</button>}
-
-            {!!related.length&&<button className="secondary" onClick={()=>reviewFranchise(related)}>
-              <Layers3/>Conferir possível franquia</button>}
-            {available && w.kind==='Mangá' && w.fileOnline!==0 && (
-              <button className="secondary" onClick={()=>processMedia(w)}><ScanText/>Processar OCR</button>
-            )}
-          {editions.length > 1 && <div className="hy-edition">
+      {!section && editions.length > 1 && <div className="hy-edition">
             <Picker label="Edição" value={activeEdition?.value ?? ''}
               items={[{value:'',label:'Todas as edições'}, ...editions.map(({value,label})=>({value,label}))]}
               onChoose={value=>{
@@ -296,9 +272,6 @@ export function WorkPage({
                 if(chosen&&!chosen.items.some(item=>item.id===w.id))go('Biblioteca','id:'+chosen.resume.id)
               }}/>
           </div>}
-
-        </div>
-      </section>}
       {section && <div className="work-heading ds-navigation">
         <button className="work-return" onClick={()=>set(parts)}><ArrowLeft/>{parts}</button>
         <nav className="ds-switch" aria-label="Explorar obra">

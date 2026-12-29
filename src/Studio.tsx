@@ -1,5 +1,6 @@
 import {install} from './Operations'
 import './design/workshop.css'
+import { DownloadManager } from './DownloadManager'
 import { Online } from './Online'
 import { useEffect, useState, useRef } from 'react'
 import { open, save } from '@tauri-apps/plugin-dialog'
@@ -55,6 +56,7 @@ import { Pages, usePanelState } from './StageControls'
 
 const panels = [
   ['fila', 'Fila', ListChecks],
+  ['downloads', 'Downloads', Download],
   ['mangas', 'Volumes e OCR', ScanText],
   ['audio', 'Livros e áudio', AudioLines],
   ['legendas', 'Legendas', Subtitles],
@@ -287,7 +289,7 @@ export function Studio({ route, origin, api, section, go, detail, openWork, init
     show('pair')
   }
   useEffect(() => {
-    if (!isTauri() || section === 'online' || section === 'fila' || modal || busy) return
+    if (!isTauri() || section === 'online' || section === 'fila' || section === 'downloads' || modal || busy) return
     const dispose = getCurrentWebview().onDragDropEvent((e) => {
       hover(e.payload.type === 'over' || e.payload.type === 'enter')
       if (e.payload.type === 'drop') {
@@ -468,7 +470,7 @@ export function Studio({ route, origin, api, section, go, detail, openWork, init
   }
   return (
     <div className="studio workshop" data-tool={section}>
-      <div className="subtabs">
+      <nav className="subtabs" aria-label="Ferramentas de processamento">
         {panels.map(([id, label, Icon]) => (
           <button key={id} aria-pressed={section === id} onClick={() => {
             if(id!==section){ if(!route){select([]);search('');narrow('');turn(0)} anchor.current='';go(id) }
@@ -477,8 +479,10 @@ export function Studio({ route, origin, api, section, go, detail, openWork, init
             {label}
           </button>
         ))}
-      </div>
-      {section === 'online' ? (
+      </nav>
+      {section === 'downloads' ? (
+        <DownloadManager api={api} detail={detail}/>
+      ) : section === 'online' ? (
         <Online api={api} go={go} />
       ) : section === 'fila' ? (
         <>
@@ -493,7 +497,7 @@ export function Studio({ route, origin, api, section, go, detail, openWork, init
         </>
       ) : (
         <>
-          <section className={'wk-intake ops-hero'+(drag?' dropping':'')}>
+          <section className={'wk-intake wk-prepare'+(drag?' dropping':'')}>
             <div className="wk-primary">
             <span className="wk-icon"><Icon/></span>
             <div>

@@ -1,3 +1,4 @@
+import { glyph } from './dossierView.js'
 import { pageWindow, pager } from './catalogWindow.js'
 import { dayAt, project, totals, uuid, sessionDay } from './collectionV2.js'
 
@@ -233,133 +234,196 @@ export function mountCollection(root,api,state={}){
       select('level','Nível',[['','Todos'],...new Set(works.map(w=>w.personal.level).filter(Boolean))],state.level)+
       select('year','Ano',[['','Todos'],...new Set(sessions.map(s=>s.day.slice(0,4)))],state.year)+
       select('month','Mês',[['','Todos'],...Array.from({length:12},(_,i)=>[String(i+1).padStart(2,'0'),new Date(2020,i,1).toLocaleString('pt-BR',{month:'short'})])],state.month)+'</div>'+
-      '<div class="cv-seasons"></div><div class="cv-heading"><div class="cv-summary" role="status"></div><nav class="im-pager" aria-label="Páginas da coleção"></nav></div><div class="cv-content"></div>'
+      '<div class="cv-heading"><div class="cv-summary" role="status"></div><nav class="im-pager" aria-label="Páginas da coleção"></nav></div><div class="cv-content"></div>'
     on(section,'new',()=>entry())
     on(section,'filters',()=>{state.filters=!state.filters;render()})
     tabNames.forEach((t,i)=>on(section,'tab'+i,()=>{state.mode=t;render()}))
-    for(const field of section.querySelectorAll('input,select'))field.onchange=field.oninput=()=>{state[field.name]=field.value;state.pages={};state.chosenDay='';draw()}
+    for(const field of section.querySelectorAll('input,select'))field.onchange=field.oninput=()=>{state[field.name]=field.value;delete state.story;state.pages={};state.chosenDay='';draw()}
     draw()
   }
+  const columns=()=>Math.max(2,Math.min(8,Math.floor((section.clientWidth+20)/193)))
+  let cols=columns()
   function draw(){
     const content=el('.cv-content'),mode=state.mode||'Estante'
     const dated=sessions.filter(s=>(!api.fromDay||s.day>=api.fromDay)&&(!state.year||s.day.startsWith(state.year))&&(!state.month||s.day.slice(5,7)===state.month))
     const ids=new Set(dated.map(s=>s.work))
     const filtered=works.filter(w=>{
       const p=w.personal
-      return (!state.search||[w.title,p.tags,p.notes,p.lists].join(' ').toLowerCase().includes(state.search.trim().toLowerCase()))
+      return (!state.search||[w.title,api.stories?.get(w.id)?.title,p.tags,p.notes,p.lists].join(' ').toLowerCase().includes(state.search.trim().toLowerCase()))
         && (!state.status||w.status===state.status) && (!state.kind||w.kind===state.kind)
         && (!state.level||p.level===state.level) && ((!state.year&&!state.month&&!api.fromDay)||ids.has(w.id))
         && (!state.list || (state.list==='*'?p.favorite:state.list==='!'?w.archived:state.list==='?'?conflict(w)||w.personal.linkTo:split(p.lists).includes(state.list)))
     }).sort((a,b)=>(b.lastDay||'').localeCompare(a.lastDay||'')||b.changed-a.changed)
     const shown=new Set(filtered.map(w=>w.id))
     const rows=dated.filter(s=>shown.has(s.work))
-    el('.cv-summary').textContent=filtered.length+' na coleção  ·  '+rows.length+' registros  ·  '+metric(totals(rows))
-    const milestones=el('.cv-seasons')
-    if(mode==='Estante' && api.stories){
-      const seasons=new Map()
-      for(const w of filtered){
-        const story=api.stories.get(w.id)
-        if(!story || seasons.has(story) || story.format!=='Anime')continue
-        const bins=new Map()
-        for(const {season,work} of story.parts){
-          const n=season||1
-          if(!bins.has(n))bins.set(n,[])
-          bins.get(n).push(work)
+    const summary=el('.cv-summary')
+    const shelf=mode==='Estante'
+    const calendar=mode==='Calendário'
+    const titleDay=key=>new Date(key+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
+    const byDay=new Map()
+    rows.forEach((s,i)=>{
+      if(!byDay.has(s.day))byDay.set(s.day,[])
+      byDay.get(s.day).push(i)
+    })
+    const plural=(n,one,many=one+'s')=>fmt(n)+' '+(n===1?one:many)
+    const rollup=indices=>metric(totals(indices.map(i=>rows[i])))
+    const dayInfo=key=>'<div class="cv-day-info"><b>'+titleDay(key)+'</b><small>'+plural(byDay.get(key).length,'registro')+' · '+rollup(byDay.get(key))+'</small></div>'
+    const sessionLine=i=>{
+      const s=rows[i],w=byId.get(s.work)
+      const time=new Date(s.stamp-(s.offset??new Date(s.stamp).getTimezoneOffset())*60000).toISOString().slice(11,16)
+      const hint=[s.manual?'Registro manual':time,w?.kind,s.part,s.note!=='Imersão no aplicativo'&&s.note].filter(Boolean).join(' · ')
+      return '<button type="button" class="cv-record" data-log="'+i+'" title="Editar registro">'+(w?poster(w):'')+
+        '<span><strong lang="ja">'+escape(w?.title||s.title)+'</strong><small>'+escape(hint)+'</small></span>'+
+        '<b>'+(s.approx?'≈ ':'')+metric(s)+'</b>'+glyph('right')+'</button>'
+    }
+    content.className='cv-content '+(shelf?'cv-rack':calendar?'cv-journal cv-month':'cv-timeline')
+    content.innerHTML=''
+    summary.textContent=plural(byDay.size,'dia ativo','dias ativos')+' · '+plural(rows.length,'registro')+' · '+metric(totals(rows))
+    state.pages??={}
+    function range(count,size,key=mode){
+      const view=pageWindow(count,state.pages[key],size)
+      state.pages[key]=view.start
+      pager(el('.im-pager'),view,at=>{state.pages[key]=at;draw()})
+      return view
+    }
+    if(calendar){
+      const keys=[...byDay.keys()].sort().reverse()
+      const months=[...new Set(keys.map(d=>d.slice(0,7)))]
+      const month=months[range(months.length,1).start]
+      if(month){
+        const days=keys.filter(key=>key.startsWith(month))
+        const selected=days.includes(state.chosenDay)?state.chosenDay:days[0]
+        const first=new Date(month+'-01T12:00:00')
+        const last=new Date(first.getFullYear(),first.getMonth()+1,0).getDate()
+        const peak=Math.max(1,...days.map(k=>totals(byDay.get(k).map(i=>rows[i])).seconds))
+        let grid=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(d=>'<small>'+d+'</small>').join('')+'<span></span>'.repeat(first.getDay())
+        for(let d=1;d<=last;d++){
+          const key=month+'-'+String(d).padStart(2,'0'),indices=byDay.get(key)
+          if(!indices){grid+='<span>'+d+'</span>';continue}
+          const label=titleDay(key)+' · '+rollup(indices)
+          const ratio=totals(indices.map(i=>rows[i])).seconds/peak
+          grid+='<button type="button" data-day="'+key+'" style="--density:'+Math.round(11+ratio*28)+'%" aria-pressed="'+(key===selected)+'" aria-label="'+label+'" title="'+label+'">'+d+'</button>'
         }
-        seasons.set(story,bins)
+        content.innerHTML='<article><div class="cv-month-grid"><h3>'+first.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</h3>'+
+          '<small>'+plural(days.length,'dia ativo','dias ativos')+' · '+rollup(days.flatMap(k=>byDay.get(k)))+'</small><div class="cv-days">'+grid+'</div></div>'+
+          '<div class="cv-day-panel"><div aria-live="polite"></div><div class="cv-date-rows" tabindex="0" aria-label="Registros do dia"></div></div></article>'
+        const displayDay=key=>{
+          state.chosenDay=key
+          el('.cv-day-panel > div').innerHTML=dayInfo(key)
+          const list=el('.cv-date-rows')
+          list.innerHTML=byDay.get(key).map(sessionLine).join('')
+          list.scrollTop=0
+          content.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===key)))
+        }
+        displayDay(selected)
+        el('.cv-days').onclick=e=>{
+          const day=e.target.closest('[data-day]')?.dataset.day
+          if(day)displayDay(day)
+        }
       }
-      const highlights=[]
-      const hasRecord=new Set(sessions.map(s=>s.work))
-      for(const [story,bins] of seasons)for(const [n,episodes] of bins){
-        if(episodes.length<2)continue
-        const started=episodes.filter(w=>w.status==='Concluída'||w.position>0||hasRecord.has(w.id))
-        if(!started.length)continue
+    } else if(!shelf){
+      const {start,end}=range(rows.length,7)
+      // A day can continue on the next page. Keep its totals independent of pagination.
+      for(const [key,indices] of byDay){
+        const visible=indices.filter(i=>i>=start&&i<end)
+        if(!visible.length)continue
+        content.insertAdjacentHTML('beforeend','<section class="cv-day-block">'+dayInfo(key)+'<div>'+visible.map(sessionLine).join('')+'</div></section>')
+      }
+    } else {
+      // A single poster per story. The filter narrows the visible parts, never the
+      // scope of the season completion action.
+      const groups=new Map()
+      for(const w of filtered){
+        const story=api.stories?.get(w.id)
+        const key=story?.key??w.id
+        if(groups.has(key))continue
+        const parts=story?.parts??[{work:w}]
+        const matching=parts.filter(p=>shown.has(p.work.id))
+        groups.set(key,{story,parts,matching,w,key})
+      }
+      const current=groups.get(state.story)
+      const cards=[...groups.values()]
+      cols=columns()
+      content.style.setProperty('--columns',cols)
+      const unit=story=>story?.format==='Anime'?'episódio':story?.format==='Filmes'?'filme':
+        story?.axis==='chapter'||story?.format==='Escuta'?'capítulo':['Mangá','Novel'].includes(story?.format)?'volume':'parte'
+      const rack=el('.cv-rack')
+      const artwork=(work,badge,title,hint,percent,attrs)=>{
+        const label=escape(title)
+        return '<button type="button" class="cv-card" '+attrs+' title="'+label+'"><span class="cv-visual">'+poster(work)+
+          '<span class="cv-format">'+escape(badge)+'</span>'+(percent===100?'<i>'+glyph('check')+'</i>':'')+
+          (percent?'<span class="cv-fraction" style="width:'+percent+'%"></span>':'')+'</span><strong lang="ja">'+label+'</strong><small>'+escape(hint)+'</small></button>'
+      }
+      const fraction=w=>w.status==='Concluída'?100:w.position>0&&w.playback?.duration>0?Math.min(99,100*w.position/w.playback.duration):0
+      const single=w=>artwork(w,w.kind,w.title,[stateName(w),w.status!=='Concluída'&&w.progress].filter(Boolean).join(' · '),fraction(w),'data-item="'+escape(w.id)+'"')
+      if(!current){
+        summary.textContent=plural(cards.length,'obra')+' · '+plural(rows.length,'registro')+' · '+metric(totals(rows))
+        const {start,end}=range(cards.length,cols*2)
+        rack.innerHTML=cards.slice(start,end).map(({story,w,matching,parts},i)=>{
+          if(parts.length===1)return single(w)
+          const done=matching.filter(p=>p.work.status==='Concluída').length
+          const seasons=new Set(matching.map(p=>p.season||1))
+          const badge=story.format==='Anime'&&seasons.size>1?plural(seasons.size,'temporada'):story.format
+          const label=done+' de '+plural(matching.length,unit(story))
+          const art=matching.find(p=>api.cover(p.work))?.work||w
+          return artwork(art,badge,story.title,label,done*100/matching.length,'data-story="'+(start+i)+'"')
+        }).join('')
+        rack.querySelectorAll('[data-story]').forEach(b=>b.onclick=()=>{
+          const {key,w,matching}=cards[b.dataset.story]
+          state.story=key
+          state.season=matching.find(p=>p.work.id===w.id)?.season||1
+          state.pages.parts=0
+          draw()
+          el('[data-cv=up]')?.focus({preventScroll:true})
+        })
+      }else{
+        const {story,parts,matching}=current
+        const anime=story.format==='Anime'
+        const seasons=[...new Set(matching.map(p=>p.season||1))]
+        const n=seasons.includes(state.season)?state.season:seasons[0]
+        const inSeason=p=>!anime||(p.season||1)===n
+        const list=matching.filter(inSeason)
+        const episodes=parts.filter(inSeason).map(p=>p.work)
         const pending=episodes.filter(w=>w.status!=='Concluída')
-        const seen=episodes.length-pending.length
         const estimated=episodes.filter(w=>w.estimatedFinish).length
-        const label=!pending.length?'Concluídos na coleção':'Em andamento'
-        const last=started.reduce((a,w)=>w.lastDay>a?w.lastDay:a,'')
-        highlights.push({story,n,episodes,pending,seen,estimated,started:started.length,label,last})
-      }
-      highlights.sort((a,b)=>b.last.localeCompare(a.last))
-      milestones.innerHTML=highlights.map(({story,n,episodes,pending,seen,estimated,started,label},i)=>
-        '<article><button type="button" data-season="'+i+'">'+poster(episodes[0])+'<span><small>'+label+' · T'+escape(n)+'</small><strong lang="ja">'+escape(story.title)+'</strong><small>'+
-        (pending.length?started+' de '+episodes.length+' episódios iniciados · '+seen+' concluídos':'✓ '+episodes.length+' episódios')+(estimated?' · '+estimated+' por estimativa':'')+'</small></span></button>'+
-        (pending.length && api.save?'<button type="button" class="cv-finish" data-confirm-season="'+i+'">Concluir temporada</button>':'')+'</article>').join('')
-      milestones.querySelectorAll('[data-season]').forEach((b,i)=>b.onclick=()=>api.open?.(highlights[i].episodes[0]))
-      milestones.querySelectorAll('[data-confirm-season]').forEach(b=>b.onclick=()=>{
-        const {story,n,pending,episodes}=highlights[b.dataset.confirmSeason]
-        modal('Concluir temporada','<b lang="ja">'+escape(story.title)+'</b><p>Temporada '+escape(n)+' · '+episodes.length+
+        const counter=episodes.length-pending.length+' de '+plural(episodes.length,unit(story))+(estimated?' · '+estimated+' por estimativa':'')
+        const visibleIds=new Set(list.map(p=>p.work.id))
+        const activity=rows.filter(s=>visibleIds.has(s.work))
+        summary.textContent=plural(list.length,unit(story))+' · '+plural(activity.length,'registro')+' · '+metric(totals(activity))
+        const {start,end}=range(list.length,cols*2,'parts')
+        const show=byId.get(list[0].work.id)
+        rack.innerHTML='<div class="cv-collection-head">'+action('up','‹ Estante')+
+          '<span><b lang="ja">'+escape(story.title)+'</b><small>'+counter+'</small></span>'+
+          (anime?'<select aria-label="Temporada">'+opts(seasons.map(v=>[v,'Temporada '+v]),n)+'</select>':'')+
+          (api.open?action('sheet','Ver ficha'):'')+
+          (anime&&pending.length&&api.save?'<button type="button" class="cv-main" data-confirm-season>Concluir temporada</button>':'')+'</div>'+
+          list.slice(start,end).map(({work,number})=>{
+            const w=byId.get(work.id)
+            const badge=number&&story.format!=='Filmes'?unit(story).replace(/^./,s=>s.toUpperCase())+' '+number:w.kind
+            return artwork(w,badge,w.title,[stateName(w),w.status!=='Concluída'&&w.progress].filter(Boolean).join(' · '),fraction(w),'data-item="'+escape(w.id)+'"')
+          }).join('')
+        on(rack,'up',()=>{
+          delete state.story
+          draw()
+          el('[data-story="'+cards.indexOf(current)+'"]')?.focus({preventScroll:true})
+        })
+        on(rack,'sheet',()=>api.open(show))
+        const picker=el('.cv-collection-head select')
+        if(picker)picker.onchange=()=>{state.season=+picker.value;state.pages.parts=0;draw();el('.cv-collection-head select').focus()}
+        const finish=el('[data-confirm-season]')
+        if(finish)finish.onclick=()=>modal('Concluir temporada','<b lang="ja">'+escape(story.title)+'</b><p>Temporada '+escape(n)+' · '+episodes.length+
           ' episódios na coleção</p><p>'+(pending.length===1?'Marcar o episódio pendente como concluído?':'Marcar os '+pending.length+' episódios pendentes como concluídos?')+' As posições, as datas e o tempo de imersão serão preservados.</p>'+
           '<details><summary>Conferir episódios</summary>'+pending.map(w=>'<p lang="ja">'+escape(w.title)+'</p>').join('')+'</details>',
           'Confirmar conclusão',()=>save(pending.map(w=>op(w,'personal',{status:'Concluída',data:{}}))))
-      })
-    }
-    const card=(w,i)=>{
-      const p=w.personal
-      const rating=p.score!==''&&p.score!=null?p.score:w.rating||null
-      const meta=[w.kind,w.archived?'Arquivada':w.path?'Local':'Sem arquivo',p.level].filter(Boolean)
-      const personal=[rating!=null?rating+'/10':'',p.effort,w.lastPart||w.progress].filter(Boolean)
-      const dates=[w.firstDay&&'Início '+date(w.firstDay),w.lastDay&&(w.completed?'Conclusão ':'Última atividade ')+date(w.completed||w.lastDay)].filter(Boolean)
-      return '<button type="button" class="cv-card" data-index="'+i+'">'+poster(w)+'<span><small>'+escape(meta.join(' · '))+'</small><strong lang="ja">'+escape(w.title)+'</strong><em>'+
-        escape((p.favorite?'★ ':'')+stateName(w)+(p.linkTo?' · Vinculada':''))+'</em><small>'+escape(personal.join(' · '))+'</small><small>'+escape(dates.join(' · '))+'</small>'+
-        (p.notes?'<small class="cv-notes">'+escape(p.notes)+'</small>':'')+'</span></button>'
-    }
-    const line=(s,i)=>'<button type="button" class="cv-entry" data-log="'+i+'"><small>'+(s.approx?'≈ ':'')+date(s.day)+'</small><span><strong lang="ja">'+escape(byId.get(s.work)?.title)+'</strong><small>'+escape([s.part,s.note,s.complete?'Concluída':''].filter(Boolean).join(' · '))+'</small></span><em>'+escape(metric(s))+'</em></button>'
-    content.className='cv-content '+(mode==='Estante'?'cv-shelf':'cv-journal')
-    state.pages??={}
-    const range=(count,size)=>{
-      const view=pageWindow(count,state.pages[mode],size)
-      state.pages[mode]=view.start
-      pager(el('.im-pager'),view,at=>{state.pages[mode]=at;draw()})
-      return view
-    }
-    if(mode==='Calendário'){
-      const months=new Map()
-      rows.forEach((s,i)=>{
-        const m=s.day.slice(0,7)
-        if(!months.has(m))months.set(m,new Map())
-        const days=months.get(m),d=+s.day.slice(8)
-        if(!days.has(d))days.set(d,[])
-        days.get(d).push(i)
-      })
-      const {start,end}=range(months.size,1)
-      content.innerHTML=[...months].sort(([a],[b])=>b.localeCompare(a)).slice(start,end).map(([m,days])=>{
-        const [y,n]=m.split('-').map(Number)
-        const month=new Date(y,n-1,1)
-        const day=state.chosenDay?.startsWith(m+'-') ? Number(state.chosenDay.slice(8)) : 0
-        const latest=days.has(day) ? day : Math.max(...days.keys())
-        const title=month.toLocaleString('pt-BR',{month:'long',year:'numeric'})
-        const summary=metric(totals([...days.values()].flat().map(i=>rows[i])))
-        const grid=Array.from({length:new Date(y,n,0).getDate()},(_,i)=>{
-          const d=i+1, ids=days.get(d)
-          if(!ids)return '<span>'+d+'</span>'
-          const label='Dia '+d+' · '+ids.length+(ids.length===1?' registro':' registros')+' · '+metric(totals(ids.map(j=>rows[j])))
-          return '<button type="button" title="'+label+'" aria-label="'+label+'" aria-pressed="'+(d===latest)+'" data-day="'+ids.join(',')+'">'+d+'</button>'
-        }).join('')
-        return '<article><h3>'+title+'</h3><small>'+days.size+(days.size===1?' dia':' dias')+' · '+summary+'</small><div class="cv-days">'+
-          [...'DSTQQSS'].map(d=>'<small>'+d+'</small>').join('')+'<span></span>'.repeat(month.getDay())+grid+'</div>'+
-          '<div class="cv-date-rows" aria-live="polite">'+days.get(latest).map(i=>line(rows[i],i)).join('')+'</div></article>'
-      }).join('')
-    }else{
-      const shelf=mode==='Estante'
-      const list=shelf?filtered:rows
-      const {start,end}=range(list.length,section.clientWidth<600?4:shelf?8:7)
-      const renderRow=shelf?card:line
-      content.innerHTML=list.slice(start,end).map((item,i)=>renderRow(item,start+i)).join('')
+      }
     }
     if(!content.children.length)content.innerHTML='<div class="cv-empty"><b>'+(!works.length?'Sua estante começa aqui':'Nenhum registro para exibir')+'</b><small>Registre uma obra sem arquivo ou ajuste os filtros da coleção.</small></div>'
     content.onclick=e=>{
       const b=e.target.closest('button')
-      if(!b)return
-      const {index,log,day}=b.dataset
-      if(index!=null)profile(filtered[index])
-      if(log!=null)entry(byId.get(rows[log].work),rows[log])
-      if(day){
-        state.chosenDay=rows[day.split(',')[0]].day
-        const month=b.closest('article')
-        month.querySelectorAll('[data-day]').forEach(d=>d.setAttribute('aria-pressed',String(d===b)))
-        el('.cv-date-rows',month).innerHTML=day.split(',').map(i=>line(rows[i],i)).join('')
+      if(b?.dataset.item)profile(byId.get(b.dataset.item))
+      if(b?.dataset.log!=null){
+        const s=rows[b.dataset.log]
+        entry(byId.get(s.work),s)
       }
     }
   }
@@ -369,5 +433,9 @@ export function mountCollection(root,api,state={}){
     if(state.showProfile && byId.has(state.showProfile))profile(byId.get(state.showProfile))
     delete state.showProfile
   }
-  return ()=>{dialog.close();root.replaceChildren()}
+  const resize=new ResizeObserver(()=>{
+    if(section.isConnected && columns()!==cols && (state.mode||'Estante')==='Estante')draw()
+  })
+  if(!api.edit)resize.observe(section)
+  return ()=>{resize.disconnect();dialog.close();root.replaceChildren()}
 }

@@ -3,11 +3,6 @@
 .im-library .cv .cv-filterbar :is(button,select,input){border-radius:24px;min-height:44px;margin:0}
 .im-library .cv .cv-filterbar .cv-main{background:var(--selected);color:var(--on-selected)}
 .im-library .cv .cv-filters[hidden]{display:none}
-.cv-seasons:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;margin-top:18px}
-.cv .cv-seasons button{justify-content:start;text-align:left;gap:14px;border-radius:var(--corner-sm);background:var(--glass)}
-.cv .cv-seasons .cv-art{width:48px;flex:none}
-.cv-seasons strong{display:block;overflow-wrap:anywhere;font-size:17px}
-.cv .cv-seasons small:last-child{color:var(--accent);font-weight:650}
 @media(max-width:960px){.im-library .cv-filterbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:510px){.im-library .cv-filterbar{gap:8px}.im-library .cv .cv-filterbar :is(button,input,select){font-size:12px;padding:6px 8px}}
 
@@ -164,10 +159,3 @@ body .modal.wide:has(.card-frame.customizing){width:min(1230px,96vw)}
 .progress-space .n-plan{padding:14px 20px;min-height:0}
 @media(max-width:1150px){.progress-space .jlpt-dash .learning-plan,.deck-report{grid-template-columns:minmax(0,1fr)}.plan-steps>div{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
 @media(max-width:720px){.progress-space .study-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.progress-nav button{padding:8px}.progress-space .study-areas button small{display:none}}
-
-
-.cv .cv-seasons article{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:10px;border:1px solid var(--line);background:var(--glass);border-radius:var(--corner-sm)}
-.cv .cv-seasons article button[data-season]{flex:1 1 228px;min-width:0;min-height:80px;background:none;border:0;white-space:normal}
-.cv .cv-seasons article button[data-season]:hover{background:var(--hover)}
-.cv .cv-seasons article .cv-finish{justify-content:center;background:var(--active);color:var(--accent);border:0;font-size:13px;border-radius:22px;min-height:38px}
-.cv .cv-seasons article .cv-finish:hover{color:var(--on-selected);background:var(--selected)}

@@ -43,6 +43,7 @@ mod mpv;
 mod narration;
 mod online;
 mod stream;
+mod torrent;
 mod packs;
 mod playback;
 mod portable;
@@ -447,6 +448,10 @@ async fn request(
         }
     }
     if let Some(reason) = &app.state::<storage::Profile>().failure { return Err(reason.clone()); }
+    if action=="torrent" {
+        if label!="main" { return Err("Use a janela principal.".into()); }
+        return torrent::run(&app,&payload).await.map_err(|e|format!("{e:#}"));
+    }
     if action=="tmdb" && label!="main" {return Err("Abra os ajustes na janela principal.".into())}
     if action=="cloud" && label!="main" {return Err("Abra a sincronização na janela principal.".into())}
     if action == "storage" {
@@ -515,6 +520,7 @@ async fn request(
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(windows)]
     if option_env!("VITE_NAGI_LOCAL") != Some("1") && edge::native_message() {return;}
     tauri::Builder::default()
@@ -557,6 +563,7 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(root.join("media"), true)?;
             app.manage(root);
+            app.manage(torrent::Engine::default());
             app.manage(desktop::Audio::default());
             Ok(())
         })

@@ -2,7 +2,7 @@ use super::*;
 use chrono::Datelike;
 use tauri::Url;
 
-fn hash(p: &Value) -> Result<&str> {
+pub(super) fn hash(p: &Value) -> Result<&str> {
     let h = required(p, "hash")?;
     ensure!(
         h.len() == 40 && h.bytes().all(|c| c.is_ascii_hexdigit()),
@@ -47,35 +47,6 @@ pub(super) fn run(p: &Value) -> Result<Value> {
                 u.as_str(),
                 None,
             )?)?))
-        }
-        "magnet" => {
-            let uri = format!("magnet:?xt=urn:btih:{}", hash(p)?);
-            #[cfg(windows)]
-            {
-                use std::ptr::null;
-                use windows_sys::Win32::UI::Shell::ShellExecuteW;
-                let src = uri.encode_utf16().chain([0]).collect::<Vec<_>>();
-                let code = unsafe {
-                    ShellExecuteW(
-                        std::ptr::null_mut(),
-                        null(),
-                        src.as_ptr(),
-                        null(),
-                        null(),
-                        1,
-                    )
-                };
-                ensure!(
-                    code as isize > 32,
-                    "Instale um cliente BitTorrent e associe os links magnet."
-                );
-                Ok(json!(true))
-            }
-            #[cfg(not(windows))]
-            {
-                let _ = uri;
-                bail!("Use um cliente de torrents para abrir o link magnet.")
-            }
         }
         _ => bail!("Operação desconhecida."),
     }

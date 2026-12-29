@@ -160,3 +160,29 @@
 .pq .pq-panel:has(.pq-rows .pq-row):not(:has(.pq-rows .pq-row ~ .pq-row)){height:auto}
 .pq .pq-panel:has(.pq-row:only-of-type) .pq-rows{flex:0 1 auto}
 .pq .pq-panel .pq-foot button:disabled{opacity:.5;cursor:default}
+
+/* A seleção pertence ao painel da transcrição, inclusive sobre vídeo. */
+.reader[data-ng-reader] .reader-cues{
+  --panel:var(--menu-panel);--hl:var(--menu-ink);
+  --selected:var(--menu-selected);--on-selected:var(--menu-on)
+}
+.reader[data-ng-reader] .reader-cues .clip-selection{
+  background:color-mix(in srgb,var(--menu-accent) 6%,var(--menu-panel));
+  color:var(--menu-ink);border:1px solid var(--menu-rule);text-shadow:none
+}
+.reader[data-ng-reader] .reader-cues .clip-selection :is(header,header strong,.cut-timeline,.cut-track,.caption-phrase,.caption-phrase .jtext,label,button.icon){
+  color:var(--menu-ink);text-shadow:none
+}
+.reader[data-ng-reader] .reader-cues .clip-selection :is(.cut-timeline>span,.cut-track>span,.clip-frame small){color:var(--menu-dim)}
+.reader[data-ng-reader] .reader-cues .clip-selection :is(input[type=number],button.secondary){
+  color:var(--menu-ink);border:1px solid var(--menu-rule);background:var(--menu-panel)
+}
+.reader[data-ng-reader] .reader-cues .clip-selection input[type=range]{accent-color:var(--menu-accent)}
+.reader[data-ng-reader] .reader-cues .clip-selection button.icon:hover{background:var(--menu-hover)}
+.reader[data-ng-reader] .reader-cues :is(.clip-selection button.primary,.clip-selection .loop-clip[aria-pressed=true],.cue .cut-cue:has(:checked)){
+  color:var(--menu-on);background:var(--menu-selected);opacity:1
+}
+.reader[data-ng-reader] .reader-cues .jtext :is(span.found-word,[data-occurrence=selected]),
+.reader[data-ng-reader] .reader-cues .jtext span::selection{
+  background:var(--menu-selected);color:var(--menu-on);box-shadow:none;text-shadow:none;-webkit-text-fill-color:currentColor
+}

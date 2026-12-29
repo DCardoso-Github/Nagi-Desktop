@@ -1,6 +1,6 @@
 import { Pages } from './StageControls'
 import { useState, useEffect } from 'react'
-import { ChevronUp, ChevronDown, ChevronsUp, Trash2, LoaderCircle, Check } from 'lucide-react'
+import { ChevronUp, ChevronDown, ChevronsUp, Trash2, LoaderCircle, Search, BookOpenCheck } from 'lucide-react'
 import { Modal, type Services } from './ui'
 import { type Data, call, num, notifyError } from './core'
 import { contour, readings, type MetaItem } from './pitch'
@@ -90,7 +90,11 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
     [items, change] = useState(original)
   useEffect(() => change(original), [original])
   const clean=(s:string)=>s.normalize('NFKC').trim().toLowerCase()
-  const matches=items.map((p,i)=>({p,i})).filter(({p})=>clean(p.title).includes(clean(query)))
+  const [filterState,setFilterState]=useState('Todos')
+  const enabled=items.filter(p=>p.enabled)
+  const accepts=(p:Packs[number])=>clean(p.title+' '+p.revision).includes(clean(query))
+    && (filterState==='Todos'||!!p.enabled===(filterState==='Ativos'))
+  const matches=items.map((p,i)=>({p,i})).filter(({p})=>accepts(p))
   const start=Math.min(page,Math.max(0,Math.ceil(matches.length/6)-1))*6
   const locked = pending || busy
   const [removing, confirmRemove] = useState<Packs[number]>()
@@ -130,21 +134,17 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
     const a = [...items]
     const [x] = a.splice(from, 1)
     a.splice(to, 0, x)
-    turn(Math.floor(a.slice(0,to).filter(p=>clean(p.title).includes(clean(query))).length/6))
+    turn(Math.floor(a.slice(0,to).filter(accepts).length/6))
     commit(a)
   }
   if (!items.length && !removed.length) return <p>Importe os seus dicionários Yomitan v3 para começar.</p>
   return (
     <>
-      <div className="dictinfo">
+      <header className="lex-header">
         <div>
-          <strong>Ordem de consulta</strong>
-          <p>O primeiro dicionário com resultado será usado ao adicionar um cartão diretamente.</p>
+          <h2>Ordem de consulta</h2>
+          <small role="status">{busy && <LoaderCircle className="spin" />} {num(enabled.reduce((sum,p)=>sum+p.entries,0))} registros ativos</small>
         </div>
-        <small className="line" role="status">
-          {busy ? <LoaderCircle /> : <Check />}
-          {items.filter((d) => d.enabled).length} ativos
-        </small>
         <button
           className="textbtn"
           disabled={locked}
@@ -160,78 +160,50 @@ export function DictionarySettings({ api, pending }: { api: Services; pending: b
         >
           Ativar todos
         </button>
-      </div>
-      {items.length>0 && <div className="ops-search">
-        <input type="search" value={query} placeholder="Buscar pelo nome" aria-label="Filtrar dicionários" onChange={e=>{filter(e.target.value);turn(0)}}/>
-        <Pages page={page} size={6} total={matches.length} set={turn}/>
-      </div>}
-      {!!items.length&&!matches.length&&<p role="status">Nenhum dicionário com esse nome.</p>}
-      {matches.slice(start,start+6).map(({p,i}) => (
-        <div key={p.title} className={'row dictrow' + (p.enabled ? '' : ' inactive')}>
-          <button
-            role="switch"
-            aria-checked={!!p.enabled}
-            className="dictswitch"
-            aria-label={p.title}
-            disabled={locked}
-            title={p.enabled ? 'Desativar' : 'Ativar'}
-            onClick={() =>
-              commit(items.map((a) => (a.title === p.title ? { ...a, enabled: a.enabled ? 0 : 1 } : a)))
-            }
-          >
-            <i />
-          </button>
-          <select
-            className="dictorder"
-            aria-label={'Prioridade de ' + p.title}
-            value={i}
-            disabled={locked}
-            onChange={(e) => move(i, Number(e.target.value))}
-          >
-            {items.map((_, n) => (
-              <option value={n} key={n}>
-                {n + 1}
-              </option>
-            ))}
-          </select>
-          <div className="grow">
-            <b>{p.title}</b>
-            <small>Revisão {p.revision}</small>
-          </div>
-          <small>{num(p.entries)} registros</small>
-          <div className="line">
-            <button
-              disabled={locked || !i}
-              className="icon"
-              title="Mover ao topo"
-              aria-label={'Mover ao topo ' + p.title}
-              onClick={() => move(i, 0)}
-            >
-              <ChevronsUp />
-            </button>
-            <button
-              disabled={locked || !i}
-              className="icon"
-              title="Subir"
-              aria-label={'Subir ' + p.title}
-              onClick={() => move(i, i - 1)}
-            >
-              <ChevronUp />
-            </button>
-            <button
-              disabled={locked || i === items.length - 1}
-              className="icon"
-              title="Descer"
-              aria-label={'Descer ' + p.title}
-              onClick={() => move(i, i + 1)}
-            >
-              <ChevronDown />
-            </button>
-            <button className="icon dict-delete" disabled={locked} title="Excluir deste computador"
-              aria-label={'Excluir dicionário '+p.title} onClick={()=>confirmRemove(p)}><Trash2/></button>
-          </div>
+      </header>
+      {items.length>0 && <>
+        <div className="lex-guide"><BookOpenCheck/>
+          <span>{enabled.length?'Ao criar um cartão, a primeira fonte com resultado fornece a definição.':'Ative uma fonte para consultar definições.'}</span>
         </div>
-      ))}
+        <div className="lex-filter">
+          <div role="group" aria-label="Filtrar por ativação">
+            {['Todos','Ativos','Inativos'].map((name,k)=><button key={name} aria-pressed={filterState===name}
+              onClick={()=>{setFilterState(name);turn(0)}}>{name} <b>{[items.length,enabled.length,items.length-enabled.length][k]}</b></button>)}
+          </div>
+          <label><Search/><input type="search" value={query} placeholder="Nome ou revisão" aria-label="Filtrar dicionários" onChange={e=>{filter(e.target.value);turn(0)}}/></label>
+          <Pages page={start/6} size={6} total={matches.length} set={turn}/>
+        </div>
+        {!matches.length?<p role="status">Nenhum dicionário corresponde aos filtros.</p>:
+          <div className="lex-list">
+          <div className="lex-columns" aria-hidden="true"><span>Ativo</span><span>Ordem</span><span>Fonte</span><span>Registros</span><span>Ações</span></div>
+          {matches.slice(start,start+6).map(({p,i}) => (
+            <div key={p.title} className={'dictrow lex-row' + (p.enabled ? '' : ' inactive')}>
+              <button role="switch" aria-checked={!!p.enabled} className="dictswitch" aria-label={p.title}
+                disabled={locked} title={p.enabled?'Desativar':'Ativar'}
+                onClick={()=>commit(items.map(a=>a.title===p.title?{...a,enabled:a.enabled?0:1}:a))}><i/></button>
+              <select className="dictorder" aria-label={'Prioridade de '+p.title} value={i} disabled={locked}
+                onChange={e=>move(i,Number(e.target.value))}>
+                {items.map((_,n)=><option value={n} key={n}>{n+1}</option>)}
+              </select>
+              <div className="grow">
+                <b lang="ja">{p.title}</b>
+                <small>{p.revision?'Revisão '+p.revision:'Sem revisão informada'}</small>
+              </div>
+              <small aria-label={num(p.entries)+' registros'}>{num(p.entries)}</small>
+              <div className="line">
+                <button disabled={locked||!i} className="icon" title="Mover ao topo" aria-label={'Mover ao topo '+p.title}
+                  onClick={()=>move(i,0)}><ChevronsUp/></button>
+                <button disabled={locked||!i} className="icon" title="Subir" aria-label={'Subir '+p.title}
+                  onClick={()=>move(i,i-1)}><ChevronUp/></button>
+                <button disabled={locked||i===items.length-1} className="icon" title="Descer" aria-label={'Descer '+p.title}
+                  onClick={()=>move(i,i+1)}><ChevronDown/></button>
+                <button className="icon dict-delete" disabled={locked} title="Excluir deste computador"
+                  aria-label={'Excluir dicionário '+p.title} onClick={()=>confirmRemove(p)}><Trash2/></button>
+              </div>
+            </div>
+          ))}
+          </div>}
+      </>}
       {!!removed.length && <details className="dict-removed">
         <summary>Excluídos neste computador · {removed.length}</summary>
         <p className="hint">Reimporte o ZIP ou permita o download se houver uma cópia na sua nuvem.</p>

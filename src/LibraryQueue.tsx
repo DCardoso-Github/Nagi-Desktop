@@ -97,12 +97,15 @@ export function LibraryQueue({
   return (
     <section className="panel queue-panel" aria-label="Fila de processamento">
       <div className="queue-top">
+        <div className="queue-views" role="group" aria-label="Exibição da fila">
         <button className="queue-heading" onClick={() => showFolders(false)} aria-pressed={!folders}>
           <ListChecks/> Processamento
         </button>
         <button className="queue-heading" onClick={() => showFolders(true)} aria-pressed={folders}>
           <FolderPlus/> Pastas e pendências {issues>0?'· '+issues:''}
         </button>
+        </div>
+        <button className="textbtn" onClick={hardware} disabled={busy} title={device || 'Configurar processamento local'}><Cpu/>{acceleration}</button>
         <button className="secondary" onClick={() => change('watch')} disabled={pending}>
           <FolderPlus />
           Monitorar pasta
@@ -116,7 +119,7 @@ export function LibraryQueue({
           {state?.paused ? 'Retomar fila' : 'Pausar fila'}
         </button>
       </div>
-      <div className="queue-device">
+      <div className="queue-device" role="status">
         <span>
           {!state
             ? 'Consultando fila…'
@@ -127,15 +130,6 @@ export function LibraryQueue({
               : ''}
           {issues > 0 && (state?.paused?' · ':'') + issues + ' para conferir'}
         </span>
-        <button
-          className="textbtn"
-          onClick={hardware}
-          disabled={busy}
-          title={device || 'Configurar processamento local'}
-        >
-          <Cpu />
-          {acceleration}
-        </button>
       </div>
       {state && (
         <div className="queue-body">

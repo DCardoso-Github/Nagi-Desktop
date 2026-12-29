@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.32.0"
+version = "0.33.0"
 edition = "2024"
 default-run = "nagi"
 
@@ -12,6 +12,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+librqbit = {version="9.1.0", default-features=false, features= ["rust-tls", "disable-upload"] }
+tokio = {version="1",features= ["time", "sync", "macros"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = {version="0.14",default-features=false,features= ["ring"] }
 fushi_rwkv = { path = "vendor/fushi_rwkv" }

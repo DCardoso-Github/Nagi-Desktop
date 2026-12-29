@@ -188,7 +188,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
   const manualClip = beforeMargin !== speechMargins.lead || afterMargin !== speechMargins.tail
   const padded = (c: Cue) => clipWindow(c, delay, beforeMargin, afterMargin,screen.current?.duration)
   const margins={lead:beforeMargin,tail:afterMargin,before:setBefore,after:setAfter}
-  const [dialog, edit] = useState<{ cap: Capture; panelDraft?:PanelDraft; anchor?: HTMLElement; serial: number } | null>(null),
+  const [dialog, edit] = useState<{ cap: Capture; panelDraft?:PanelDraft; anchor?: HTMLElement; fromSelection:boolean; serial: number } | null>(null),
     [delay, setDelay] = useState(0),
     [audio, setAudio] = useState(0),
     [streams, setStreams] = useState<Stream[]>([])
@@ -504,6 +504,16 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
       (index===i?boxes?.bubbles.map(b=>b.text).join(' '):'')||
       pages[index]?.text.join(' ')||autoText[index]||''}))
   },[tool,timed,cues,delay,comic,lines,numPages,info.ocr,i,boxes,pages,autoText])
+  function clearExcerpt() {
+    stopClip()
+    pauseMedia(screen.current)
+    boundary.current=0
+    loop.current=null
+    repeat(false)
+    setLoopClip(false)
+    initialMark.current=undefined
+    markLines(undefined)
+  }
   function markCaption(row: number) {
     stopClip()
     pauseMedia(screen.current)
@@ -877,6 +887,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
     edit({
       anchor,
       panelDraft,
+      fromSelection: !!excerpt && c===excerpt.cue,
       serial: ++popSerial.current,
       cap: {
         session: key.current,
@@ -1896,7 +1907,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
                   toggleLoop={()=>{if(audition.current)audition.current.loop=!loopClip;setLoopClip(!loopClip)}}
                   reset={()=>{setBefore(speechMargins.lead);setAfter(speechMargins.tail)}}
                   track={audio} delay={delay}
-                  clear={()=>{stopClip();pauseMedia(screen.current);boundary.current=0;loop.current=null;repeat(false);markLines(undefined)}}
+                  clear={clearExcerpt}
                   listen={hearClip}
                   create={()=>capture(excerpt.cue.body,0,excerpt.first,excerpt.cue)}>
                   {clickable(excerpt.cue.body, excerpt.first, excerpt.cue)}
@@ -2287,6 +2298,11 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           panelDraft={dialog.panelDraft}
           cap={dialog.cap}
           anchor={dialog.anchor}
+          onSaved={()=>{
+            if(!dialog.fromSelection || dialog.serial!==popSerial.current)return
+            clearExcerpt()
+            transcribe(false)
+          }}
           close={() => edit((prev) => (prev?.serial === dialog.serial ? null : prev))}
         />
       )}

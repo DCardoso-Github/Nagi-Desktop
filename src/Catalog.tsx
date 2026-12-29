@@ -2,7 +2,7 @@ import { libraryTitle, identifyName, localInfo } from './identity'
 import { DiscoverFeed, enabled, hub } from './DiscoverFeed'
 import {showTitle} from './mediaHub.js'
 import { useRef, useEffect, useState } from 'react'
-import { Search, Plus, BookOpen, Check, Globe2, Star, Clock3, LibraryBig } from 'lucide-react'
+import { Search, SlidersHorizontal, Plus, BookOpen, Check, Globe2, Star, Clock3, LibraryBig } from 'lucide-react'
 import { call, num, notifyError, statuses, time, seen, type Work, type Data } from './core'
 import { type Services, iconOf } from './ui'
 export const providers: Record<string, string> = {
@@ -188,8 +188,9 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
   return (
     <>
     <div className="catalog-heading"><h1>Descobrir</h1>
-    {enabled(api)&&<section className="stream-search">
-      <label>
+    {enabled(api)&&<section className="stream-search discover-search" aria-label="Pesquisa no catálogo">
+      <label className="discover-origin">
+        <Globe2 aria-hidden="true"/>
         <select
           aria-label="Catálogo"
           disabled={busy}
@@ -231,7 +232,7 @@ export function Explorer({ api, close, visit }: { visit:(w:Work)=>void; api: Ser
           {looking ? 'Buscando…' : 'Pesquisar'}
         </button>
       </form>
-      <button className="textbtn" aria-expanded={advanced} onClick={()=>configure(!advanced)}>Vincular ficha {advanced?'▴':'▾'}</button>
+      <button className="textbtn discover-link" aria-expanded={advanced} onClick={()=>configure(!advanced)}><SlidersHorizontal/>Vincular ficha{target?' · 1':''}</button>
       {advanced && <div className="two">
         <label>
           Destino

@@ -183,6 +183,20 @@ await page.addInitScript((fixture) => {
       if(stageTest && action==='mpv' && p.tile)await new Promise(resolve=>setTimeout(resolve,400))
       if(stageTest && action==='homeSummary')return structuredClone({...db,due:db.cards.length,fresh:0,answers:[]})
       if (action === 'homeSummary') return structuredClone({ ...db, due: 2, fresh: 1, answers: [] })
+      if(action==='torrent'){
+        const season=p.hash==='b'.repeat(40)
+        if(p.op==='pause'&&season){window.btContinue?.(null);return true}
+        if(p.op==='status')return {bytes:2048,total:8192,speed:300,checking:false}
+        const names=season?['旅 S02E02.mkv','旅 S02E01.mkv','旅 S03E01.mkv']:p.manga?['空の旅 第2話.cbz','空の旅 第3話.cbz']:['Stars - 04.mkv']
+        const files=names.map((name,index)=>({name,index,size:4096}))
+        if(p.op==='inspect')return files
+        if(p.op==='download'){
+          if(season&&!window.btContinue)return new Promise(r=>window.btContinue=r)
+          window.btChosen=p.indices
+          return files.filter(f=>p.indices.includes(f.index)).map(f=>({...f,path:'C:/samples/'+f.name}))
+        }
+        return true
+      }
       if(action==='stream'){
         if(p.op==='feed'){
           const work={id:271,title:{native:'星の旅',romaji:'A trip'},type:'ANIME',countryOfOrigin:'JP',isAdult:false,episodes:145,studios:{nodes:[{name:'Studio A'}]},duration:24,genres:['Drama'],startDate:{year:2026,month:4,day:6}}
@@ -199,7 +213,6 @@ await page.addInitScript((fixture) => {
           return '<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><item><title>空の旅 第3話</title><nyaa:infoHash>'+'c'.repeat(40)+'</nyaa:infoHash></item></channel></rss>'
         }
         if(p.op==='nyaa')return '<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><item><title>&lt;img&gt; - 04</title><nyaa:infoHash>'+'a'.repeat(40)+'</nyaa:infoHash></item><item><title>inválido</title><nyaa:infoHash>invalid</nyaa:infoHash></item></channel></rss>'
-        if(p.op==='magnet')return p.hash==='a'.repeat(40)||p.hash==='c'.repeat(40)
         throw Error('unexpected '+p.op)
       }
       if (action === 'catalogDetail') {
@@ -394,16 +407,10 @@ try {
   assert.equal(await page.evaluate(()=>window.mangaRequest.raw),true)
   await shot('manga')
   await page.locator('[data-hub=get]').click()
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await page.locator('.hub-pending summary').click()
-  await page.locator('[data-resume]').click()
-  assert.equal(await page.getByLabel('Capítulo',{exact:true}).inputValue(),'3')
-  await page.evaluate(()=>window.nextFile='C:/samples/空の旅 第3話.cbz')
-  await page.locator('[data-hub=import]').click()
-  await page.locator('.hub-pending summary').waitFor({state:'detached'})
+  await page.waitForFunction(()=>window.linkedVideo?.local?.chapter===3)
+  assert.deepEqual(await page.evaluate(()=>window.btChosen),[1])
   assert.deepEqual(await page.evaluate(()=>[window.downloadImport.kind,window.linkedVideo.local.chapter,window.downloadImport.title]),['Mangá',3,'空の旅 第3話'])
-  await page.evaluate(()=>window.nextFile='')
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await page.locator('[data-filter=recent]').click()
   await page.locator('.hub-strip.wide .hub-tile').first().click()
@@ -425,14 +432,10 @@ try {
   await page.locator('.hub-result [data-chosen=true]').waitFor()
   await page.locator('[data-hub=batch]').click()
   assert(await page.locator('input[aria-label=Episódio]').isDisabled())
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await page.locator('[data-filter=saved]').click()
-  assert.equal(await page.locator('[data-band=saved] .hub-tile').count(),1)
-  await page.getByRole('heading',{name:'Ver depois'}).waitFor()
-  await page.locator('.hub-pending summary').click()
-  await page.locator('[data-resume]').click()
-  assert.equal(await page.locator('input[aria-label=Episódio]').inputValue(),'4')
+  await page.waitForFunction(()=>window.linkedVideo?.local?.episode===4)
+  await page.locator('[data-hub=single]').click()
+  await page.locator('[data-hub=captions]').click()
+  assert.equal(await page.locator('.transfer-results').isVisible(),false)
   await page.locator('.hub-sub input').fill('test-value')
   await click('Salvar neste aparelho')
   await page.locator('.hub-key').filter({hasText:'Chave salva neste aparelho'}).waitFor()
@@ -444,10 +447,29 @@ try {
   await click('Apagar chave')
   await page.locator('.hub-key').filter({hasText:'Sem salvar'}).waitFor()
   await page.locator('[data-hub=import]').click()
-  await page.locator('.hub-pending summary').waitFor({state:'detached'})
   const imported=await page.evaluate(()=>[window.downloadImport.subtitle,window.linkedVideo.local.episode,window.linkedVideo.result.key])
   assert.deepEqual(imported,['C:/samples/Stars.srt',4,'anilist:271'])
-  await page.keyboard.press('Escape')
+  await page.locator('[data-hub=manager]').click()
+  await page.locator('.bt-row[data-state=done]').nth(1).waitFor()
+  await shot('downloads')
+  await click('Adicionar torrent')
+  await page.getByLabel('Link magnet ou hash').fill('magnet:?xt=urn:btih:'+'b'.repeat(40))
+  await page.getByLabel('Nome da obra').fill('旅')
+  await page.getByLabel('Temporada',{exact:true}).fill('2')
+  await click('Adicionar à fila')
+  await page.locator('.bt-row[data-state=downloading]').waitFor()
+  await page.waitForFunction(()=>!!window.btContinue)
+  await click('Pausar')
+  await page.locator('.bt-row[data-state=paused]').waitFor()
+  await click('Retomar')
+  await page.locator('.bt-row[data-state=done]').nth(2).waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.btChosen),[1,0])
+  assert.deepEqual(await page.evaluate(()=>[window.downloadImport.title,window.downloadImport.skipExisting]),['旅 第2期 第2話',true])
+  await page.locator('.bt-note').filter({hasText:'2 arquivos importados'}).waitFor()
+  await hub('discover')
+  await page.locator('[data-filter=saved]').click()
+  assert.equal(await page.locator('[data-band=saved] .hub-tile').count(),1)
+  await page.getByRole('heading',{name:'Ver depois'}).waitFor()
   await hub('library')
   await hub('immersion')
   await page.locator('.im-level').waitFor()
@@ -474,17 +496,22 @@ try {
   await page.locator('dialog [name=complete]').check()
   await page.locator('dialog [name=to]').fill('600')
   await page.locator('.cv-dialog button[type=submit]').click()
-  await page.locator('.cv-card').filter({hasText:'青空テスト 第1話'}).waitFor()
+  const groupedStory=page.locator('.cv-card[data-story]').filter({hasText:'青空テスト'}).first()
+  if(await groupedStory.isVisible())await groupedStory.click()
+  await page.locator('.cv-card').filter({hasText:'青空テスト 第1話'}).first().waitFor()
   await shot('collection')
   await page.locator('.cv-filterbar [name=search]').fill('青空テスト')
   await click('Diário')
+  await shot('diario')
   await page.locator('[data-log]').first().click()
   await page.locator('dialog [name=to]').fill('450')
   await click('Salvar registro')
   await page.locator('.cv-summary').filter({hasText:'17 min 30 s'}).waitFor()
   await click('Calendário')
   await page.locator('[data-day]').first().click()
+  await shot('calendario')
   await click('Estante')
+  if(await groupedStory.isVisible())await groupedStory.click()
   await page.locator('.cv-card').filter({hasText:'青空テスト'}).first().click()
   await page.getByText('Gerenciar obra',{exact:true}).click()
   await page.locator('[data-cv=all]').click()

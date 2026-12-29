@@ -398,7 +398,7 @@ function partsView(w, api, d, season, episodes, story, hasMore, view) {
         const title=films?'':e?.title||partTitle||''
         const caption=title!==name?title:''
         const detail=[abs?'Nº '+abs:'', !a?(acquire?downloadLabel:'Fora da coleção'):!local?'Sem cópia local': done?'Concluída':a.progress || (a.subtitle?'Com legenda':'Neste aparelho')].filter(Boolean)
-        return '<article class="ep-card'+(active?' is-current':'')+'" '+(active?'aria-current="true"':'')+'>'+
+        return '<article '+(a?'data-work-id="'+esc(a.id)+'" ':'')+'class="ep-card'+(active?' is-current':'')+'" '+(active?'aria-current="true"':'')+'>'+
           '<button type="button" class="ep-main" '+attr+' aria-label="'+esc(action+' · '+name+(caption?' · '+caption:''))+'">'+
           '<span class="ep-art" style="--ep-tone:'+((n||0)*29%70+213)+'">'+
           (image?'<img class="ep-cover" loading="lazy" src="'+esc(image)+'" alt="">':'')+

@@ -85,9 +85,12 @@ export function MiningPopup(props: Props) {
   }
   useLayoutEffect(() => {
     const el = box.current!
+    // A cue uses local character offsets even when the card joins several lines.
+    const start=anchor?.closest('.reader-cues .cuebody') && anchor.dataset.character!=null
+      ? Number(anchor.dataset.character) : at
     const nodes = Array.from(
       (anchor?.closest('.jtext') ?? anchor?.parentElement)?.querySelectorAll<HTMLElement>('[data-character]') || [],
-    ).filter((s) => Number(s.dataset.character) >= at && Number(s.dataset.character) < at + length)
+    ).filter((s) => Number(s.dataset.character) >= start && Number(s.dataset.character) < start + length)
     const novel = anchor?.closest('.readingtext')
     const vertical = !!novel?.classList.contains('vertical')
     nodes.forEach((s) => s.classList.add('found-word'))

@@ -553,6 +553,7 @@ export function CaptureDialog({
   initialRef,
   panelDraft,
   cap,
+  onSaved,
   close,
   api,
   anchor,
@@ -561,6 +562,7 @@ export function CaptureDialog({
   initialRef?: string
   reviewRange?: Range
   panelDraft?: PanelDraft
+  onSaved?: () => void
   cap: Capture
   close: () => void
   api: Services
@@ -748,6 +750,7 @@ export function CaptureDialog({
         imageFile,
         ...(entry ? entryContext(cap, entry, target, at, grammar) : {}),
       })
+      if (!result.duplicate || result.replayed) onSaved?.()
       await refresh()
       msg(
         result.replayed ? 'Captura confirmada. O exemplo já foi salvo.' : result.duplicate

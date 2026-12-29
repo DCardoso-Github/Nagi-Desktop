@@ -504,8 +504,29 @@ export async function exerciseReader(browser,base){
     await button('Repetir recorte').click()
     await button('Ouvir').click()
     await button('Parar').click()
+    for(const palette of ['dark','light']){
+      await page.evaluate(p=>{
+        document.documentElement.dataset.theme=p
+        document.documentElement.dataset.palette=p
+      },palette)
+      const colors=await page.locator('.reader-cues').evaluate(panel=>{
+        const style=s=>getComputedStyle(panel.querySelector(s))
+        return [getComputedStyle(panel).color,style('.clip-selection header strong').color,
+          style('.clip-selection input[type=number]').color,style('.clip-selection .caption-phrase .jtext').color]
+      })
+      expect(new Set(colors).size).toBe(1)
+      await cropShot('.reader-cues','recorte-'+palette)
+    }
+    await page.locator('.marked-caption').nth(1).locator('.cuebody [data-character]').first().click({modifiers:['Shift']})
+    await page.locator('.minipop').waitFor()
+    const word=page.locator('.marked-caption').nth(1).locator('.found-word').first()
+    await word.waitFor()
+    expect(await word.evaluate(el=>getComputedStyle(el).color!==getComputedStyle(el).backgroundColor)).toBe(true)
+    await page.keyboard.press('Escape')
+    await page.locator('.minipop').waitFor({state:'hidden'})
+    expect(await page.locator('.marked-caption').count()).toBe(3)
     await cropShot('.reader-cues','recorte')
-    await button('Criar cartão').click()
+    await page.locator('.marked-caption .cuebody [data-character]').first().click({modifiers:['Shift']})
     await page.locator('.minipop .ordinal').nth(1).waitFor()
     const badges=await page.locator('.minipop .ordinal').evaluateAll(nodes=>nodes.map(b=>[getComputedStyle(b).color,getComputedStyle(b).backgroundColor]))
     for(const [ink,bg] of badges)expect(ink).not.toBe(bg)
@@ -515,6 +536,10 @@ export async function exerciseReader(browser,base){
     expect(data.clip).toMatchObject({start:10.3,end:16.9,delay:.5,lead:.2,tail:.4,track:0})
     expect(data.clip.lines.length).toBe(3)
     expect(data.captureId).toBeTruthy()
+    await page.locator('.reader-cues').waitFor({state:'hidden'})
+    await button('Alternar transcrição').click()
+    await page.getByLabel('Filtrar falas').waitFor()
+    expect(await page.locator('.marked-caption,.clip-selection').count()).toBe(0)
     await go('origin')
     await button('Recorte original').click()
     await page.locator('.clip-info b').waitFor()

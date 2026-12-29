@@ -46,11 +46,12 @@ import { Offline } from './Offline'
 import { Explorer, meta, sourceInfo } from './Catalog'
 import { SavedRules, Pronunciation, filtered, type Rules } from './StudyTools'
 import { deckGroups } from './deckGroups'
+import { useDownloads } from './downloads'
 import { Studio } from './Studio'
 import { Folders, FolderEdit, foldersOf } from './Folders'
 import { Wrench, FolderOpenDot, FolderPlus, Keyboard, Ellipsis, ListChecks } from 'lucide-react'
 import { url } from './core'
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
@@ -201,6 +202,7 @@ import './design/collectionTheme.css'
 import './design/workStage.css'
 import './design/studyPolish.css'
 import './design/playerMenus.css'
+import './design/workspaces.css'
 import { sessionDay } from './collectionV2.js'
 import { recordResult, resumeQueue, queueTitle, type Totals } from './studySession'
 // Stable route names keep existing pins and shortcuts working.
@@ -721,8 +723,11 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
     report('')
     await api.refresh()
   }
+  const suggestions = useMemo(()=>Array.from(new Set(api.db.cards.slice().sort((a,b)=>b.created-a.created)
+    .map(c=>c.term).filter(Boolean))).slice(0,6),[api.db.cards])
+  const enabledSources=api.db.packages.filter(p=>p.enabled)
   return (
-    <>
+    <div className="lex-space">
       <div className="section">
         <Sections
           tabs={['Consultar', 'Dicionários locais · ' + api.db.packages.length]}
@@ -756,29 +761,31 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
           ))}
         </div>
       )}
-      {panel === 0 && (
+      {panel === 0 && <section className={'lex-lookup'+(!q?' lex-start':'')}>
+        {!q && <header><BookOpenText/><h2>Consultar em japonês</h2></header>}
         <SearchBox
           value={q}
           set={(v) => {
             results([])
             type(v)
           }}
-          hint="Pesquisar grafia, leitura ou flexão · 取引, 海, 諦めた"
+          hint="Pesquisar grafia, leitura ou flexão"
         />
-      )}
-      {!panel && !q && (
-        <div className="zone-tools suggestions">
-          <small>Experimente</small>
-          {['彼女', '弱点', '取引', '食べたい'].map((word) => (
-            <button key={word} lang="ja" onClick={() => type(word)}>
-              {word}
-            </button>
-          ))}
-        </div>
-      )}
+        {!q && <>
+          <div className="lex-samples">
+            <small>{suggestions.length?'Dos seus cartões':'Experimente'}</small>
+            {(suggestions.length?suggestions:['彼女','弱点','取引','食べたい']).map(word=>
+              <button key={word} lang="ja" className="secondary" onClick={()=>type(word)}>{word}</button>)}
+          </div>
+          <button className="textbtn" onClick={()=>showPanel(1)}>
+            <Boxes/>{enabledSources.length?enabledSources.length+' fontes ativas':'Configurar dicionários'}<ChevronRight/>
+          </button>
+        </>}
+        {!!q && loading && <small role="status">Consultando…</small>}
+      </section>}
       {panel === 0 ? (
         q && (
-          <div className="panel">
+          <div className="panel lex-results">
             {currentEntry && (
               <article className="entry fullentry">
                 <div className="line">
@@ -841,8 +848,7 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
         )
       ) : (
         <>
-          <div className="ops-hero ops-topic"><BookOpenText/><div><small>Fontes de consulta</small><h2>{api.db.packages.length} {api.db.packages.length===1?'pacote local':'pacotes locais'}</h2></div></div>
-          <div className="panel">
+          <div className="lex-sources">
             {api.db.imports?.some((r) => !r.total || r.result.includes('omitidas')) && (
               <details className="alerts">
                 <summary>Avisos de importação</summary>
@@ -857,13 +863,9 @@ function Dictionary({ api, seed }: { api: Services; seed: string }) {
             )}
             <DictionarySettings api={api} pending={!!pending} />
           </div>
-          <p className="hint">
-            Os arquivos ZIP originais são preservados. Entradas de texto são pesquisáveis. Os alertas
-            listam os bancos recuperados e as entradas omitidas.
-          </p>
         </>
       )}
-    </>
+    </div>
   )
 }
 function SearchBox({ value, set, hint }: { value: string; set: (s: string) => void; hint: string }) {
@@ -1449,7 +1451,7 @@ function Progress({ api, go }: { api: Services; go: (to:Nav,seed?:string)=>void 
         })}
         <button onClick={()=>go('Imersão','history')}><HistoryIcon/>Histórico de imersão</button>
       </nav>
-      {panel<2 && <JlptProgress key={panel} api={api} joyo={panel===1}/>}
+      {panel<2 && <JlptProgress key={panel} api={api} joyo={panel===1} lookup={term=>go('Dicionários',term)}/>}
       {panel===2 && <div className="jlpt-dash"><StudyTrend db={api.db}/></div>}
       {panel===3 && <div className="jlpt-dash stack">
         <StudyStats db={api.db}/>
@@ -1741,6 +1743,7 @@ function App() {
   }, [waitingForCollection])
   useCloudSync(api,ready && isTauri() && overview && !focus && !w && !explore)
   useProcessing(api, focus)
+  useDownloads(api,ready,()=>go('Ferramentas','downloads'))
   useIdentifications(api)
   useEffect(() => {
     refresh().catch((e) => error(notifyError(e)))
@@ -2089,27 +2092,35 @@ function App() {
       prepare({section:work.kind==='Mangá'?'mangas':work.kind==='Vídeo'?'legendas':'audio',work})
   }
   const catalogWork = db.works.find(item => item.id === catalogId)
-  function options(menu: Work, e?: MouseEvent) {
+  function options(menu: Work, e?: MouseEvent, edition?: Series, suggested?: string[]) {
+    const part=e?.target instanceof Element && e.target.closest('.ep-card,.parts-grid article')
+    const present=menu.path && menu.fileOnline!==0
+    const review={ name:'Revisar cartões da obra', Icon: BookMarked, run:()=>go('Revisão','work:'+menu.id) }
+    const register={ name:'Registrar progresso', Icon:NotebookPen, run:()=>record({w:menu}) }
+    const process={ name:menu.kind==='Mangá'?'Processar OCR':menu.kind==='Vídeo'?'Preparar áudio e legendas':'Preparar áudio',
+      Icon: Wrench, run:()=>prepareMedia(menu) }
+    if(part){
+      const play=menu.fileOnline===0?'Reconectar':menu.status==='Concluída'?'Rever':menu.position?'Continuar':menu.kind==='Vídeo'?'Assistir':'Abrir'
+      return openMenu(e,[
+        ...(menu.path?[{name:play,Icon:Play,run:()=>stage(menu,true)}]:[]),
+        {name:'Abrir ficha',Icon:BookOpen,run:()=>openDetail(menu)},
+        register,
+        ...(db.examples.some(row=>row.work===menu.id)?[review]:[]),
+        ...(present?[process]:[]),
+      ])
+    }
     openMenu(e, [
-      { name: 'Abrir ficha', Icon: BookOpen, run: () => openDetail(menu) },
+      ...(e?[{ name: 'Abrir ficha', Icon: BookOpen, run: () => openDetail(menu) }]:[]),
       { name: menu.metadata ? 'Atualizar metadados' : 'Identificar obra', Icon: SearchIcon,
         run: () => showCatalog(menu.linkedBook || menu.id) },
-      ...(menu.path ? [{ name: menu.fileOnline===0?'Reconectar':'Continuar', Icon: BookMarked, run: () => stage(menu) }] : []),
-      ...(menu.path
-        ? [
-            {
-              name: menu.kind === 'Mangá' ? 'Processar OCR' : 'Preparar áudio e legendas',
-              Icon: Wrench,
-              run: () => prepareMedia(menu),
-            },
-          ]
-        : []),
-      ...(menu.path?[{name:'Organizar partes',Icon:ListChecks,run:()=>organizeParts(menu)}]:[]),
+      ...(menu.path && e ? [{ name: menu.fileOnline===0?'Reconectar':'Continuar', Icon: Play, run: () => stage(menu,true) }] : []),
+      ...(present?[process]:[]),
+      ...(menu.path?[{name:'Organizar partes',Icon:ListChecks,run:()=>edition?arrangeParts(edition):organizeParts(menu)}]:[]),
+      ...(suggested?.length?[{name:'Conferir possível franquia',Icon:Layers3,run:()=>editGroup({ work:menu, scope:'franchise',suggested })}]:[]),
       { name: 'Organizar franquia', Icon: LibraryBig, run: () => editGroup({ work:menu, scope:'franchise' }) },
       { name: 'Agrupar por obra', Icon: Layers3, run: () => editGroup({ work:menu, scope:'adaptation' }) },
       { name: 'Organizar em pastas', Icon: FolderOpenDot, run: () => editFolder({ one: menu }) },
-      { name: 'Registrar progresso', Icon: NotebookPen, run: () => record({ w: menu }) },
-      { name: 'Revisar cartões da obra', Icon: BookMarked, run: () => go('Revisão', 'work:' + menu.id) },
+      register, review,
       {
         name: 'Excluir obra',
         Icon: Trash2,
@@ -2247,15 +2258,12 @@ function App() {
               (detail ? (
                 <>
                   <WorkPage
-                    reviewFranchise={suggested=>editGroup({work:detail,scope:'franchise',suggested})}
-                    processMedia={prepareMedia}
                     edition={detailEdition}
                     selectEdition={selectDetailEdition}
-                    organize={selection=>selection?arrangeParts(selection):organizeParts(detail)}
                     api={api}
                     w={detail}
                     stage={stage}
-                    menu={() => options(detail)}
+                    menu={(edition,suggested)=>options(detail,undefined,edition,suggested)}
                     log={(old) => record({ w: db.works.find((x) => x.id === old?.work) ?? detail, old })}
                     go={go}
                     back={() => (index ? jump(index - 1) : go('Biblioteca'))}
@@ -2264,7 +2272,7 @@ function App() {
               ) : (
                 library
               ))}
-            {tab === 'Dicionários' && <Dictionary api={api} seed={seed} />}
+            {tab === 'Dicionários' && <Dictionary key={seed} api={api} seed={seed} />}
             {tab === 'Cartões' && seed === 'packs' && (
               <PackShelf api={api} view={(s) => go('Cartões', s)} />
             )}
@@ -2389,8 +2397,6 @@ function App() {
           if (w) options(w, e)
         }}
         find={!focus && !w ? (s) => go('Dicionários', s) : undefined}
-        commands={() => showFinder(true)}
-        back={focus ? exitStudy : index > 0 ? () => jump(index - 1) : undefined}
       />
       {help && (
         <Modal title="Atalhos de teclado" close={() => shortcuts(false)}>

@@ -3,6 +3,8 @@ import { mkdir } from 'node:fs/promises'
 
 function setup() {
   localStorage.setItem('theme', 'light')
+  const dictionary=location.search==='?dictionary'
+  if(dictionary)window.__NAGI_TOOL__={label:'dictionary',title:'Dicionários',seed:''}
   const day = 86400000
   const titles = [
     'メダリスト 第1巻',
@@ -49,7 +51,10 @@ function setup() {
     reviews,
     cards: [],
     examples: [],
-    packages: [],
+    packages: dictionary?Array.from({length:50},(_,i)=>({
+      title:['デジタル大辞泉','JMnedict','Pixiv','旺文社国語辞典 第十一版','大辞林　第四版'][i]||'日本語辞典 '+i,
+      revision:'2026-04-12',enabled:i<33?1:0,entries:75000+i*1524
+    })):[],
     levels: [],
     sources: [],
   }
@@ -449,6 +454,14 @@ export async function exerciseQuality(browser, url) {
   await go('progress')
   await page.locator('.jlpt-overview').waitFor()
   await shot('progresso')
+  await btn('Analisar progresso').click()
+  await expect(page.locator('.report-stat')).toHaveCount(4)
+  await shot('etapas')
+  await page.locator('.report-nav button').nth(1).click()
+  await expect(page.locator('.report-content')).toContainText('leitura confirmada')
+  await page.locator('.report-nav button').last().click()
+  await expect(page.locator('.report-content')).toContainText('Definições')
+  await page.keyboard.press('Escape')
   await btn('Jōyō Kanji').click()
   await expect(page.locator('.plan-target')).toContainText('2.136')
   await btn('Explorar lista').click()
@@ -555,6 +568,14 @@ export async function exerciseQuality(browser, url) {
   await page.locator('.studio-row').first().waitFor()
   await shot('ferramentas-compacto')
   await page.setViewportSize({ width: 1360, height: 840 })
+  await page.goto(url+'?dictionary')
+  await page.getByRole('button',{name:/Dicionários locais/}).click()
+  await expect(page.locator('.lex-row')).toHaveCount(6)
+  await shot('dicionarios')
+  await page.locator('.lex-filter button').filter({hasText:'Inativos'}).click()
+  await expect(page.locator('.lex-row.inactive')).toHaveCount(6)
+  await page.getByLabel('Filtrar dicionários').fill('42')
+  await expect(page.locator('.lex-row')).toHaveCount(1)
   await page.goto(url + '?capturas')
   await btn('Capturas da imersão').click()
   await page.locator('.capture-list button').first().click()

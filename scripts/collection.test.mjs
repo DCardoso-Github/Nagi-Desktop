@@ -18,6 +18,7 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     await server.listen()
     browser=await chromium.launch({channel:process.env.NAGI_TEST_CHROMIUM?'':'msedge',headless:true,
       executablePath:process.env.NAGI_TEST_CHROMIUM||undefined})
+    await exerciseReader(browser,server.resolvedUrls.local[0])
     await exerciseStudio(browser,server.resolvedUrls.local[0])
     await exerciseQuality(browser,server.resolvedUrls.local[0])
     await exerciseImport(browser,server.resolvedUrls.local[0])
@@ -164,8 +165,17 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     expect(savedMatches.map(x=>x.local.volume).sort()).toEqual([1,2,3,4,5])
     await selectPart('２')
     await button('Ver obra').click()
-    await button('Gerenciar coleção').click()
-    await button('Organizar partes').click()
+    await page.locator('h1').first().click({button:'right'})
+    expect(await page.locator('.nagi-menu').count()).toBe(0)
+    const part=page.locator('.ep-card[data-work-id]').first()
+    if(await part.isVisible()){
+      await part.click({button:'right'})
+      await page.getByRole('menuitem',{name:'Registrar progresso'}).waitFor()
+      expect(await page.getByRole('menuitem',{name:/Copiar texto|Voltar|Buscar e executar comandos/}).count()).toBe(0)
+      await page.keyboard.press('Escape')
+    }
+    await button('Opções da obra').click()
+    await page.getByRole('menuitem',{name:'Organizar partes'}).click()
     await button('Sugerir pelos arquivos').click()
     expect(await page.locator('.arrange-line').count()).toBe(5)
     expect(await input('Volume','２').inputValue()).toBe('2')
@@ -176,7 +186,6 @@ it.runIf(run)('valida coleção, leitura, recortes, prévias e processamento no 
     expect(errors).toEqual([])
     await page.close()
     await exerciseDefinition(browser,server.resolvedUrls.local[0])
-    await exerciseReader(browser,server.resolvedUrls.local[0])
   } finally {
     await browser?.close()
     await server.close()

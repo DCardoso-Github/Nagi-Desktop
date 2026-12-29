@@ -3,6 +3,7 @@ import type { Candidate } from './identity'
 export type Item = Candidate & { mangaUnit?: 'volume'|'chapter'; episode?: number; seasonNumber?: number }
 export function taste(works: Work[], sessions: import('./core').Data['sessions']): {weights: Map<string,number>; keys:Set<string>}
 export type Hub = {
+  enqueue: typeof import('./downloads').enqueue
   profile:()=>ReturnType<typeof taste>
   cover: (url: string) => string
   online: () => boolean
@@ -17,4 +18,5 @@ export function downloads(item: Item, api: Hub, episode?: number, season?: numbe
 export function mountDiscover(root: HTMLElement, api: Hub): () => void
 export function showTitle(item: Item, api: Hub): void
 
+export function mangaNumbers(name:string): Partial<Record<'chapter'|'volume',[number,number]>>
 export function mangaFile(name:string,unit:'volume'|'chapter',selected:number):{unit:'volume'|'chapter';number:number}|null

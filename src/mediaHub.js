@@ -54,7 +54,7 @@ function read(key, fallback) {
     return fallback
   }
 }
-// A magnet opens the user's torrent client. Keep a shortcut, never assume it finished.
+// Older releases handed downloads to another app. Keep those pending imports accessible.
 const queueKey = 'nagi-pending-video-v1'
 const transferId = (item, ep, season) => JSON.stringify([item.key || item.title, comic(item)?comicUnit(item):season || 0, ep || 0])
 function pending() {
@@ -368,7 +368,7 @@ export function mountDiscover(root, api) {
     const nav=Object.keys(labels).map(k=>
       '<button type="button" data-filter="'+k+'" aria-pressed="'+(category===k)+'">'+glyph(icons[k])+labels[k]+
         (k==='saved'&&saved.length?' <small>'+saved.length+'</small>':'')+'</button>').join('')
-    const filter=genres.length?'<select aria-label="Filtrar por gênero"><option value="">Gênero</option>'+
+    const filter=genres.length?'<select aria-label="Filtrar por gênero"><option value="">Todos os gêneros</option>'+
       genres.map(g=>'<option value="'+esc(g)+'" '+(cursor.genre===g?'selected':'')+'>'+esc(genreName(g))+'</option>').join('')+'</select>':''
     const note=error ? cache?'Sem conexão · Dados de '+clock(cache.at/1000):'O AniList não respondeu. Tente novamente ou use a pesquisa.'
       : loading?'Consultando AniList…':cache?'AniList · '+clock(cache.at/1000):''
@@ -379,8 +379,9 @@ export function mountDiscover(root, api) {
     const canLoad=category==='season'&&cache?.more&&!loading
     const stamp='<div class="hub-stamp" role="status"><span>'+esc(category==='saved'?'Salvo neste aparelho':note)+'</span>'+
       (loading||category==='saved'?'':more('refresh',glyph('refresh')+'Atualizar'))+'</div>'
-    root.innerHTML='<div class="hub-filters"><nav aria-label="Seções de descoberta">'+nav+'</nav>'+filter+'</div>'+
-      (category==='season'?seasonControls(period,today):'')+
+    root.innerHTML='<div class="hub-filters"><nav aria-label="Seções de descoberta">'+nav+'</nav></div>'+
+      (category==='season'||filter?'<div class="hub-facets">'+(category==='season'?seasonControls(period,today):'')+
+        (filter?'<div class="hub-genre">'+filter+(cursor.genre?more('clearGenre','Limpar'):'')+'</div>':'')+'</div>':'')+
       (current ? '<div class="hub-focus"></div>'+
         row(title,view.items,api,items,category==='recent',category,view.start) :
         loading && category!=='saved' ? '<div class="hub-skeleton" aria-hidden="true"></div>' :
@@ -487,7 +488,9 @@ export function mountDiscover(root, api) {
       category=button.dataset.filter
       draw('category')
     }
-    const select=find('.hub-filters select')
+    const select=find('.hub-genre select')
+    const clearGenre=find('[data-hub=clearGenre]')
+    if(clearGenre)clearGenre.onclick=()=>{remember({at:0,id:'',genre:''});draw('genre')}
     if(select)select.onchange=()=>{
       remember({at:0,id:'',genre:select.value})
       draw('genre')
@@ -763,6 +766,7 @@ export function releases(xml, n, season, unit = '') {
 }
 export function downloads(item, api, n = 0, season = 0, resuming = '') {
   const d = dialog('Downloads · ' + item.title)
+  d.classList.add('transfer-box')
   const find = (s) => d.querySelector(s)
   const manga = comic(item)
   let unit = comicUnit(item)
@@ -775,13 +779,13 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     art(api, item.cover, '', true) +
     '<div><small>DOWNLOADS</small><h2 lang="ja">' +
     esc(item.title) +
-    '</h2>' +
-    '<div class="hub-actions">' +
+    '</h2></div></div>' +
+    '<div class="hub-inset"><div class="hub-actions transfer-modes">' +
     (manga?more('chapter','Capítulo'):'') +
     more('single', manga?'Volume':'Episódio') +
     more('batch', manga?'Coleção':'Temporada completa') +
-    '</div></div></div>' +
-    '<div class="hub-inset"><form class="hub-search">' +
+    (manga?'':more('captions','Legendas'))+
+    '</div><form class="hub-search">' +
     '<label>Título<input type="search" required maxlength="175" list="release-titles" value="' +
     esc(original) +
     '"><datalist id="release-titles">' +
@@ -795,14 +799,14 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     '"></label>' +
     (manga?'<label>Idioma<select><option value="raw">Japonês</option><option value="">Todos</option>':'<label>Áudio<select><option value="">Todos</option><option value="raw">Raws</option>')+
     '</select></label><button type="submit" class="main">Buscar no Nyaa</button></form>' +
-    '<div class="hub-notice">O cliente BitTorrent do aparelho conclui o download. '+(manga?'Importe os arquivos CBZ, ZIP ou PDF após concluir. ':'Confira o episódio. ')+'Use apenas arquivos autorizados.</div>' +
-    '<div class="hub-jobs" role="status"></div><div class="hub-result"></div>' +
-    (manga?'':'<section class="hub-sub"><h3>Legendas japonesas · Jimaku</h3><div class="hub-actions"><input type="password" maxlength="511" autocomplete="off" aria-label="Chave do Jimaku" placeholder="Chave pessoal do Jimaku">' +
+    '<section class="transfer-results"><div class="hub-notice">BitTorrent integrado · Use apenas arquivos autorizados. Seu IP fica visível aos pares.</div>' +
+    '<div class="hub-jobs" role="status"></div><div class="hub-result"></div></section>' +
+    (manga?'':'<section class="hub-sub" hidden><div class="hub-actions"><h3>Legendas japonesas · Jimaku</h3>' +
     more('subs', 'Buscar legendas') +
-    '</div>' +
-    '<div class="hub-actions hub-key"><small role="status"></small>'+more('saveKey','Salvar neste aparelho')+more('forgetKey','Apagar chave')+'</div><div class="hub-files" aria-live="polite"></div></section>') +
-    '<footer class="hub-actions"><span role="status">Já terminou o download?</span>' +
-    more('import', 'Importar na biblioteca', 'main') +
+    '</div><details open><summary>Chave do Jimaku</summary><input type="password" maxlength="511" autocomplete="off" aria-label="Chave do Jimaku" placeholder="Chave pessoal do Jimaku">' +
+    '<div class="hub-actions hub-key"><small role="status"></small>'+more('saveKey','Salvar neste aparelho')+more('forgetKey','Apagar chave')+'</div></details><div class="hub-files" aria-live="polite"></div></section>') +
+    '<footer class="hub-actions"><span role="status"></span>' +
+    more('import', 'Importar na biblioteca')+more('manager',glyph('down')+'Gerenciar downloads','main') +
     '</footer></div></div>'
   const [title, s, num] = d.querySelectorAll('form input'),
     raw = find('select'),
@@ -814,9 +818,14 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
   const control = (k) => find('[data-hub="' + k + '"]')
   control('close').setAttribute('aria-label', 'Fechar downloads')
   control('close').onclick = () => d.close()
+  control('manager').onclick=()=>{
+    document.querySelectorAll('dialog.stream-dialog[open]').forEach(dialog=>dialog.close())
+    window.dispatchEvent(new Event('nagi-downloads'))
+  }
   let serial = 0,
     subSerial = 0,
     subtitle = '',
+    captions = false,
     batch = !n
   const ep = () => (batch ? 0 : Number(num.value))
   const target = () => manga ? {...item,mangaUnit:unit} : item
@@ -828,10 +837,19 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
     files?.replaceChildren()
     jobs.textContent = ''
     subtitle = ''
-    notice.textContent = 'Já terminou o download?'
+    notice.textContent = ''
   }
-  function mode(all) {
-    reset()
+  function mode(all,sub=false) {
+    if(batch!==all)reset()
+    captions=sub
+    find('.transfer-results').hidden=sub
+    if(!manga){
+      find('.hub-sub').hidden=!sub
+      raw.parentElement.hidden=sub
+      find('button[type=submit]').hidden=sub
+      control('captions').setAttribute('aria-pressed',String(sub))
+    }
+    num.parentElement.hidden=all
     batch = all
     num.disabled = batch
     if(manga){
@@ -844,7 +862,7 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
       return
     }
     for (const k of ['batch', 'single'])
-      control(k).setAttribute('aria-pressed', String(batch === (k === 'batch')))
+      control(k).setAttribute('aria-pressed', String(!sub && batch === (k === 'batch')))
     control('import').textContent = batch ? 'Importar episódios' : 'Importar episódio'
   }
   mode(batch)
@@ -885,31 +903,28 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
       for (const r of rows.slice(0, 40)) {
         const el = document.createElement('article')
         el.innerHTML =
-          '<div><b>' +
-          esc(r.title) +
-          '</b><small>' +
+          '<div><details><summary title="'+esc(r.title)+'">'+esc(r.title)+'</summary></details><small>' +
           esc(
             [r.batch ? 'Pacote' : r.rank === 2 ? transferLabel(target(),ep(),+s.value) : manga ? 'Conferir numeração' : '', r.size, r.seeds + ' fontes']
               .filter(Boolean)
               .join(' · '),
           ) +
           '</small></div>' +
-          more('get', '↓ Baixar')
+          more('get', glyph('down')+'Baixar')
         const button = el.querySelector('button')
         button.onclick = async () => {
           button.disabled = true
           try {
             const requestItem=target(), episode = ep(),
               seasonNumber = +s.value
-            if (!allowed() || !(await api.request('magnet', { hash: r.hash }))) throw Error()
-            jobs.textContent =
-              'Link enviado ao cliente. Ao concluir, use “' + control('import').textContent + '”.'
-            if (!remember(requestItem, episode, seasonNumber, r.title))
-              jobs.textContent += ' Sem espaço para salvar o atalho.'
-            button.textContent = '↗ Reabrir'
+            if(!allowed())throw Error(disabled)
+            const added=api.enqueue({hash:r.hash,item:requestItem,n:episode,season:seasonNumber,title:r.title,subtitle})
+            jobs.textContent=added?'Na fila. A biblioteca será atualizada ao concluir.':'Este torrent já está na fila. Confira o gerenciador.'
+            button.textContent='Ver fila'
+            button.onclick=control('manager').onclick
             el.setAttribute('data-chosen', 'true')
-          } catch {
-            jobs.textContent = 'Associe um cliente BitTorrent aos links magnet e tente novamente.'
+          } catch (e) {
+            jobs.textContent = String(e?.message||e).slice(0,160)
           } finally {
             button.disabled = false
           }
@@ -923,14 +938,17 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
   }
   form.onsubmit = (e) => {
     e.preventDefault()
-    void search()
+    if(captions)void jimaku()
+    else void search()
   }
+  if(!manga)control('captions').onclick=()=>mode(false,true)
   control('batch').onclick = () => {
     mode(true)
     void search()
   }
-  if(manga)control('chapter').onclick=()=>{unit='chapter';mode(false);num.focus();num.select()}
+  if(manga)control('chapter').onclick=()=>{if(unit!=='chapter')reset();unit='chapter';mode(false);num.focus();num.select()}
   control('single').onclick = () => {
+    if(manga&&unit!=='volume')reset()
     unit='volume'
     mode(false)
     num.focus()
@@ -956,6 +974,7 @@ export function downloads(item, api, n = 0, season = 0, resuming = '') {
         const response=await api.request(op,op==='jimakuSave'?{key:field.value.trim()}:{})
         if(id!==keyEpoch)return
         savedKey=response?.saved===true
+        if(op==='jimakuStatus'&&!field.value)field.closest('details').open=!savedKey
         if(op!=='jimakuStatus')field.value=''
         keyState()
       }catch{

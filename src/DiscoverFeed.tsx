@@ -4,6 +4,7 @@ import { base, call, type Work } from './core'
 import { identifyName, libraryTitle } from './identity'
 import { identify } from './dossier.js'
 import { type Services } from './ui'
+import { enqueue } from './downloads'
 import { wake } from './processing'
 import { taste, mangaFile, finishTransfer, downloads, mountDiscover, type Hub, type Item } from './mediaHub.js'
 
@@ -11,6 +12,7 @@ export const enabled = (api: Services) =>
   !api.db.settings.some((s) => s.key === 'identifyOnline' && s.value === 'no')
 export function hub(api: Services, visit: (w: Work) => void): Hub {
   return {
+    enqueue,
     profile:()=>taste(api.db.works,api.db.sessions),
     online: () => enabled(api),
     cover: (src) =>

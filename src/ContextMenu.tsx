@@ -4,13 +4,9 @@ import {
   Copy,
   ClipboardPaste,
   Scissors,
-  ArrowLeft,
-  Search,
   BookOpen,
   Maximize,
   Check,
-  MousePointer2,
-  X,
   type LucideIcon,
 } from 'lucide-react'
 export type Action = { name: string; Icon?: LucideIcon; run: () => unknown; danger?: boolean }
@@ -29,7 +25,7 @@ export function openMenu(e: Point | undefined, items: Action[]) {
     (document.activeElement as HTMLElement)
   const rect = trigger?.getBoundingClientRect()
   const host =
-    ((e?.target ?? trigger) as Element)?.closest('[role=dialog]') ||
+    ((e?.target ?? trigger) as Element)?.closest('dialog,[role=dialog]') ||
     document.fullscreenElement ||
     document.body
   const point = e && (e.clientX || e.clientY)
@@ -45,13 +41,9 @@ export function openMenu(e: Point | undefined, items: Action[]) {
 export function ContextMenu({
   work,
   find,
-  commands,
-  back,
 }: {
   work?: (id: string, e: MouseEvent) => void
   find?: (text: string) => void
-  commands?: () => void
-  back?: () => void
 }) {
   const [menu, set] = useState<Menu>()
   const ref = useRef<HTMLDivElement>(null)
@@ -72,19 +64,27 @@ export function ContextMenu({
         field instanceof HTMLTextAreaElement ||
         (field instanceof HTMLInputElement &&
           /^(text|search|email|password|tel|url|number)$/.test(field.type))
-      const text = window.getSelection()?.toString().trim() || ''
+      const selection = window.getSelection()
+      const text = selection?.anchorNode && (el.contains(selection.anchorNode) || selection.containsNode(el, true))
+        ? selection.toString().trim() : ''
       const id = el.closest<HTMLElement>('[data-work-id]')?.dataset.workId
       if (id && work && !field && !text) {
         work(id, e)
         if (e.defaultPrevented) return
       }
       const items: Action[] = []
-      const dialog = el.closest('[role=dialog]')
+      const dialog = el.closest('dialog,[role=dialog]')
+      if (field instanceof HTMLInputElement && (!editable || field.disabled)) {
+        e.preventDefault()
+        close()
+        return
+      }
       if (editable || (field instanceof HTMLElement && field.isContentEditable)) {
         const focus = () => {
           ;(field as HTMLElement).focus()
         }
-        if (!editable || field.type !== 'password') {
+        const selected = editable ? field.selectionStart !== field.selectionEnd : !!text
+        if (selected && (!editable || field.type !== 'password')) {
           items.push({
             name: 'Copiar',
             Icon: Copy,
@@ -127,22 +127,6 @@ export function ContextMenu({
           },
         })
       } else {
-        const button = el.closest<HTMLElement>(
-          'button:not(:disabled),a[href],summary,[role=button],input:not(:disabled),select',
-        )
-        const label =
-          button?.getAttribute('aria-label') ||
-          button?.getAttribute('title') ||
-          button?.textContent?.trim()
-        if (button && !text)
-          items.push({
-            name: label?.slice(0, 55) || 'Ativar',
-            Icon: MousePointer2,
-            run: () => {
-              button.focus()
-              button.click()
-            },
-          })
         const media = el.closest('video,audio')
         if (media instanceof HTMLMediaElement) {
           items.push({
@@ -152,12 +136,10 @@ export function ContextMenu({
           if (media.tagName === 'VIDEO')
             items.push({ name: 'Tela cheia', Icon: Maximize, run: () => media.requestFullscreen() })
         }
-        const value =
-          text ||
-          el.closest('p,li,td,span,h1,h2,h3,strong,mark,[lang=ja],.card-example')?.textContent?.trim()
+        const value = text
         if (value) {
           items.push({
-            name: text ? 'Copiar seleção' : 'Copiar texto',
+            name: 'Copiar seleção',
             Icon: Copy,
             run: () => navigator.clipboard.writeText(value),
           })
@@ -168,17 +150,11 @@ export function ContextMenu({
               run: () => find(value.slice(0, 80)),
             })
         }
-        const dismiss = dialog?.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')
-        if (dismiss) items.push({ name: 'Fechar janela', Icon: X, run: () => dismiss.click() })
-        if (!dialog && commands)
-          items.push({ name: 'Buscar e executar comandos', Icon: Search, run: commands })
-        if (!dialog && back) items.push({ name: 'Voltar', Icon: ArrowLeft, run: back })
-        if (!items.length)
-          items.push({
-            name: 'Selecionar tudo',
-            Icon: Check,
-            run: () => document.execCommand('selectAll'),
-          })
+      }
+      if (!items.length) {
+        e.preventDefault()
+        close()
+        return
       }
       openMenu(e, items)
     }
@@ -198,7 +174,7 @@ export function ContextMenu({
       document.removeEventListener('contextmenu', context)
       window.removeEventListener('keydown', keys, true)
     }
-  }, [work, find, commands, back])
+  }, [work, find])
   useLayoutEffect(() => {
     const box = ref.current
     if (!menu || !box) return

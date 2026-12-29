@@ -153,62 +153,92 @@ export function dailyPlan(root,{cards,reviews,now,due,goal,minutes,review,study}
   button(row,take?'Revisar':'Missão JLPT',take?review:study,'plan-primary')
 }
 
-export function progressPanel(root,{data,groups,selected,visit,mobile}){
-  const body=panel(root,'Do contato ao domínio','Comparar etapas · Missão curta · Fora da lista')
-  body.parentElement.ontoggle=()=>{
-    if(!body.parentElement.open||body.childElementCount)return
-    const report=evidenceMap(data())
-    const labels=['Encontrados','Consultados','Estudados','Dominados']
-    const active=groups.find(x=>x.name===selected)||groups[0]
-    if(mobile){
-      const metrics=el(body,'div',null,'plan-metrics')
-      for(const [i,v] of report.summary(active.items).counts.entries()){
-        const card=el(metrics,'div')
-        el(card,'small',labels[i]);el(card,'strong',n(v)+' / '+n(active.items.length))
+export function progressPanel(root,{data,groups,selected,visit,lookup}){
+  root.replaceChildren()
+  const active=groups.find(g=>g.name===selected)
+  if(!active)return
+  const report=evidenceMap(data())
+  const {counts,mission}=report.summary(active.items)
+  const nav=el(root,'div',null,'report-nav')
+  const body=el(root,'div',null,'report-content')
+  const views=['Etapas','Fora da referência · '+n(report.outside.length),'Sentidos salvos · '+n(report.missing.length)]
+  const tabs=views.map((name,i)=>button(nav,name,()=>change(i)))
+  function change(i){
+    tabs.forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)))
+    body.replaceChildren()
+    if(!i){
+      const labels=['Encontrados em obras','Consultados','Estudados em revisões','Dominados']
+      el(body,'p','Cada linha conta os itens de '+active.name+' de forma independente. Um item pode aparecer em mais de uma etapa.')
+      for(const [index,value] of counts.entries()){
+        const row=el(body,'div',null,'report-stat')
+        el(row,'span',labels[index])
+        const bar=el(row,'progress')
+        bar.max=active.items.length||1
+        bar.value=value
+        bar.setAttribute('aria-label',labels[index])
+        el(row,'b',n(value)+' / '+n(active.items.length))
       }
-    }else{
-      const table=el(el(body,'div',null,'plan-scroll'),'table')
-      const header=el(table,'tr')
-      for(const label of ['Etapa','Referência',...labels])el(header,'th',label)
-      for(const g of groups){
-        const row=el(table,'tr')
-        if(g===active)row.className='plan-highlight'
-        el(row,'th',g.name)
-        for(const v of [g.items.length,...report.summary(g.items).counts])el(row,'td',n(v))
-      }
-    }
-    el(body,'small','Contagens independentes. Encontrados no leitor deste aparelho ou nos exemplos salvos, consultados no histórico local, estudados em revisões e dominados segundo o progresso. Os totais da referência são fixos.')
-    const mission=report.summary(active.items).mission
-    if(mission.length){
-      el(body,'b','Missão curta · '+active.name)
-      const row=el(body,'div',null,'plan-row')
-      for(const item of mission)button(row,item.term,()=>visit(item),'plan-word')
-    }
-    for(const [title,values] of [['Fora da referência ou sem leitura confirmada',report.outside],['Sentidos salvos ainda sem domínio',report.missing]]){
-      const block=el(body,'details')
-      el(block,'summary',title+' · '+n(values.length))
-      if(!values.length){el(block,'small','Nenhum item nesta coleção.');continue}
-      const query=el(block,'input')
-      query.type='search';query.placeholder='Filtrar termos';query.setAttribute('aria-label',title)
-      const list=el(block,'div',null,'plan-list')
-      function draw(limit=12){
-        list.replaceChildren()
-        const rows=values.filter(v=>(v.term+' '+(v.reading||'')).includes(query.value.trim()))
-        for(const v of rows.slice(0,limit)){
-          const entry=el(list,'div')
-          el(entry,'b',v.term+(v.reading&&v.reading!==v.term?' · '+v.reading:''))
-          if(v.meaning)el(entry,'span',v.meaning)
-          else {
-            el(entry,'small',n(v.count)+' ocorrências registradas · '+n(v.queries)+' consultas')
-            for(const example of v.samples)el(entry,'span',example)
-          }
+      if(mission.length){
+        el(body,'h3','Sugestões para estudar')
+        const picks=el(body,'div',null,'report-picks')
+        for(const t of mission){
+          const b=button(picks,t.term,()=>visit(t),'secondary')
+          b.lang='ja'
+          if(t.reading&&t.term!==t.reading)el(b,'small',t.reading)
         }
-        if(rows.length>limit)button(list,'Mostrar mais',()=>draw(limit+24))
       }
-      query.oninput=()=>draw()
-      block.ontoggle=()=>{if(block.open)draw()}
+      return
     }
+    const values=i===1?report.outside:report.missing
+    el(body,'p',i===1?'Termos da coleção sem correspondência ou leitura confirmada na lista. Clique em um termo para consultar o dicionário.':
+      'Definições de cartões ainda em estudo quando há outros sentidos ou o termo já aparece como dominado. Clique para comparar no dicionário.')
+    if(!values.length){el(body,'small','Nenhum item nesta categoria.');return}
+    const tools=el(body,'div',null,'report-tools')
+    const query=el(tools,'input')
+    query.type='search'
+    query.placeholder=i===1?'Buscar termo ou leitura':'Buscar termo, leitura ou definição'
+    query.setAttribute('aria-label',query.placeholder)
+    let offset=0
+    const prev=button(tools,'‹',()=>{offset-=6;draw()},'secondary')
+    prev.setAttribute('aria-label','Página anterior')
+    const indicator=el(tools,'small')
+    const next=button(tools,'›',()=>{offset+=6;draw()},'secondary')
+    next.setAttribute('aria-label','Próxima página')
+    const list=el(body,'div',null,'report-list')
+    const norm=s=>s.normalize('NFKC').toLowerCase().trim()
+    let rows=values
+    function draw(){
+      list.replaceChildren()
+      prev.disabled=!offset
+      next.disabled=offset+6>=rows.length
+      indicator.textContent=rows.length?(1+offset/6)+' / '+Math.ceil(rows.length/6):'0'
+      if(!rows.length)el(list,'small','Nenhum termo encontrado.')
+      for(const v of rows.slice(offset,offset+6)){
+        const entry=el(list,'article')
+        const term=button(entry,v.term,()=>lookup(v.term))
+        term.lang='ja'
+        term.title='Consultar '+v.term+' no dicionário'
+        if(v.reading&&v.reading!==v.term)el(term,'small',v.reading)
+        const info=el(entry,'div')
+        if(!v.meaning)el(info,'small',n(v.count)+' ocorrências · '+n(v.queries)+' consultas')
+        const samples=v.meaning?[v.meaning]:v.samples
+        if(samples.length) {
+          const details=el(info,'details')
+          el(details,'summary',samples[0])
+          for(const sample of samples.slice(1))el(details,'span',sample)
+        }
+      }
+      list.scrollTop=0
+    }
+    query.oninput=()=>{
+      const term=norm(query.value)
+      rows=values.filter(v=>norm([v.term,v.reading,v.meaning].join(' ')).includes(term))
+      offset=0
+      draw()
+    }
+    draw()
   }
+  change(0)
 }
 
 export function prepPanel(root,w,p){

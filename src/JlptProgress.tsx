@@ -1,7 +1,7 @@
 import { TopicArticle, ExampleText } from './TopicArticle'
 import { Pace } from './StudyDashboard'
 import { progressPanel } from './plannerPanels'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -133,7 +133,7 @@ type ProgressView = {
 // Per window, never write search terms to the collection.
 const views = new Map<boolean,ProgressView>()
 
-export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean }) {
+export function JlptProgress({ api, joyo=false, lookup }: { api: Services; joyo?:boolean; lookup:(term:string)=>void }) {
   const { db } = api
   const [index, setIndex] = useState<Syllabus>()
   const bands = joyo ? gradeNames : levels
@@ -185,17 +185,18 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
       }),
     [topics, area, bands, joyo],
   )
-  const report=useRef<HTMLDivElement>(null)
+  const [analyzing,analyze]=useState(false)
+  const [report,setReport]=useState<HTMLDivElement|null>(null)
   useEffect(()=>{
-    if(report.current)progressPanel(report.current,{
-      mobile:false,selected:level,groups:groups.map(g=>({name:g.n,items:g.items})),
-      visit:t=>{open(t.key);link('')},
+    if(report)progressPanel(report,{
+      lookup:term=>{analyze(false);lookup(term)},selected:level,groups:groups.map(g=>({name:g.n,items:g.items})),
+      visit:t=>{analyze(false);openList();sort('source');open(t.key);turn(Math.floor(items.indexOf(t)/size))},
       data:()=>({
         cards:db.cards,examples:db.examples,reviews:db.reviews,reference:catalog,
         lex:wordKnowledge(db),rank:status,grammar:grammarSightings(catalog.filter(t=>t.area==='Gramática'),db.examples)
       })
     })
-  },[groups,level,db,catalog])
+  },[groups,level,db,catalog,report])
   const { items, counts } = groups.find((g) => g.n === level)!
   const priority = useMemo(() => topics.filter((t) => pinned.has(t.key)), [topics, pinned])
   const sample = useMemo(
@@ -403,6 +404,7 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
       {!browsing && <section className="plan-steps">
         <header>
           <h3><BookOpenText/> Próximos itens</h3>
+          <button className="secondary" onClick={()=>analyze(true)}><TrendingUp/> Analisar progresso</button>
           <button className="textbtn" onClick={()=>{clear();prioritize(true);browse(true)}}><Bookmark/> Prioridades · {num(priority.length)}</button>
         </header>
         <div>
@@ -414,7 +416,9 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
           {!nextItems.length && <small>{items.length?'Etapa concluída. Escolha outra na cobertura.':'Nenhum item nesta etapa.'}</small>}
         </div>
       </section>}
-      <div ref={report} hidden={browsing}/>
+      {analyzing && <Modal wide title={'Progresso em '+area.toLowerCase()+' · '+level} close={()=>analyze(false)}>
+        <div className="study-report" ref={setReport}/>
+      </Modal>}
       <section hidden={!browsing} className="study-explorer panel" aria-label={joyo?'Explorar Jōyō Kanji':'Explorar o JLPT'}>
         <div className="catalog-controls">
           {joyo ? <h3><Grid3X3/> 常用漢字</h3> : <div className="catalog-areas" role="group" aria-label="Área de estudo">
