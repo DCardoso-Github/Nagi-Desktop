@@ -24,11 +24,11 @@ Os arquivos ficam legíveis a quem tem acesso à pasta. Não há uma camada adic
 - Os anexos têm limite individual de 256 MiB. A Nagi verifica seu SHA-256 antes de vinculá-los. Os dicionários são pacotes zstd com verificação de integridade e identificação pelo catálogo de títulos, revisões e contagens.
 - Se o provedor estiver com arquivos pendentes, espere a conclusão e sincronize novamente. Não altere manualmente os manifestos. Se o provedor criar cópias conflitantes, mantenha as duas em backup antes de restaurar o arquivo correto.
 
-## Celular e tablet
+## Revisão offline e importação de cartões antigos
 
-O aplicativo Android é mantido em [Nagi-Mobile](https://github.com/DCardoso-Github/Nagi-Mobile). A transferência nativa usa o pareamento na mesma rede. Para enviar só os dicionários e o banco de pronúncias no Android 0.24.1 ou posterior, selecione **Sem cartões** e desmarque o histórico e as obras. O pacote pode exigir vários GB de espaço temporário. A sincronização por pasta descrita acima cobre os computadores Windows.
+A Nagi é distribuída apenas para Windows. Em **Revisar → Revisar em outro aparelho**, escolha **Exportar sessão HTML** para estudar offline. Ao concluir a sessão no navegador, toque em **Salvar respostas**. Leve o arquivo de volta ao computador e escolha **Importar respostas JSON**.
 
-A interface web offline gerada por `npm run build:mobile` é uma alternativa para sessões portáteis. Sirva `release/Nagi-Mobile` por HTTPS ou localhost. Em **Novo cartão**, informe o termo e a definição. A frase é opcional e, quando presente, deve conter o termo. Os cartões ficam no armazenamento local do navegador. Use **Exportar cartões para o computador** antes de limpar o navegador. No desktop, abra **Revisar → Revisar em outro aparelho → Importar cartões do celular**. O pacote aceita até 200 cartões. Arquivos de respostas de sessões HTML emitidas pelo PC têm sua própria opção de importação.
+Se você já exportou cartões da antiga interface móvel, abra **Revisar → Revisar em outro aparelho → Importar cartões do celular**. Cada pacote pode conter até 200 cartões.
 
 ## Validação
 
