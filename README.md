@@ -4,9 +4,7 @@
 <h1 align="center">Nagi Desktop</h1>
 <p align="center"><strong>Estude japonês enquanto lê, assiste e escuta.</strong><br>Organize a biblioteca, consulte dicionários e crie cartões com imagem, voz e contexto.</p>
 <p align="center">
-  <a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases/latest"><img alt="Baixar para Windows x64" src="https://img.shields.io/badge/Baixar_para_Windows_x64-6844D9?style=for-the-badge"></a>
-  <a href="https://github.com/DCardoso-Github/Nagi-Mobile"><img alt="Nagi para Android" src="https://img.shields.io/badge/Android-107465?style=for-the-badge&amp;logo=android&amp;logoColor=white"></a>
-  <a href="https://github.com/DCardoso-Github/Nagi-Web"><img alt="Nagi para Microsoft Edge" src="https://img.shields.io/badge/Microsoft_Edge-34405E?style=for-the-badge"></a>
+  <a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"><img alt="Baixar para Windows x64" src="https://img.shields.io/badge/Baixar_para_Windows_x64-6844D9?style=for-the-badge"></a>
 </p>
 <p align="center"><a href="#biblioteca">Biblioteca</a>　·　<a href="#imersao">Imersão</a>　·　<a href="#cartoes">Cartões</a>　·　<a href="#revisao">Revisão e JLPT</a>　·　<a href="#sincronia">Sincronização</a>　·　<a href="#atalhos">Atalhos</a></p>
 
@@ -89,7 +87,7 @@ Navegue pela transcrição, repita uma fala ou pause ao fim da legenda. O **trei
 - Escolha as faixas de áudio e legenda, corrija o atraso e personalize a tipografia.
 - Ajuste a velocidade e normalize o volume de reprodução de mídias e cartões.
 - Aplique filtros de ampliação e nitidez como Anime4K e FSRCNNX. Use o reconhecimento de texto em um quadro pausado.
-- Busque legendas no Jimaku, acompanhe vídeos do YouTube com legendas SRT, ASS ou VTT e capture conteúdo do navegador com a [extensão da Nagi](https://github.com/DCardoso-Github/Nagi-Web).
+- Busque legendas no Jimaku, acompanhe vídeos do YouTube com legendas SRT, ASS ou VTT e importe marcadores salvos em arquivo.
 
 </details>
 
@@ -154,8 +152,6 @@ Acompanhe o calendário de atividade, as metas diárias, a sequência de dias e 
 
 **Entre dispositivos**　Em **Configurações → Nuvem**, conecte uma conta disponível do OneDrive ou Google Drive. Cartões, etiquetas, preferências de revisão, histórico e posição de leitura acompanham a coleção. Todos os dicionários, a ordem e a ativação de cada um, o banco de pronúncias e as mídias dos cartões são enviados e recebidos automaticamente.
 
-**No celular e no tablet**　A [Nagi Mobile](https://github.com/DCardoso-Github/Nagi-Mobile) mostra o progresso mesmo antes de receber os arquivos das obras. Na mesma rede, abra **Configurações → Nuvem → Transferir obras** no computador e **Sincronização → Rede local** no Android. Escolha o sentido da transferência, selecione as obras e use o código de conexão.
-
 **Na coleção local**　Organize mídias por baralho, faça cópias de segurança e recupere itens pela lixeira. O aplicativo pode baixar atualizações automaticamente e solicitar a confirmação para instalar.
 
 <a id="atalhos"></a>
@@ -177,4 +173,4 @@ Acompanhe o calendário de atividade, as metas diárias, a sequência de dias e 
 
 ---
 
-<p align="center"><a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases/latest"><strong>Baixar Nagi Desktop</strong></a>　·　<a href="https://github.com/DCardoso-Github/Nagi-Desktop/releases">Histórico de versões</a></p>
+<p align="center"><a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"><strong>Baixar Nagi Desktop</strong></a>　·　<a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases">Histórico de versões</a></p>

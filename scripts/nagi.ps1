@@ -25,7 +25,6 @@ try {
     Invoke-NagiTool npm.cmd @("run","tauri","--","dev")
   } else {
     Invoke-NagiTool npm.cmd @("test")
-    Invoke-NagiTool node.exe @("scripts/build-mobile.mjs")
     Invoke-NagiTool cargo @("test","--manifest-path","src-tauri/Cargo.toml","--lib")
     Invoke-NagiTool npm.cmd @("run","build")
     if ($Mode -eq "release") {

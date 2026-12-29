@@ -1,6 +1,5 @@
 import { chromium } from '@playwright/test'
 import assert from 'node:assert/strict'
-import { pathToFileURL } from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 await mkdir('.test-output', { recursive: true })
@@ -466,34 +465,15 @@ try {
   await page.getByTitle('Salvar trecho').click()
   await page.getByRole('button', {name:/^Marcadores/}).click()
   await page.getByText('窓が開いている。').first().waitFor()
-  const panel = await browser.newPage()
-  panel.setDefaultTimeout(20000)
-  await panel.addInitScript(() => {
-    let data = { clips: [] }
-    window.chrome.storage = {
-      local: {
-        get: async () => structuredClone(data),
-        set: async (v) => {
-          data = v
-        },
-      },
-    }
-    window.chrome.tabs = {
-      query: async () => [{ url: 'https://www.netflix.com/watch/1', title: 'Exemplo de aula' }],
-    }
+  // Continue accepting existing bookmarks without the retired browser extension.
+  await page.getByLabel('Importar marcadores').setInputFiles({
+    name: 'marcadores.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({format: 'nagi-browser/1', clips: [{
+      title: 'Exemplo de aula', body: 'ドアが閉まっている。', at: 12, site: 'Netflix',
+      stamp: Date.now(), video: '', seconds: 0,
+    }]})),
   })
-  await panel.goto(pathToFileURL('browser/panel.html').href)
-  await panel.locator('#use').click()
-  await panel.locator('#body').fill('ドアが閉まっている。')
-  await panel.locator('#at').fill('12')
-  await panel.locator('#add').click()
-  const [download] = await Promise.all([
-    panel.waitForEvent('download', { timeout: 120000 }),
-    panel.locator('#out').click({ timeout: 120000 }),
-  ])
-  await page.getByLabel('Importar marcadores').setInputFiles(await download.path())
   await page.getByText('ドアが閉まっている。').first().waitFor()
-  await panel.close()
   assert.deepEqual(errors, [])
   console.log('OK · Navegação, atalhos antigos, baralhos, imersão, progresso e marcadores.')
 } catch (e) {

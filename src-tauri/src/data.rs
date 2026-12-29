@@ -655,12 +655,6 @@ pub fn capture(root: &Path, c: &mut Connection, p: &Value) -> Result<Value> {
         return Ok(json!({"card":cid,"example":example,"duplicate":true}));
     }
     {
-        if workid.starts_with("edge:") {
-            tx.execute(
-                "INSERT OR REPLACE INTO settings VALUES('edge-change',?)",
-                [&eid],
-            )?;
-        }
         if matches!(media_kind.as_str(), "Escuta" | "Vídeo") {
             examples::remember(&tx, &eid, p)?;
         }

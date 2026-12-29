@@ -373,7 +373,7 @@ export function Online({ api, go }: { api: Services; go: (section: string) => vo
           <div className="panel stack">
             <h2>Notas do navegador</h2>
             <label>
-              Importar marcadores da extensão
+              Importar marcadores de arquivo
               <input
                 type="file"
                 accept=".json"

@@ -2,21 +2,21 @@
   "runtime": [
     {
       "file": "Nagi-ONNX-0.22.0.zip",
-      "url": "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-ONNX-0.22.0.zip",
+      "url": "https://github.com/DaviCardosoProf/Nagi-Desktop/releases/download/v0.22.0/Nagi-ONNX-0.22.0.zip",
       "sha": "5e96db53e026673648938cc07f2073ca39b968dec3e5da9556d3aa911f9afe1d"
     }
   ],
   "speech": [
     {
       "file": "Nagi-Whisper-0.22.0.zip",
-      "url": "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-Whisper-0.22.0.zip",
+      "url": "https://github.com/DaviCardosoProf/Nagi-Desktop/releases/download/v0.22.0/Nagi-Whisper-0.22.0.zip",
       "sha": "6fb7bf4e0429dd58378d9a63f12e8620a8f8101a0a432038393bcd6744474601"
     }
   ],
   "fushi-subs": [
     {
       "file": "Nagi-ReazonSpeech-0.22.0.zip",
-      "url": "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download/v0.22.0/Nagi-ReazonSpeech-0.22.0.zip",
+      "url": "https://github.com/DaviCardosoProf/Nagi-Desktop/releases/download/v0.22.0/Nagi-ReazonSpeech-0.22.0.zip",
       "sha": "2408d9e658f5e7dc8c80c0986de9498722eab791becc017bc49df8ad43a17b0d"
     }
   ],

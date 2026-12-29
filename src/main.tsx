@@ -1668,31 +1668,6 @@ function App() {
   }
   const api = { db, refresh, msg }
   const update = useDesktopUpdate(ready && isTauri())
-  const edgeMarker = setting(db, 'edge-change')
-  useEffect(() => {
-    if (!ready || focus || !isTauri()) return
-    let pending = false,
-      active = true
-    async function check() {
-      if (pending || document.hidden) return
-      pending = true
-      try {
-        const marker = await call<string>('edge', { op: 'change' })
-        if (active && marker && marker !== edgeMarker) await refresh()
-      } catch {
-        /* Local storage may be busy during an import. Retry on the next check. */
-      } finally {
-        pending = false
-      }
-    }
-    const timer = setInterval(check, 5000)
-    window.addEventListener('focus', check)
-    return () => {
-      active = false
-      clearInterval(timer)
-      window.removeEventListener('focus', check)
-    }
-  }, [edgeMarker, focus, ready])
   const selectedHome=useRef('')
   const checkpoint=useRef<StudyCheckpoint|undefined>(undefined)
   const deckSummary=tab==='Revisão' && seed.startsWith('summary:')

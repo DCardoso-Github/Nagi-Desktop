@@ -1,7 +1,6 @@
 {
   "bundle": {
     "resources": {
-      "../browser/": "Extensao-Edge/",
       "../.tools/installer-resources/Core/": "Motores/Core/"
     },
     "windows": {

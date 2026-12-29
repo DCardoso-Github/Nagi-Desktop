@@ -1,7 +1,7 @@
 {
   "name": "nagi-immersao",
   "private": true,
-  "version": "0.33.0",
+  "version": "0.33.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -11,7 +11,6 @@
     "local:desktop": "node scripts/windows-local.mjs dev",
     "local:build": "node scripts/windows-local.mjs build",
     "build": "tsc --noEmit && vite build",
-    "build:mobile": "node scripts/build-mobile.mjs",
     "tauri": "tauri",
     "check:release": "node scripts/check-release.mjs",
     "test": "vitest run"

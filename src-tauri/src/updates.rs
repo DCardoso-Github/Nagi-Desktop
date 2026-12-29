@@ -4,8 +4,8 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{fs, io, sync::Mutex};
 
-const LATEST: &str = "https://api.github.com/repos/DCardoso-Github/Nagi-Desktop/releases/latest";
-const DOWNLOADS: &str = "https://github.com/DCardoso-Github/Nagi-Desktop/releases/download";
+const LATEST: &str = "https://api.github.com/repos/DaviCardosoProf/Nagi-Desktop/releases/latest";
+const DOWNLOADS: &str = "https://github.com/DaviCardosoProf/Nagi-Desktop/releases/download";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 static UPDATE: Mutex<()> = Mutex::new(());
 
@@ -130,6 +130,20 @@ pub fn run(app: &tauri::AppHandle, root: &Path, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn follows_desktop_release_after_transfer() -> Result<()> {
+        assert_eq!(LATEST, "https://api.github.com/repos/DaviCardosoProf/Nagi-Desktop/releases/latest");
+        let mut doc = json!({"tag_name":"v0.33.1","prerelease":false,"draft":false,"assets":[{
+            "name":"Nagi-Desktop-0.33.1-x64-setup.exe","state":"uploaded","size":3,
+            "browser_download_url":"https://github.com/DaviCardosoProf/Nagi-Desktop/releases/download/v0.33.1/Nagi-Desktop-0.33.1-x64-setup.exe",
+            "digest":format!("sha256:{:x}",Sha256::digest(b"abc"))
+        }]});
+        assert_eq!(release(&doc, "0.33.0")?.unwrap().number,"0.33.1");
+        assert!(release(&doc, "0.33.1")?.is_none());
+        doc["assets"][0]["browser_download_url"]=json!("https://github.com/another-owner/Nagi-Desktop/releases/download/v0.33.1/Nagi-Desktop-0.33.1-x64-setup.exe");
+        assert!(release(&doc, "0.33.0").is_err());
+        Ok(())
+    }
     #[test]
     fn only_use_newer_stable_windows_assets_from_the_same_repo() -> Result<()> {
         let tag = "v0.23.0";

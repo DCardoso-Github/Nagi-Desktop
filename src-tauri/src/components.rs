@@ -398,10 +398,10 @@ fn deck_info(key: &str) -> Result<(&'static str, &'static str)> {
 }
 fn private_page(key: &str) -> Result<Value> {
     let link = if key == "resources" {
-        "https://github.com/DCardoso-Github/Nagi-Dados/releases/tag/v0.22.0".to_owned()
+        "https://github.com/DaviCardosoProf/Nagi-Dados/releases/tag/v0.22.0".to_owned()
     } else {
         format!(
-            "https://github.com/DCardoso-Github/Nagi-Dados/releases/download/v0.22.0/{}",
+            "https://github.com/DaviCardosoProf/Nagi-Dados/releases/download/v0.22.0/{}",
             deck_info(key)?.0
         )
     };

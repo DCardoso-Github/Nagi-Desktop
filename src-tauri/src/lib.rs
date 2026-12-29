@@ -29,8 +29,6 @@ mod inflection;
 pub use dict_art::supplement as index_illustrations;
 mod examples;
 mod capture;
-#[cfg(windows)]
-mod edge;
 mod instant;
 mod learning;
 mod library;
@@ -165,8 +163,6 @@ pub fn import_package(root: &Path, path: &Path) -> Result<Value> {
 }
 fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>) -> Result<Value> {
     match action {
-        #[cfg(windows)]
-        "edge" => return edge::configure(root,p),
         "cloud" => return cloud::run(root,p),
         "companion" => return companion::run(p),
         "exchange" => return handoff::run(root,&mut data::open(root)?,p),
@@ -439,13 +435,8 @@ async fn request(
             tray::handle(&app, &payload).map_err(|e| format!("{e:#}"))
         }).await.map_err(|e| e.to_string())?;
     }
-    if app.config().identifier == "local.nagi.immersao.dev" {
-        if action == "updateDesktop" {
-            return Err("Esta versão é atualizada pelo projeto local.".into());
-        }
-        if action == "edge" && text(&payload, "op") != "change" {
-            return Err("A conexão do Edge é gerenciada pela versão instalada.".into());
-        }
+    if app.config().identifier == "local.nagi.immersao.dev" && action == "updateDesktop" {
+        return Err("Esta versão é atualizada pelo projeto local.".into());
     }
     if let Some(reason) = &app.state::<storage::Profile>().failure { return Err(reason.clone()); }
     if action=="torrent" {
@@ -521,8 +512,6 @@ async fn request(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    #[cfg(windows)]
-    if option_env!("VITE_NAGI_LOCAL") != Some("1") && edge::native_message() {return;}
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
