@@ -1,176 +1,165 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" alt="Nagi" width="88">
+  <a href="https://davicardosoprof.github.io/Nagi-Desktop/"><img src="src-tauri/icons/128x128@2x.png" width="84" alt="Nagi"></a>
 </p>
-<h1 align="center">Nagi Desktop</h1>
-<p align="center"><strong>Estude japonês enquanto lê, assiste e escuta.</strong><br>Organize a biblioteca, consulte dicionários e crie cartões com imagem, voz e contexto.</p>
-<p align="center">
-  <a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"><img alt="Baixar para Windows x64" src="https://img.shields.io/badge/Baixar_para_Windows_x64-6844D9?style=for-the-badge"></a>
-</p>
-<p align="center"><a href="#biblioteca">Biblioteca</a>　·　<a href="#imersao">Imersão</a>　·　<a href="#cartoes">Cartões</a>　·　<a href="#revisao">Revisão e JLPT</a>　·　<a href="#sincronia">Sincronização</a>　·　<a href="#atalhos">Atalhos</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/galeria/inicio.png">
-  <img src="docs/galeria/inicio-claro.png" width="100%" alt="Início com retomada da reprodução, metas diárias e biblioteca em andamento">
-</picture>
+<h1 align="center">Nagi Desktop</h1>
+
+<p align="center">
+  <strong>Japonês por imersão</strong><br>
+  Leia, assista e ouça em japonês. Consulte palavras durante a leitura ou a reprodução<br>
+  e crie cartões de revisão com a frase, a imagem e o áudio originais.
+</p>
+
+<p align="center">
+  <a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"><strong>Baixar para Windows x64</strong></a>　·　<a href="https://davicardosoprof.github.io/Nagi-Desktop/">Galeria interativa</a>　·　<a href="https://davicardosoprof.github.io/Nagi-Desktop/#como-usar">Como usar</a>
+</p>
+
+<a href="https://davicardosoprof.github.io/Nagi-Desktop/"><img src="docs/galeria/inicio.jpg" width="100%" alt="Início com a leitura em andamento, a meta diária e as obras recentes."></a>
+
+<p align="center">
+  <a href="#instalacao">Instalação</a> · <a href="#biblioteca">Biblioteca</a> · <a href="#imersao">Imersão</a> · <a href="#cartoes">Cartões</a> · <a href="#revisao">Revisão e JLPT</a> · <a href="#sincronia">Sincronização</a> · <a href="#atalhos">Atalhos</a>
+</p>
+
+<a id="instalacao"></a>
+
+## Primeiros passos no Windows
+
+1. Abra a [versão mais recente](https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest). Em **Assets**, baixe o instalador cujo nome termina em `x64-setup.exe` e execute-o.
+2. Em **Dicionários**, importe os pacotes no formato Yomitan v3. Selecione as fontes ativas e defina a ordem de consulta.
+3. Use <kbd>Ctrl</kbd> + <kbd>O</kbd> para adicionar um arquivo ou uma pasta à biblioteca. Confira os volumes, capítulos e episódios antes de importar.
+4. Abra uma obra, posicione o cursor sobre uma palavra do texto ou da legenda e pressione <kbd>Shift</kbd>. Escolha uma definição e o baralho em que deseja salvar o cartão.
+
+O estudo local dispensa login. As obras, os baralhos pessoais e os dicionários das capturas são da coleção usada na demonstração e não acompanham o instalador.
 
 <a id="biblioteca"></a>
 
-## 🗂️ Biblioteca pessoal
+## Biblioteca pessoal
 
-<table>
-<tr>
-<td width="50%" valign="top">
+Organize vídeos, mangás, livros e audiolivros por série, formato ou pasta. A tela inicial reúne as obras recentes, o total de cartões para revisão e a meta diária. Ao retomar uma obra, o Nagi recupera a página ou a posição de reprodução.
 
-### Importação em lote
+<img src="docs/galeria/biblioteca.jpg" width="100%" alt="Biblioteca com obras organizadas por série e filtros por tipo de mídia.">
 
-Adicione arquivos ou pastas inteiras. Confira os títulos, revise possíveis duplicatas e organize episódios, capítulos e volumes antes de importar.
+<details>
+<summary><strong>Importação, organização e processamento</strong></summary>
 
-</td>
-<td width="50%" valign="top">
+- Confira duplicatas, identifique séries e consulte capas e metadados no AniList e no MyAnimeList.
+- Reúna adaptações em pastas temáticas sem alterar a localização dos arquivos.
+- Monitore pastas e acompanhe a fila de reconhecimento de texto, preparação de legendas e alinhamento de audiolivros.
+- Registre marcadores e inclua no histórico sessões de estudo realizadas fora do aplicativo.
 
-### Identificação e organização
-
-Busque capas e metadados no AniList e no MyAnimeList. Agrupe séries e adaptações ou crie pastas temáticas sem mover os arquivos.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### Retomada e marcadores
-
-Volte ao ponto em que parou, pesquise trechos e salve marcadores. Registre também sessões de estudo realizadas fora do aplicativo.
-
-</td>
-<td valign="top">
-
-### Fila de processamento
-
-Monitore pastas, priorize tarefas e acompanhe o reconhecimento de texto, a preparação de legendas e o alinhamento de audiolivros.
-
-</td>
-</tr>
-</table>
+</details>
 
 <a id="imersao"></a>
 
-## 📖 Leitura e escuta sincronizadas
+## Leitura, vídeo e áudio
 
-Acompanhe a narração com o **foco na frase atual**. Alterne entre escrita vertical e horizontal, exiba o furigana e ajuste a velocidade do áudio. Personalize fontes, margens, entrelinhas e cores para cada tipo de leitura.
+**Livros e audiolivros.** Acompanhe a narração frase a frase. Alterne entre escrita vertical e horizontal, exiba o furigana e ajuste a velocidade do áudio. O dicionário abre sobre o texto e mantém a página visível.
 
-<img src="docs/galeria/leitura.png" width="100%" alt="Leitor vertical com dicionário sobre o texto e controles de narração">
-
-### Dicionário sem sair da leitura
-
-- **Consulta rápida**　Posicione o cursor e pressione <kbd>Shift</kbd>. Compare definições, leituras, frequência, pronúncia e acento tonal.
-- **Fontes personalizadas**　Importe dicionários Yomitan v3, escolha quais ficam ativos e defina a ordem de consulta.
-- **Seleção de acepções**　Escolha um significado ou o verbete completo. Confira a frase e o baralho de destino antes de criar o cartão.
-
-## 🎬 Vídeos, legendas e treino de escuta
-
-Navegue pela transcrição, repita uma fala ou pause ao fim da legenda. O **treino de escuta em quatro etapas** permite praticar um trecho antes de avançar.
+<img src="docs/galeria/leitura.png" width="100%" alt="Texto japonês na vertical com o verbete aberto sobre a página e controles de narração.">
 
 <table>
-<tr>
-<td width="36%" valign="top"><strong>Recorte de áudio</strong><br><sub>Combine legendas, ajuste as margens e ouça a prévia.</sub></td>
-<td width="64%" valign="top"><strong>Revisão com contexto</strong><br><sub>Recupere a cena, reproduza a fala e confira a definição selecionada.</sub></td>
-</tr>
-<tr>
-<td><img src="docs/galeria/fala.png" width="100%" alt="Prévia de um recorte com imagem e limites de áudio"></td>
-<td><img src="docs/galeria/cartao-video.png" width="100%" alt="Cartão com cena, áudio da frase, leitura, acento tonal e acepções numeradas"></td>
-</tr>
+  <tr>
+    <th width="58%">Mangá · seleção do quadro</th>
+    <th width="42%">Vídeo · recorte de uma fala</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/galeria/recorte.png" width="100%" alt="Ajuste do quadro de mangá que será associado ao cartão."></td>
+    <td align="center"><img src="docs/galeria/fala.png" width="72%" alt="Trecho da transcrição com limites de áudio, duração e prévia da cena"></td>
+  </tr>
+  <tr>
+    <td valign="top">O reconhecimento de texto (OCR) local identifica as falas dos balões. Ajuste o recorte que acompanhará a frase no cartão.</td>
+    <td valign="top">Selecione uma ou mais legendas, ajuste o início e o fim da gravação e ouça o trecho antes de salvá-lo.</td>
+  </tr>
 </table>
 
 <details>
-<summary><strong>Controles de reprodução, legendas e fontes externas</strong></summary>
+<summary><strong>Opções de leitura, legendas e reprodução</strong></summary>
 
-- Escolha as faixas de áudio e legenda, corrija o atraso e personalize a tipografia.
-- Ajuste a velocidade e normalize o volume de reprodução de mídias e cartões.
-- Aplique filtros de ampliação e nitidez como Anime4K e FSRCNNX. Use o reconhecimento de texto em um quadro pausado.
-- Busque legendas no Jimaku, acompanhe vídeos do YouTube com legendas SRT, ASS ou VTT e importe marcadores salvos em arquivo.
+- Personalize fontes, margens e entrelinhas. Nos mangás, escolha o sentido de leitura e a exibição em página simples ou dupla.
+- Selecione as faixas de áudio e legenda, corrija o atraso, normalize o volume e pause ao final de uma fala.
+- Pesquise legendas no Jimaku ou carregue arquivos SRT, ASS e VTT. Acompanhe vídeos do YouTube com legendas externas.
+- Aplique filtros de ampliação e nitidez, como Anime4K e FSRCNNX, ou reconheça o texto de um quadro pausado.
 
 </details>
-
-## 💬 Mangás com reconhecimento de texto
-
-O **OCR local** identifica o texto dos balões. Ao criar um cartão, confira a seleção automática do quadro ou ajuste a área manualmente.
-
-<table>
-<tr>
-<td width="55%"><img src="docs/galeria/recorte.png" width="100%" alt="Leitor de mangá com ajuste da área de captura"></td>
-<td width="45%"><img src="docs/galeria/cartao-manga.png" width="100%" alt="Cartão com o quadro recortado, destaque na frase e definição"></td>
-</tr>
-<tr><td><sub>Seleção e prévia do recorte</sub></td><td><sub>Imagem e frase na revisão</sub></td></tr>
-</table>
-
-Escolha o sentido da leitura, use páginas duplas e mantenha o zoom ao virar a página. Nos volumes de imagens, ajuste a ampliação em 2×, a nitidez, o brilho e o contraste.
 
 <a id="cartoes"></a>
 
-## 🗃️ Criação e edição de cartões
+## Da consulta ao cartão
 
-| Recurso | O que você pode fazer |
+Na expressão **対等な友達**, a palavra **対等** (たいとう) descreve uma relação de igualdade. Ao revisar o cartão, é possível ouvir a palavra isolada e depois a fala completa em que ela aparece.
+
+<img src="docs/galeria/previa.jpg" width="100%" alt="Prévia completa com a palavra em destaque, a cena, a frase e a definição.">
+
+| Consulta ao dicionário | Edição do cartão |
 | --- | --- |
-| **Capturas** | Acompanhar os cartões recém-criados em um painel fixo ou em uma janela independente. |
-| **Explorador** | Pesquisar por frase ou leitura e filtrar por baralho, etiqueta, origem, nível do JLPT e estado de revisão. |
-| **Editor visual** | Formatar definições com texto rico, trocar a acepção, corrigir o destaque e visualizar o resultado. |
-| **Múltiplos exemplos** | Reunir frases, imagens e gravações em um cartão e alternar entre contextos durante o estudo. |
-| **Áudio em lote** | Preencher gravações ausentes com pronúncias locais e gerar áudio de frases com vozes japonesas do VOICEVOX. |
-| **Kanji Web** | Navegar entre cartões que compartilham kanji e consultar as leituras e definições relacionadas. |
-| **Importação do Anki** | Abrir pacotes `.apkg`, associar campos, conferir a prévia e importar exemplos com suas mídias. |
-
-<a id="revisao"></a>
-
-## 🎯 Revisão espaçada e preparação para o JLPT
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### Sessões personalizadas
-
-Configure a retenção desejada, os limites diários e a ordem da fila. Escolha duas ou quatro opções de resposta. O agendamento FSRS usa o histórico de revisões para calcular os próximos intervalos.
-
-Use baralhos prontos ou salve filtros como **baralhos inteligentes**.
-
-</td>
-<td width="50%" valign="top">
-
-### Progresso por nível
-
-Explore vocabulário, kanji e gramática do **N5 ao N1**. Consulte cada item em uma janela própria, defina prioridades e planeje o estudo até a data da prova.
-
-Acompanhe o calendário de atividade, as metas diárias, a sequência de dias e o histórico de imersão.
-
-</td>
-</tr>
-</table>
-
-<a id="sincronia"></a>
-
-## ☁️ Sincronização e acesso offline
-
-**Entre dispositivos**　Em **Configurações → Nuvem**, conecte uma conta disponível do OneDrive ou Google Drive. Cartões, etiquetas, preferências de revisão, histórico e posição de leitura acompanham a coleção. Todos os dicionários, a ordem e a ativação de cada um, o banco de pronúncias e as mídias dos cartões são enviados e recebidos automaticamente.
-
-**Na coleção local**　Organize mídias por baralho, faça cópias de segurança e recupere itens pela lixeira. O aplicativo pode baixar atualizações automaticamente e solicitar a confirmação para instalar.
-
-<a id="atalhos"></a>
-
-## ⌨️ Atalhos
-
-| Ação | Atalho | Ação | Atalho |
-| --- | --- | --- | --- |
-| Buscar comandos | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Adicionar obra | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
-| Consultar dicionário | <kbd>Shift</kbd> | Explorar cartões | <kbd>Ctrl</kbd> + <kbd>B</kbd> |
-| Mostrar capturas | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Recolher a lateral | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
+| <img src="docs/galeria/consulta.jpg" width="100%" alt="Resultado da busca por 対等 com leitura, acento tonal e definições de vários dicionários."> | <img src="docs/galeria/editor.jpg" width="100%" alt="Editor com a leitura たいとう e a definição escolhida para 対等."> |
+| Compare acepções, leituras, frequência e acento tonal. | Selecione o significado adequado à frase e confira a pronúncia. |
 
 <details>
-<summary><strong>Vozes disponíveis para síntese de áudio</strong></summary>
+<summary><strong>Exemplos, áudio e organização dos cartões</strong></summary>
 
-[VOICEVOX](https://voicevox.hiroshiba.jp/)　·　VOICEVOX:四国めたん　·　VOICEVOX:ずんだもん
+Abra **Gerenciar cartões** com <kbd>Ctrl</kbd> + <kbd>B</kbd>. A aba **Exemplos** reúne as frases, imagens e gravações associadas à palavra. Um cartão pode guardar trechos de várias obras.
+
+<img src="docs/galeria/exemplos.jpg" width="100%" alt="Aba Exemplos com a cena do vídeo e a legenda que contém 対等.">
+
+- Filtre por baralho, etiqueta, origem, nível do JLPT ou estado de revisão. Salve os filtros recorrentes como baralhos inteligentes.
+- Ajuste o destaque na frase, formate a definição e alterne entre exemplos na prévia.
+- Preencha gravações em lote com pronúncias locais e sintetize frases com o VOICEVOX.
+- Explore conexões entre cartões que compartilham kanji no **Kanji Web**.
+- Importe pacotes do Anki (`.apkg`), associe os campos e confira as mídias antes de concluir.
 
 </details>
 
+<a id="revisao"></a>
+
+## Treino, revisão e preparação para o JLPT
+
+Escolha entre **escuta**, **shadowing**, **ditado** e **reforço**. No *shadowing*, ouça uma fala, repita o trecho e compare sua voz com a gravação original.
+
+<img src="docs/galeria/escuta.jpg" width="100%" alt="Modalidades de treino com Shadowing selecionado.">
+
+Na tela inicial, selecione **Revisar**. O agendamento por repetição espaçada (FSRS) usa o histórico de respostas para calcular quando cada cartão volta à fila. Defina a retenção desejada, os limites diários e a ordem de apresentação.
+
+| Atividade de imersão | Planejamento do JLPT |
+| --- | --- |
+| <img src="docs/galeria/imersao.jpg" width="100%" alt="Painel semanal com tempo de estudo, obras, páginas lidas e consultas ao dicionário."> | <img src="docs/galeria/progresso.jpg" width="100%" alt="Painel do JLPT com vocabulário, gramática e kanji por nível, do N5 ao N1."> |
+| Acompanhe o tempo por obra, as páginas lidas e o vocabulário consultado. | Escolha um nível do N5 ao N1 e acompanhe a cobertura de vocabulário, gramática e kanji. |
+
+A cobertura informa quanto do conteúdo já foi estudado. Use esse indicador para planejar as próximas sessões.
+
+<a id="sincronia"></a>
+
+## Revisão offline e sincronização
+
+Para estudar em outro aparelho, abra **Revisar → Revisar em outro aparelho → Exportar sessão HTML**. Abra o arquivo no navegador do aparelho, faça a revisão e selecione **Salvar respostas**. De volta ao computador, use **Importar respostas JSON** para incorporar a sessão ao histórico.
+
+O Nagi armazena a coleção no computador. Crie cópias de segurança e recupere itens excluídos pela lixeira. Para sincronizar dispositivos, conecte o Google Drive ou o OneDrive em **Configurações → Nuvem**.
+
+A sincronização inclui cartões, exemplos, revisões, etiquetas, histórico e posição de leitura. Também pode transferir dicionários, pronúncias e mídias dos cartões. Saiba mais na [política de privacidade](https://davicardosoprof.github.io/Nagi-Desktop/privacidade.html).
+
+<a id="atalhos"></a>
+
+## Atalhos
+
+| Ação | Teclas |
+| --- | --- |
+| Busca rápida e comandos | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
+| Adicionar obra | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
+| Consultar a palavra sob o cursor | <kbd>Shift</kbd> |
+| Gerenciar cartões | <kbd>Ctrl</kbd> + <kbd>B</kbd> |
+| Mostrar ou ocultar as capturas da imersão | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> |
+| Abrir o menu lateral | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
+
+## Arquitetura e créditos
+
+O aplicativo usa **Tauri 2** e **Rust** para integrar os recursos do Windows, **React 19** e **TypeScript** na interface e **SQLite** para armazenamento local. A [documentação dos componentes](docs/componentes.md) reúne as referências aos motores de revisão, reprodução e reconhecimento de texto.
+
+Síntese de voz com [VOICEVOX](https://voicevox.hiroshiba.jp/) · VOICEVOX:四国めたん · VOICEVOX:ずんだもん
+
+<sub>Capturas do Nagi Desktop 0.33.0 no Windows. As imagens do leitor, do recorte de mangá e da transcrição são da galeria de versões anteriores.</sub>
+
 ---
 
-<p align="center"><a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"><strong>Baixar Nagi Desktop</strong></a>　·　<a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases">Histórico de versões</a></p>
+<p align="center">
+  <a href="https://davicardosoprof.github.io/Nagi-Desktop/"><strong>Nagi Desktop</strong></a> · <a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases">Versões</a> · <a href="https://davicardosoprof.github.io/Nagi-Desktop/termos.html">Termos de uso</a> · <a href="https://davicardosoprof.github.io/sobre/">Davi Cardoso</a>
+</p>
