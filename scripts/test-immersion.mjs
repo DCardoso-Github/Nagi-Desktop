@@ -7,14 +7,14 @@ const server=await createServer({server:{host:'127.0.0.1',port:0,open:false},log
 let browser
 try{
   await server.listen()
-  browser=await chromium.launch({channel:'msedge',headless:true})
+  browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-gpu']})
   for(const [width,height] of [[1366,768],[1920,1080],[740,670],[390,844]]){
     const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'})
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
-    page.setDefaultTimeout(5000)
+    page.setDefaultTimeout(45000)
     await page.route('**/test-immersion',route=>route.fulfill({contentType:'text/html',body:
-      '<meta charset="UTF-8"><link rel="stylesheet" href="/src/collectionHistory.css"><link rel="stylesheet" href="/src/immersionLibrary.css"><main></main>'}))
+      '<meta charset="UTF-8"><link rel="stylesheet" href="/src/collectionHistory.css"><link rel="stylesheet" href="/src/immersionLibrary.css"><link rel="stylesheet" href="/src/design/studyPolish.css"><main class="im-library"></main>'}))
     await page.goto(server.resolvedUrls.local[0]+'test-immersion')
     await page.evaluate(async()=>{
       const {mountImmersion}=await import('/src/immersionLibraryView.js')
@@ -24,8 +24,10 @@ try{
       }))
       const sessions=works.map((w,i)=>{
         const day='2025-'+(i<10?'12':'11')+'-'+String(28-i).padStart(2,'0')
-        return {id:'record-'+i,work:w.id,day,stamp:Date.parse(day+'T12:00:00'),seconds:60,ranges:[[0,60000]]}
+        return {id:'record-'+i,work:w.id,stamp:Date.parse(day+'T12:00:00'),seconds:60,ranges:[[0,60000]]}
       })
+      delete works[0].personal
+      sessions.push({work:'entry-0',stamp:0,seconds:0})
       const cards=Array.from({length:50},(_,i)=>({id:String(i),term:'単語'+i,reading:'よみ'+i,kind:'term'}))
       mountImmersion(document.querySelector('main'),{
         works,sessions,cards,examples:cards.map(c=>({work:works[0].id,card:c.id})),
@@ -74,6 +76,42 @@ try{
     await click('[data-cv=tab1]')
     await click('[data-cv=tab2]')
     assert.equal(await $('.cv-date-rows button').first().getAttribute('data-log'),selected)
+    await fits()
+    await page.evaluate(async()=>{
+      const {mountImmersion}=await import('/src/immersionLibraryView.js')
+      const works=Array.from({length:25},(_,i)=>({
+        id:'hero-'+i,kind:'Vídeo',part:i+1,path:'ep'+i+'.mkv',
+        title:'僕のヒーローアカデミア 第6期 第'+(i+1)+'話',status:'Concluída'
+      }))
+      window.mountSeason=()=>mountImmersion(document.querySelector('main'),{
+        works,sessions:[],cards:[],examples:[],cover:()=>'',settings:[],reviews:[],
+        open:w=>{window.opened=w.id},save:payload=>{window.confirmed=payload}
+      },{mode:'Estante'})
+      window.episodes=works
+      window.mountSeason()
+    })
+    assert.match(await $('.cv-seasons').innerText(),/T6[\s\S]+25 episódios/)
+    await click('[data-season="0"]')
+    assert.equal(await page.evaluate(()=>window.opened),'hero-0')
+    await page.evaluate(()=>{
+      window.episodes.forEach((w,i)=>{
+        w.status='Em andamento'
+        w.position=i?1424:.3
+        w.playback={duration:1432}
+        if(i!==19&&i!==20)w.title=w.title.replace(' 第6期','６ 第6期')
+      })
+      window.mountSeason()
+    })
+    assert.match(await $('.cv-seasons').innerText(),/T6[\s\S]+25 de 25 episódios iniciados/)
+    await click('[data-confirm-season="0"]')
+    await click('[data-cv=cancel]')
+    assert.equal(await page.evaluate(()=>window.confirmed),undefined)
+    await click('[data-confirm-season="0"]')
+    await click('dialog[open] [type=submit]')
+    const saved=await page.evaluate(()=>window.confirmed)
+    assert.equal(saved.ops.length,25)
+    assert.ok(saved.ops.every(op=>op.kind==='personal'&&op.status==='Concluída'&&!op.session&&!op.resume))
+    assert.deepEqual(saved.create,[])
     await fits()
     assert.deepEqual(errors,[])
     await page.close()

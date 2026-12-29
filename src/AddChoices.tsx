@@ -46,7 +46,7 @@ export function AddChoices({ pick, voices, tools, manual, batch, busy }: Props) 
           <Files />
           <span>
             <b>Selecionar arquivos</b>
-            <small>O Nagi identifica o tipo de mídia.</small>
+            <small>Abra um vídeo, livro, mangá ou áudio.</small>
           </span>
           <ChevronRight />
         </button>
@@ -54,8 +54,13 @@ export function AddChoices({ pick, voices, tools, manual, batch, busy }: Props) 
           <FolderInput />
           <span>
             <b>Importar em lote</b>
-            <small>Organize pastas, séries e volumes.</small>
+            <small>Adicione várias obras de uma pasta.</small>
           </span>
+          <ChevronRight />
+        </button>
+        <button onClick={manual} aria-label="Registro manual">
+          <PenLine />
+          <span><b>Registro manual</b><small>Guarde uma obra sem arquivo local.</small></span>
           <ChevronRight />
         </button>
       </div>
@@ -78,8 +83,8 @@ export function AddChoices({ pick, voices, tools, manual, batch, busy }: Props) 
           ))}
         </div>
       </section>
-      <section>
-        <h3>Ferramentas</h3>
+      <details className="add-more">
+        <summary>Ferramentas de preparação</summary>
         <div className="add-tools">
           {links.map(([id, Icon, label]) => (
             <button key={id} onClick={() => tools(id)}>
@@ -89,14 +94,7 @@ export function AddChoices({ pick, voices, tools, manual, batch, busy }: Props) 
             </button>
           ))}
         </div>
-      </section>
-      <div className="add-manual">
-        <span>Obra sem arquivo local?</span>
-        <button className="textbtn" onClick={manual}>
-          <PenLine />
-          Registro manual
-        </button>
-      </div>
+      </details>
     </fieldset>
   )
 }

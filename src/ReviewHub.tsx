@@ -1,3 +1,4 @@
+import { deckStats } from './deckStats.js'
 import { queueTitle } from './studySession'
 import { Exchange } from './Exchange'
 import { CardSources } from './CardSources'
@@ -7,7 +8,6 @@ import { useCardTrash } from './CardTrash'
 import {
   Plus,
   PencilLine,
-  CheckCheck,
   BookOpenCheck,
   Sparkles,
   Brain,
@@ -87,11 +87,11 @@ export function QueueSummary({ total }: { total: number[] }) {
 }
 
 type Nav = (route: 'Revisão' | 'Cartões' | 'Configurações', seed?: string) => void
-function ReviewWeek({ db, deck }: { db: Data; deck: string }) {
+function ReviewWeek({ db, deck, exact=false }: { db: Data; deck: string; exact?:boolean }) {
   const days = useMemo(() => {
-    const selected = deck ? db.cards.filter(c=>c.deck===deck || c.deck.startsWith(deck+'::')) : db.cards
+    const selected = deck ? db.cards.filter(c=>c.deck===deck || (!exact && c.deck.startsWith(deck+'::'))) : db.cards
     return forecast(selected, [], Date.now()).days
-  }, [db.cards,deck])
+  }, [db.cards,deck,exact])
   const max = Math.max(1,...days.map(d=>d.reviews))
   const total = days.reduce((sum,d)=>sum+d.reviews,0)
   return <aside className="deck-week">
@@ -309,7 +309,7 @@ function Options({
               onClick={() => go('Cartões', deck ? 'deck:' + deck : '')}
             >
               <Search />
-              Explorar cartões
+              Gerenciar cartões
             </button>
             <button type="button" className="secondary" onClick={() => go('Configurações', 'review')}>
               <Settings2 />
@@ -371,7 +371,8 @@ function Options({
     </Modal>
   )
 }
-export function ReviewHub({ api, now, go, start, paused, resume }: {
+export function ReviewHub({ api, now, go, start, paused, resume, selection }: {
+  selection:string
   api: Services; now: number; go: Nav; start: (deck:string) => void
   paused?: {id:string;deck:string;time:number;done:number;reps:number}; resume:()=>void
 }) {
@@ -415,7 +416,6 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
   const visible = rows.filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()))
   const [collapsed, toggle] = useState<string[]>([])
   const total = statsFor(db.cards)
-  const [selection, highlight] = useState('')
   const [offset, turn] = useState(0)
   const deck = groups.has(selection) ? selection : ''
   const cards = deck ? [...groups.get(deck)!] : db.cards
@@ -423,11 +423,12 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
   const breakdown = useMemo(() => deck ? counts(scheduled(db,cards,now,opts),db,now) : total,[deck,available])
   const blocked = !breakdown.some(Boolean) && cards.some(c=>eligible(c,db.instant,now))
   const pending = breakdown.reduce((a, b) => a + b, 0)
-  const midnight = new Date(now).setHours(0, 0, 0, 0)
-  const answers = db.reviews.filter((r) => r.stamp >= midnight && r.stamp <= now).length
+  const summary = useMemo(()=>deckStats(cards,db.reviews,now),[db,deck,now])
+  const answers = summary.today
   const limit = opts.limit
   const count = limit ? Math.min(limit, pending) : pending
-  const estimate = useMemo(() => sessionEstimate(db.reviews, now, count), [db.reviews, now, count])
+  const ids=useMemo(()=>new Set(cards.map(c=>c.id)),[db,deck])
+  const estimate = useMemo(() => sessionEstimate(deck ? db.reviews.filter(r=>ids.has(r.card)) : db.reviews, now, count), [db, deck, now, count])
   const folders = new Map<string, typeof visible>()
   const pageSize = 8
   const page = Math.min(offset,Math.max(0,Math.ceil(visible.length/pageSize)-1))
@@ -446,7 +447,7 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
           <button onClick={()=>{tools(false);changeName('')}}><Plus/> Criar baralho</button>
           <button onClick={()=>{tools(false);edit('')}}><Settings2/> Opções gerais</button>
           <button onClick={()=>{tools(false);showImport(true)}}><ArrowDownToLine/> Importar e exportar</button>
-          <button onClick={()=>{tools(false);go('Cartões')}}><SquareStack/> Explorar cartões</button>
+          <button onClick={()=>{tools(false);go('Cartões')}}><SquareStack/> Gerenciar cartões</button>
           <button onClick={()=>{tools(false);openTrash()}}><Trash2/> Lixeira dos cartões</button>
         </div>
       </Modal>}
@@ -463,7 +464,7 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
             {count > 0 && <button className="primary" data-ng-default="" onClick={()=>start(deck)}><Play/> Começar revisão</button>}
             {!cards.length ? <button className="secondary" onClick={()=>showImport(true)}><ArrowDownToLine/> Importar cartões</button> :
               <button className="secondary" onClick={() => go('Revisão', deck?'deck:'+deck:'all')}><ListFilter /> Personalizar</button>}
-            {deck && <button className="textbtn" onClick={()=>highlight('')}><Layers3/> Todos</button>}
+            {deck && <button className="secondary" onClick={()=>edit(deck)}><Settings2/> Opções</button>}
           </div>
         </section>
         <section className="review-breakdown">
@@ -471,6 +472,21 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
           <QueueSummary total={breakdown} />
         </section>
       </div>
+      {deck ? <section className="deck-report" aria-label="Dados do baralho">
+        <article>
+          <header><h2>{num(cards.length)} {cards.length===1?'cartão':'cartões'}</h2>
+            <button className="secondary" onClick={()=>go('Cartões','deck:'+deck)}><SquareStack/> Gerenciar cartões</button>
+          </header>
+          <div className="deck-composition" aria-hidden="true">
+            {summary.counts.map((n,i)=><i key={i} style={{flex:n}}/>)}
+          </div>
+          <dl>{['Novos','Aprendendo','Jovens','Maduros','Suspensos'].map((label,i)=>
+            <div key={label}><dt>{label}</dt><dd>{num(summary.counts[i])}</dd></div>)}</dl>
+          <small>Maduros têm intervalo de pelo menos 21 dias. A fila de hoje considera os limites do baralho.</small>
+          <footer><b>Últimos 30 dias</b><span>{summary.answers ? num(summary.correct)+' de '+num(summary.answers)+' respostas corretas · '+Math.round(100*summary.correct/summary.answers)+'%' : 'Sem respostas no período'}</span></footer>
+        </article>
+        <ReviewWeek db={db} deck={deck} exact/>
+      </section> : <>
       <div className="line wrap deck-caption">
         <h2>
           Baralhos <small>{names.length}</small>
@@ -556,7 +572,7 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
                           run: () => go('Revisão', 'deck:' + name),
                         },
                         {
-                          name: 'Explorar cartões',
+                          name: 'Gerenciar cartões',
                           Icon: Search,
                           run: () => go('Cartões', 'deck:' + name),
                         },
@@ -571,12 +587,7 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
                       className={grouped ? 'deck-name child' : 'deck-name'}
                       aria-label={name}
                       data-origin={'deck:' + name}
-                      aria-pressed={deck===name}
-                      onClick={() => {
-                        highlight(deck===name?'':name)
-                        document.querySelector('.ng-day')?.scrollIntoView({block:'nearest'})
-                        requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.ng-day button:not(.ng-resume)')?.focus({preventScroll:true}))
-                      }}
+                      onClick={() => go('Revisão','summary:'+name)}
                     >
                       <span className="deck-mark">
                         <Layers3 />
@@ -618,8 +629,8 @@ export function ReviewHub({ api, now, go, start, paused, resume }: {
               : 'Importe um baralho ou crie cartões durante a imersão.'}
           </p>
         )}
-        {deck && <button className="textbtn" onClick={()=>highlight('')}><CheckCheck/> Todos os baralhos</button>}
       </div>
+      </>}
       {rename !== undefined && (
         <Modal title={rename ? 'Renomear ou mover' : 'Criar baralho'} close={() => setRename(undefined)}>
           <form

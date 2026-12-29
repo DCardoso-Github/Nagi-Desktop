@@ -155,7 +155,7 @@ export function GroupDialog({
     search('')
   }
   return (
-    <Modal
+    <Modal wide
       title={preview ? 'Conferir alterações' : family ? 'Organizar franquia' : 'Agrupar por obra'}
       close={() => {
         if (!busy) close()
@@ -196,7 +196,7 @@ export function GroupDialog({
             <small>As posições, os cartões e os arquivos serão mantidos.</small>
           </div>
         )}
-        <div className="hy-picks">
+        <div className="hy-picks" data-preview={preview}>
           {(preview ? affected : rows).map((o) => {
             const checked = o.items.every((x) => selected.has(x.id))
             const was = o.items.some((x) => base.before.has(x.id))

@@ -31,7 +31,7 @@ import { speechMargins } from './subtitleRange'
 import { ClipSelection, useClipFrame } from './ClipSelection'
 import { ReaderSearch } from './ReaderSearch'
 import { ReaderPreview, type Preview } from './ReaderPreview'
-import { recapWindow, passageCursor, resolvePosition, type PassageHit } from './readerContext'
+import { normalized as readerKey, recapWindow, passageCursor, resolvePosition, type PassageHit } from './readerContext'
 import { Search } from 'lucide-react'
 import { decision, plannedTitle } from './partPlan'
 import './readerFlow.css'
@@ -282,9 +282,9 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
   const audition = useRef<{origin:number; s:number; e:number; loop:boolean} | null>(null)
   const [listeningClip, setListeningClip] = useState(false)
   const [captionQuery,findCaption]=useState('')
-  const normalizedQuery=captionQuery.trim().normalize('NFKC').toLowerCase()
+  const normalizedQuery=readerKey(captionQuery)
   const visibleCues=useMemo(()=>cues.flatMap((a,n)=>
-    !normalizedQuery || a.body.normalize('NFKC').toLowerCase().includes(normalizedQuery) ? [{a,n}] : []
+    !normalizedQuery || readerKey(a.body).includes(normalizedQuery) ? [{a,n}] : []
   ),[cues,normalizedQuery])
   const [loopClip,setLoopClip] = useState(false)
   const popSerial = useRef(0)
@@ -551,6 +551,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
     const pos = previewRef.current?.origin ?? audition.current?.origin ?? progress.current
     const limit = timed ? screen.current?.duration ?? 0 : comic ? numPages : lines.length
     if (!resolvePosition(pos, limit, timed)) return
+    if (!drill && !previewRef.current && !audition.current) evidence.finishVideo(pos,limit,chapterReport?.sections)
     const result = await call<{ignored?:boolean}|string>('session', {
       readerSequence: api.db.readerSession ? ++sequence.current : undefined,
       work: w.id,
@@ -1285,6 +1286,8 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
     )
       pauseMedia(el)
     if (repeating && loop.current && el.currentTime >= loop.current.e) el.currentTime = loop.current.s
+    if (ready && !drill && !previewRef.current && !el.paused)
+      evidence.finishVideo(el.currentTime,el.duration,chapterReport?.sections)
     progress.current = el.currentTime
     seconds(el.currentTime)
   }
@@ -1533,6 +1536,8 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
           <ChartNoAxesCombined /><span>Japonês</span>
         </button></>}
         {ready && !drill && <>
+          <button className="icon" aria-label="Marcadores" title="Marcadores" onClick={()=>{closeDrawer();transcribe(false);selectTool('marks')}}><Bookmark /></button>
+          {(novel || listening || (!timed && !comic)) && <>
           <button className="icon" aria-label="Mais opções da obra" title="Mais opções da obra"
             popoverTarget="reader-utilities" aria-expanded={utilities}
             onClick={()=>{closeDrawer();transcribe(false)}}>
@@ -1542,7 +1547,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             popover="auto" onToggle={e=>setUtilities(e.currentTarget.matches(':popover-open'))}
             onClick={e=>{if((e.target as Element).closest('button')) e.currentTarget.hidePopover()}}
             onChange={e=>e.currentTarget.hidePopover()}>
-            <strong>Opções da obra</strong>
+            <strong>Leitura e narração</strong>
         {novel && layout && layout.chapters.length > 0 && (
           <label>Capítulo do livro<select
             className="chapter-choice"
@@ -1593,14 +1598,6 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             ))}
           </select></label>
         )}
-        <button
-          className="icon"
-          title="Marcadores"
-          aria-label="Marcadores"
-          onClick={()=>{closeDrawer();selectTool('marks')}}
-        >
-          <Bookmark /> Marcadores
-        </button>
         {ready&&novel&&!!lines.length&&<button className={'icon'+(pinned?' on':'')} aria-label="Fixar consulta" aria-pressed={pinned}
           title="Fixar consulta" onClick={()=>{adapt(true);pin(!pinned)}}><PanelRightOpen/>{pinned?'Soltar consulta':'Fixar consulta'}</button>}
         {(listening || (!timed && !comic)) && (
@@ -1618,6 +1615,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
         )}
 
           </section>
+          </>}
         </>}
         {timed && drill && (
           <>
@@ -1748,7 +1746,14 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
             <Player
               cover={coverOf(w)}
               initialSpeed={w.playback?.speed}
-              onEnd={()=>queue.current?.ended()}
+              onEnd={()=>{
+                if (w.kind==='Vídeo' && !drill && !previewRef.current && !audition.current) {
+                  const duration=screen.current?.duration || 0
+                  evidence.finishVideo(duration,duration)
+                  void saveState.current().catch(e=>api.msg(notifyError(e)))
+                }
+                queue.current?.ended()
+              }}
               onPlaying={()=>queue.current?.resumed()}
               sections={chapterReport?.sections}
               goToChapter={moveTo}
@@ -1865,7 +1870,7 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
                 tracks={()=>toggleDrawer('tracks')}
                 trackName={streams.filter(s=>s.codec_type==='audio').map(trackDetails)[audio]?.name??'Sem faixa'}
                 subtitleName={hidden||!cues.length?'Sem legendas':selected==='external'?'Legenda externa':
-                  selected==='auto'?'Transcrição local':'Legenda '+(selected+1)}
+                  selected==='auto'?'Transcrição local':streams.filter(s=>s.codec_type==='subtitle').map(trackDetails)[selected]?.name || 'Legenda '+(selected+1)}
                 autoPause={pauseOnEnd} changePause={changePause} margins={margins}
                 hear={cue?()=>{const c=padded(cue);repeat(false);sample(c.s,c.e)}:undefined}
                 delay={delay} shift={shift} />
@@ -1899,7 +1904,14 @@ export function Reader({ work: w, api, exit, initialPosition, autoPlay }: { auto
               ) : !drill && cues.length > 0 && (
                 <div className="cue-tools">
                   {cues.length>1 && <div className="cue-search"><Search/>
-                    <input aria-label="Filtrar falas" type="search" placeholder="Buscar na transcrição" value={captionQuery} onChange={e=>findCaption(e.target.value)}/>
+                    <input aria-label="Filtrar falas" type="search" placeholder="Buscar na transcrição" value={captionQuery} onChange={e=>findCaption(e.target.value)}
+                      onKeyDown={e=>{
+                        if(e.key!=='Enter'||e.nativeEvent.isComposing||!visibleCues.length)return
+                        e.preventDefault()
+                        const {a,n}=visibleCues[0]
+                        seek(a.s)
+                        document.querySelector<HTMLButtonElement>('#cue-'+n+' .seek')?.focus()
+                      }}/>
                   </div>}
                   <button
                     className="train-listening" title="Treinar escuta em 4 etapas" aria-label="Treinar escuta em 4 etapas"

@@ -1,3 +1,4 @@
+import { normalized as readerKey } from './readerContext'
 import './sessionTools.css'
 import './syncEditor.css'
 import {spread} from './studyQueue'
@@ -183,7 +184,10 @@ export function Inspector({
   const picks = useMemo(()=>data && knowledge.current && origin==='picks'
     ? suggestions(data,sentences,future ? Infinity : through,goal,knowledge.current) : [],
     [data,origin,future,through,goal])
-  const showing = subset.filter((h) => !status || h.state === status)
+  const [termQuery,findTerm]=useState('')
+  const termKey=readerKey(termQuery)
+  const showing = subset.filter((h) => (!status || h.state === status) && (!termKey ||
+    readerKey(h.term).includes(termKey)||readerKey(h.sentence || '').includes(termKey)))
   const [page, changePage] = useState(0)
   const pageSize = 6
   const pages = Math.ceil(showing.length / pageSize)
@@ -219,6 +223,7 @@ export function Inspector({
             className={origin === k ? 'active' : ''}
             onClick={() => {
               kind(k)
+              findTerm('')
               changePage(0)
               chooseLevel('')
             }}
@@ -247,6 +252,7 @@ export function Inspector({
           </button>)}
       </section> : <>
       <div className="line filters">
+        <input type="search" className="jp-query" aria-label="Filtrar termos e exemplos" placeholder="Filtrar termos e exemplos" value={termQuery} onChange={e=>{findTerm(e.target.value);changePage(0)}}/>
         <select aria-label="Cartões do trecho" value={status} onChange={(e) => { filter(e.target.value); changePage(0) }}>
           <option value="">Todos os estágios</option>
           {['Sem cartão', 'Com cartão', 'Dominado', 'Leitura incerta'].map((x) => (
@@ -276,7 +282,9 @@ export function Inspector({
             <small>Cobertura estimada pelas leituras identificadas</small>
             {pages>1&&<nav className="passage-pages" aria-label="Páginas de vocabulário">
               <button className="icon" aria-label="Termos anteriores" disabled={!start} onClick={()=>changePage(page-1)}><ChevronLeft/></button>
-              <span>{page+1} / {pages}</span>
+              <select aria-label="Ir para a página de termos" value={start/pageSize} onChange={e=>changePage(+e.target.value)}>
+                {Array.from({length:pages},(_,i)=><option key={i} value={i}>{i+1} / {pages}</option>)}
+              </select>
               <button className="icon" aria-label="Próximos termos" disabled={page+1>=pages} onClick={()=>changePage(page+1)}><ChevronRight/></button>
             </nav>}
           </div>

@@ -285,13 +285,6 @@ function WebPane({
   )
 }
 
-const original = (card: Card) => ({
-  definition: card.definition,
-  deck: card.deck,
-  labels: card.labels || '',
-  definitionRich: card.definitionRich || '',
-})
-
 export function CardExplorer({
   api,
   entry,
@@ -309,15 +302,10 @@ export function CardExplorer({
   deck?: string
   work?: string
 }) {
-  const { db, msg, refresh } = api
+  const { db, msg } = api
   const [trail, route] = useState<Location[]>([entry])
-  const [drafts, update] = useState<Record<string, ReturnType<typeof original>>>({})
-  const [busy, lock] = useState(false)
   const here = trail[trail.length - 1]
   const { card, tab } = here
-  const form = drafts[card.id] || original(card)
-  const field = (k: keyof typeof form, value: string) =>
-    update({ ...drafts, [card.id]: { ...form, [k]: value, ...(k==='definition'?{definitionRich:''}:{}) } })
   const top = useRef<HTMLDivElement>(null)
   const change = (path: Location[]) => {
     route(path)
@@ -358,19 +346,6 @@ export function CardExplorer({
   )
   const step = (n: number) => change([...trail.slice(0, -1), { card: seq[n].card, example: seq[n].i }])
   const back = () => change(trail.slice(0, -1))
-  async function save(mastery?: string) {
-    lock(true)
-    try {
-      await call('edit', { card: card.id, ...form, mastery })
-      await refresh()
-      msg('Cartão atualizado.')
-      close()
-    } catch (err) {
-      msg(notifyError(err))
-    } finally {
-      lock(false)
-    }
-  }
   return (
     <Modal wide title={tab ? 'Kanji Web' : 'Detalhes do cartão'} close={close}>
       <div className="card-route" ref={top}>
@@ -411,46 +386,6 @@ export function CardExplorer({
             sequence={{ index, total: seq.length, pick: step }}
           />
           <AttachExample key={'examples-'+card.id} api={api} card={card}/>
-          <details className="card-edit" key={card.id}>
-            <summary>Editar cartão</summary>
-            <div className="stack">
-              <label>
-                Definição
-                <textarea
-                  value={form.definition}
-                  onChange={(e) => field('definition', e.target.value)}
-                />
-              </label>
-              <label>
-                Baralho
-                <input
-                  value={form.deck}
-                  list="decknames"
-                  onChange={(e) => field('deck', e.target.value)}
-                />
-              </label>
-              <label>
-                Etiquetas, separadas por vírgula
-                <input value={form.labels} onChange={(e) => field('labels', e.target.value)} />
-              </label>
-              <div className="line">
-                <button
-                  disabled={busy}
-                  className="secondary"
-                  onClick={() => save(card.mastery ? '' : 'Dominado')}
-                >
-                  {card.mastery ? 'Restaurar automático' : 'Marcar como dominado'}
-                </button>
-                <button
-                  disabled={busy || !form.deck.trim() || !form.definition.trim()}
-                  className="primary"
-                  onClick={() => save()}
-                >
-                  Salvar
-                </button>
-              </div>
-            </div>
-          </details>
         </>
       )}
     </Modal>

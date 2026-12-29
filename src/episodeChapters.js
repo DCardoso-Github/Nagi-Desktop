@@ -3,31 +3,70 @@ const names = {op:'Abertura', ed:'Encerramento', recap:'Recapitulação', previe
 export const chapterName = type => names[type] || 'Capítulo'
 export const activeChapter = (marks, time) => marks.find(m => time >= m.start && time < m.end)
 
-function classify(title) {
-  const s = String(title || '').normalize('NFKC').trim().toLowerCase()
-    .replace(/^(?:chapter\s*)?\d+\s*[.:\-–_]\s*/, '').replace(/^[\[(【「]\s*/, '')
+function cleanTitle(title) {
+  return title.normalize('NFKC').toLowerCase().trim()
+    .replace(/^[\[(【「]\s*/, '')
+    .replace(/^(?:(?:chapter|cap[ií]tulo|チャプター|ch)\s*)?\d+\s*[.:\-–_\])】 ]+\s*/, '')
+    .replace(/[._–]+/g,' ').trim()
+}
+function classify(s) {
   if (/(?:op|opening)\s*[+/&]\s*(?:ed|ending)/.test(s)) return
-  if (/recap|previously|last time|resumo|anteriormente|episódio anterior|前回|あらすじ|これまでの/.test(s)) return 'recap'
-  if (/preview|next episode|^pv\b|próximo episódio|prévia|予告/.test(s)) return 'preview'
-  if (/post[- ]?(?:ed|credit)|pós[- ]?créditos|cパート/.test(s)) return 'scene'
-  if (/^(?:intro|introdução|prologue|prólogo|avant|pre[- ]?op|cold open)(?=$|[^a-z])|^アバン/.test(s)) return 'intro'
+  if (/recap|previously|last time|resumo|anteriormente|episódio anterior|前回|あらすじ|これまでの|振り返り|^digest\b/.test(s)) return 'recap'
+  if (/preview|next (?:ep\b|episode|time)|^pv\b|próximo episódio|prévia|予告|^次回/.test(s)) return 'preview'
+  if (/post[- ]?(?:ed|credit)|after credits|pós[- ]?créditos|cパート|^part(?:e)? c\b/.test(s)) return 'scene'
+  if (/^(?:intro|introduction|introdução|prologue|prólogo|avant|pre[- ]?(?:op|opening)|cold open|teaser)(?=$|[^a-z])|^(?:アバン|プロローグ|導入)/.test(s)) return 'intro'
   if (/^(?:(?:nc)?op|opening|abertura)(?=$|[^a-z])|^(?:オープニング|主題歌\(op)/.test(s)) return 'op'
   if (/^(?:(?:nc)?ed|ending|outro|encerramento|créditos finais|end credits)(?=$|[^a-z])|^エンディング/.test(s)) return 'ed'
+}
+function partName(s) {
+  if (/^(?:本編\s*|part(?:e)?[- ]*)?(?:a|0?1)(?:パート|\s+part)?$|^前半$/.test(s)) return 'Parte 1'
+  if (/^(?:本編\s*|part(?:e)?[- ]*)?(?:b|0?2)(?:パート|\s+part)?$|^後半$/.test(s)) return 'Parte 2'
+}
+// A numbered chapter alone says nothing about the scene. Require a pair of
+// theme-length sections surrounding two long acts before estimating any skips.
+function inferSections(rows,probe) {
+  const d=+probe.duration
+  if (!(d>=960 && d<=2100) || rows.length<4 || rows.length>9) return
+  const song=(r,type)=>r.type===type || (r.generic && Math.abs(r.end-r.start-90)<=5)
+  const openings=rows.filter(r=>r.start<=300 && song(r,'op'))
+  const endings=rows.filter(r=>r.end>=d-180 && song(r,'ed'))
+  if(openings.length!==1||endings.length!==1)return
+  const op=openings[0],ed=endings[0]
+  const acts=rows.filter(r=>r.start>=op.end && r.end<=ed.start && r.end-r.start>=150)
+  if(acts.length!==2 || acts.some(r=>r.type!=='part'))return
+  const infer=(r,type,label=chapterName(type))=>{
+    if(r?.generic)Object.assign(r,{type,label,source:'estimate'})
+  }
+  infer(op,'op')
+  infer(ed,'ed')
+  acts.forEach((r,n)=>infer(r,'part','Parte '+(n+1)))
+  const before=rows.slice(0,rows.indexOf(op))
+  if(before.length===1)infer(before[0],'intro')
+  if(before.length===2 && probe.episode>1 && before[0].end<=120 && before[1].end-before[1].start>=35){
+    infer(before[0],'intro')
+    infer(before[1],'recap')
+  }
+  const last=rows.at(-1)
+  if(last.start>=ed.end && Math.abs(last.end-d)<2 && last.end-last.start<=35 && last.end-last.start>=8)infer(last,'preview')
 }
 
 function fileSections(probe) {
   const rows = (probe.chapters || []).filter(c => c?.start_time != null && Number.isFinite(+c.start_time) && +c.start_time >= 0)
     .sort((a,b) => a.start_time - b.start_time)
-  return rows.flatMap((c,i) => {
+  const sections=rows.flatMap((c,i) => {
     const start = +c.start_time
     const next = Number(rows[i+1]?.start_time ?? probe.duration)
     const end = Math.min(+c.end_time || next, next || Infinity, +probe.duration || Infinity)
     if (!Number.isFinite(end) || end <= start) return []
     const title = String(c.tags?.title || '').trim().slice(0,120)
-    const type = classify(title) || 'part'
-    const label = type === 'part' ? title.replace(/^part\s+/i,'Parte ') || ('Capítulo '+(i+1)) : chapterName(type)
-    return [{type, label, start, end, source:'file'}]
+    const s=cleanTitle(title)
+    const generic=/^(?:(?:chapter|cap[ií]tulo|チャプター|ch|part(?:e)?)\s*[-#:]?\s*)?\d*$/i.test(s)
+    const type = classify(s) || 'part'
+    const label = type === 'part' ? (!generic && partName(s)) || title.replace(/^part\s+/i,'Parte ') || ('Capítulo '+(i+1)) : chapterName(type)
+    return [{type, label, start, end, source:'file',generic}]
   })
+  inferSections(sections,probe)
+  return sections.map(({generic,...row})=>row)
 }
 
 function insert(marks, type, start, end, duration, source) {
@@ -43,7 +82,7 @@ export function detectChapters(probe, remote = []) {
   const rows = fileSections(probe)
   const marks = []
   // Explicit song markers always win over an ambiguous "Intro" or "Outro".
-  for (const row of rows) insert(marks,row.type,row.start,row.end,duration,'file')
+  for (const row of rows) if(row.source==='file')insert(marks,row.type,row.start,row.end,duration,'file')
   if (duration > 0 && Array.isArray(remote)) {
     const delta = row => Math.abs(Number(row.episodeLength) - duration)
     for (const row of remote.filter(r => r?.interval && delta(r) <= 15).sort((a,b) => delta(a) - delta(b))) {
@@ -55,6 +94,7 @@ export function detectChapters(probe, remote = []) {
       insert(marks, row.skipType, start, end, duration, 'aniskip')
     }
   }
+  for(const row of rows)if(row.source==='estimate')insert(marks,row.type,row.start,row.end,duration,'estimate')
   const intro = rows[0]
   if (intro?.type === 'intro' && /^intro(?:dução)?$/i.test(String(probe.chapters?.find(c => +c.start_time===intro.start)?.tags?.title).trim())) {
     const op = marks.find(m => m.type === 'op')
@@ -72,7 +112,7 @@ export function detectChapters(probe, remote = []) {
 // Split the navigation list around skips. Other sections remain navigable,
 // but never offer to skip ordinary scenes, previews or post-credits.
 export function chapterList(probe, marks) {
-  let parts = fileSections(probe)
+  let parts = fileSections(probe).filter(p=>p.source!=="estimate" || !["op","ed","recap"].includes(p.type))
   for (const m of marks) {
     parts = parts.flatMap(p => {
       if (p.end <= m.start || p.start >= m.end) return [p]
@@ -85,7 +125,7 @@ export function chapterList(probe, marks) {
 }
 
 const prefix = 'nagi:op-ed:2:'
-const signature = job => JSON.stringify([job.file, job.mal || 0, job.episode || 0, job.anilist || 0])
+const signature = job => JSON.stringify([3, job.file, job.mal || 0, job.episode || 0, job.anilist || 0])
 export function createChapterIndex(invoke, storage) {
   const memory = new Map(), pending = new Map(), listeners = new Set()
   const waiting = id => prefix + 'waiting:' + id
@@ -99,7 +139,7 @@ export function createChapterIndex(invoke, storage) {
     if (item?.sig === signature(job) && Array.isArray(item.marks)) return item
   }
   function emit() { for (const fn of listeners) fn() }
-  async function run(job) {
+  async function run(job,transient=false) {
     const previous = read(job)
     let probe
     try {
@@ -111,7 +151,7 @@ export function createChapterIndex(invoke, storage) {
     probe = {...probe, episode:job.episode}
     const duration = Number(probe.duration)
     let marks = detectChapters(probe), issue
-    if ((!marks.some(m=>m.type==="op") || !marks.some(m=>m.type==="ed") || (fileSections(probe).some(p=>p.type==="intro") && !marks.some(m=>m.type==="recap" && m.source==="file"))) && job.online && (job.mal > 0 || job.anilist > 0) && job.episode > 0 &&
+    if ((marks.some(m=>m.source==="estimate") || !marks.some(m=>m.type==="op") || !marks.some(m=>m.type==="ed") || (fileSections(probe).some(p=>p.type==="intro") && !marks.some(m=>m.type==="recap" && m.source==="file"))) && job.online && (job.mal > 0 || job.anilist > 0) && job.episode > 0 &&
         Number.isSafeInteger(job.mal || job.anilist) && Number.isSafeInteger(job.episode) && duration > 0) {
       try {
         const data = await invoke('skipTimes', {...(job.mal ? {mal:job.mal} : {anilist:job.anilist}), episode:job.episode, duration})
@@ -125,6 +165,7 @@ export function createChapterIndex(invoke, storage) {
       }
     }
     const item = {sig:signature(job), duration, original:fileSections(probe), marks, sections:chapterList(probe,marks), issue}
+    if(transient)return item
     const key = prefix + job.id
     try {
       storage.setItem(key, JSON.stringify(item))
@@ -171,5 +212,20 @@ export function createChapterIndex(invoke, storage) {
     listeners.add(fn)
     return () => {listeners.delete(fn)}
   }
-  return {read, analyze, observe, subscribe}
+  // Old sessions can lack duration. Probe one local file at a time, independently
+  // of the interactive queue, without using the network or overwriting its cache.
+  const local = new Map()
+  let historyTail = Promise.resolve()
+  function history(job) {
+    const cached = read(job)
+    if(cached?.duration>0)return Promise.resolve(cached)
+    const sig=signature(job)
+    if(local.get(job.id)?.sig!==sig){
+      const report=historyTail.then(()=>run({...job,online:false},true))
+      local.set(job.id,{sig,report})
+      historyTail=report.catch(()=>{})
+    }
+    return local.get(job.id).report
+  }
+  return {read, analyze, observe, subscribe, history}
 }

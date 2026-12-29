@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {preferred} from './preparation'
 import { AudioLines, Captions, Check, FilePlus2, MonitorPlay, X } from 'lucide-react'
 import { base } from './core'
@@ -33,6 +34,9 @@ export function trackDetails(s: Stream, n: number) {
     ger: 'Alemão',
     deu: 'Alemão',
     ita: 'Italiano',
+    ara: 'Árabe', baq: 'Basco', eus: 'Basco', cat: 'Catalão', rus: 'Russo',
+    fre: 'Francês', ind: 'Indonésio', vie: 'Vietnamita', tha: 'Tailandês',
+    hin: 'Hindi', pol: 'Polonês', tur: 'Turco', dut: 'Holandês', nld: 'Holandês',
   }
   const title = s.tags?.title?.trim()
   const label = language[lang] || (lang && lang !== 'und' ? lang.toUpperCase() : 'Faixa ' + (n + 1))
@@ -157,6 +161,13 @@ export function TrackMenu({
 }: Props) {
   const audioRows = streams.filter((x) => x.codec_type === 'audio'),
     subRows = streams.filter((x) => x.codec_type === 'subtitle')
+  const [query, search] = useState('')
+  const key = (s: string) => s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
+  const matches = (items: Stream[]) => describeTracks(items)
+    .map((row,i) => ({ ...row, i }))
+    .filter(({name,info,i}) => key([name,info,items[i].tags?.language].join(' ')).includes(key(query)))
+  const sounds = matches(audioRows)
+  const subtitles = matches(subRows)
   const row = (selected: boolean, name: string, info: string, action: () => void, key: string) => (
     <button
       type="button"
@@ -181,19 +192,21 @@ export function TrackMenu({
           <X />
         </button>
       </div>
+      {audioRows.length+subRows.length>6 && <input type="search" className="filter-streams" aria-label="Filtrar faixas" placeholder="Idioma, formato ou tipo de legenda" value={query} onChange={e=>search(e.target.value)}/>}
       <div className="track-body">
-        {study}
+        {!query && study}
+        {query&&!sounds.length&&!subtitles.length&&<small role="status">Nenhuma faixa interna encontrada.</small>}
         <div className="track-head">
           <AudioLines />
-          Áudio <small>{audioRows.length}</small>
+          Áudio <small>{sounds.length}</small>
         </div>
-        {describeTracks(audioRows).map(({ name, info }, i) => {
+        {sounds.map(({ name, info, i }) => {
           return row(i === audio, name, info, () => chooseAudio(i), 'a' + i)
         })}
         {!audioRows.length && <small>Arquivo sem áudio.</small>}
         <div className="track-head">
           <Captions />
-          Legendas <small>{subRows.length + Number(!!external) + Number(hasTranscript)}</small>
+          Legendas <small>{subtitles.length + Number(!!external) + Number(hasTranscript)}</small>
         </div>
         {row(
           hidden || (sub === 'auto' && !hasTranscript),
@@ -212,7 +225,7 @@ export function TrackMenu({
           )}
         {hasTranscript &&
           row(!hidden && sub === 'auto', 'Transcrição local', '', () => chooseSub('auto'), 'auto')}
-        {describeTracks(subRows).map(({ name, info }, i) => {
+        {subtitles.map(({ name, info, i }) => {
           return row(!hidden && sub === i, name, info, () => chooseSub(i), 's' + i)
         })}
         <button className="track-browse" disabled={opening} onClick={browse}>

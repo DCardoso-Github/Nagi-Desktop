@@ -53,6 +53,11 @@ export async function exerciseReader(browser,base){
             default:throw Error('Comando da nuvem inesperado: '+p.cmd)
           }
         }
+        if(action==='playQueue')return {works:[],ops:[]}
+        if(action==='companion'){
+          if(p.op==='start')return {id:'demo',code:'código simulado para o teste de interface'}
+          return {active:false,peer:'',frame:p.frame,command:null}
+        }
         if(action==='correctSession'){window.correction=p;return p.id}
         if(action==='session'){(window.savedSessions??=[]).push(p);return p.id}
         if(action==='audioOptions')return []
@@ -84,7 +89,8 @@ export async function exerciseReader(browser,base){
         if(action==='openWork'&&['?interval','?listening'].includes(location.search))return {path:'D:/tv.mkv',streams:[
           {codec_type:'audio',codec_name:'aac',channels:2,tags:{language:'jpn'}},
           {codec_type:'audio',codec_name:'aac',channels:2,tags:{language:'por'}},
-          {codec_type:'subtitle',codec_name:'subrip',tags:{language:'jpn'}}
+          {codec_type:'subtitle',codec_name:'subrip',tags:{language:'jpn'}},
+          ...['por','spa','deu','eng','ita','ara','fra','kor'].map(language=>({codec_type:'subtitle',codec_name:'subrip',tags:{language}}))
         ],linked}
         if(action==='playback')return '/scripts/fixtures/Umibe.wav'
         if(action==='annotations'&&location.search==='?narrated')return {audio:'/scripts/fixtures/Umibe.wav',chapters:[],pages:[],items:[
@@ -406,11 +412,24 @@ export async function exerciseReader(browser,base){
     expect(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('nagi.savedLines.')))).toBe(false)
     await button('Buscar na obra').click()
     await page.getByLabel('Texto da busca').waitFor()
+    await field.fill('練習')
+    await page.locator('.reader-results mark').first().waitFor()
+    await button('Até aqui').click()
+    expect(await button('Até aqui').getAttribute('aria-pressed')).toBe('true')
+    expect(await page.locator('.reader-results [lang=ja]').first().evaluate(el=>el.clientWidth)).toBeGreaterThan(180)
+    await cropShot('.modal','buscar-video')
     await page.keyboard.press('Escape')
     await button('Japonês da obra').click()
     await page.locator('.modal .scene-sections').waitFor()
     await page.keyboard.press('Escape')
-    await button('Mais opções da obra').click()
+    await button('Segunda tela').click()
+    await cropShot('.companion .n-result','segunda-tela')
+    await button('Encerrar sessão').click()
+    await button('Fila de reprodução').click()
+    expect(await page.locator('.pq-actions label').evaluate(el=>getComputedStyle(el).flexDirection)).toBe('row')
+    await cropShot('.pq-panel','playlist')
+    await button('Fechar fila').click()
+    expect(await button('Mais opções da obra').count()).toBe(0)
     await button('Marcadores').click()
     await page.getByLabel('Nome do marcador').waitFor()
     await page.keyboard.press('Escape')
@@ -421,6 +440,17 @@ export async function exerciseReader(browser,base){
     await skipOp.waitFor()
     await button('Ajustes de reprodução').click()
     await cropShot('.reader-sheet','video')
+    for (const palette of ['light','dark']) {
+      await page.evaluate(p=>{
+        const root=document.documentElement
+        root.dataset.theme=p
+        root.dataset.palette=p
+      },palette)
+      const colors=await page.locator('.reader-sheet').evaluate(e=>[getComputedStyle(e).colorScheme,getComputedStyle(e).color,getComputedStyle(document.documentElement).color])
+      expect(colors[0]).toBe(palette)
+      expect(colors[1]).toBe(colors[2])
+      await cropShot('.reader-sheet','video-'+palette)
+    }
     await button('Legendas').click()
     await cropShot('.reader-sheet','legendas')
     await button('Recorte').click()
@@ -428,6 +458,9 @@ export async function exerciseReader(browser,base){
     await button('Geral').click()
     await page.locator('.sheet-tracks').click()
     await cropShot('.reader-sheet','faixas')
+    await page.getByLabel('Filtrar faixas').fill('ingles')
+    await page.locator('.track-item').filter({hasText:'Inglês'}).waitFor()
+    expect(await page.locator('.track-item').filter({hasText:'Italiano'}).count()).toBe(0)
     await button('Fechar faixas').click()
     const noHover=async el=>{
       const measure=()=>el.evaluate(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor,getComputedStyle(e).webkitTextStroke])

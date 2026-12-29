@@ -30,7 +30,7 @@ const initial = {
   gloss: 16,
   weight: 500,
   layout: 'lado',
-  fit: 'cover',
+  fit: 'auto',
   links: true,
   memo: true,
   blur: false,
@@ -69,7 +69,7 @@ function get(deck?: string): Style | null {
     const data = JSON.parse(localStorage.getItem(where(deck)) || 'null')
     if (!data || !families.includes(data.font) || !palettes.some(([k]) => k === data.palette))
       return null
-    return { ...initial, ...data }
+    return { ...initial, ...data, fit: data.fit === 'cover' ? 'auto' : (data.fit ?? 'auto') }
   } catch {
     return null
   }
@@ -91,6 +91,7 @@ const switches = [
 ] as const
 
 export function CardFrame({ deck, children }: { deck: string; children: (v: Style) => ReactNode }) {
+  const [section, selectSection] = useState(0)
   const [editing, toggle] = useState(false)
   const [profile, save] = useState(() => get(deck))
   const [base, change] = useState(() => get() || initial)
@@ -135,7 +136,7 @@ export function CardFrame({ deck, children }: { deck: string; children: (v: Styl
       Array.from(new Set([look.font, 'Noto Sans JP', 'Yu Gothic', 'Meiryo']))
         .map((f) => '"' + f + '"')
         .join(', ') + ', sans-serif',
-    '--card-fit': look.fit,
+    '--card-fit': look.fit === 'contain' ? 'contain' : 'cover',
     '--tone': color,
     ...(look.background ? { '--card-bg': look.background } : {}),
     ...(look.ink ? { '--card-fg': look.ink } : {}),
@@ -148,6 +149,7 @@ export function CardFrame({ deck, children }: { deck: string; children: (v: Styl
         data-palette={look.palette}
         data-custom={!!(look.background || look.ink)}
         data-layout={look.layout}
+        data-fit={look.fit}
         data-emphasis={look.emphasis}
         style={style}
       >
@@ -182,6 +184,11 @@ export function CardFrame({ deck, children }: { deck: string; children: (v: Styl
               Só neste baralho
             </label>
           )}
+          <nav aria-label="Personalizar aparência">
+            {['Visual','Texto','Campos'].map((item,i)=>
+              <button key={item} type="button" aria-pressed={section===i} onClick={()=>selectSection(i)}>{item}</button>)}
+          </nav>
+          <div className="look-options" hidden={section!==0}>
           <div className="palette-title">
             Tema <small>{palettes.find((p) => p[0] === look.palette)?.[1]}</small>
           </div>
@@ -217,11 +224,14 @@ export function CardFrame({ deck, children }: { deck: string; children: (v: Styl
             <label>
               Enquadramento
               <select value={look.fit} onChange={(e) => set({ fit: e.target.value })}>
-                <option value="cover">Preencher</option>
+                <option value="auto">Automático</option>
+                <option value="fill">Preencher</option>
                 <option value="contain">Inteira</option>
               </select>
             </label>
           )}
+          </div>
+          <div className="look-options" hidden={section!==1}>
           <label>
             Fonte
             <select value={look.font} onChange={(e) => set({ font: e.target.value })}>
@@ -284,6 +294,8 @@ export function CardFrame({ deck, children }: { deck: string; children: (v: Styl
               />
             </label>
           </div>
+          </div>
+          <div className="look-options" hidden={section!==2}>
           {switches.map(([k, title]) => (
             <label key={k}>
               {title}
@@ -294,6 +306,7 @@ export function CardFrame({ deck, children }: { deck: string; children: (v: Styl
               />
             </label>
           ))}
+          </div>
           <button className="textbtn" onClick={() => set(profile ? base : initial)}>
             <RotateCcw />
             Restaurar padrão

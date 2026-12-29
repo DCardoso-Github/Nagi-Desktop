@@ -8,6 +8,9 @@ export type Work = {
   archived?:boolean
   personal?:{favorite?:boolean; lists?:string; notes?:string}
   lastDay?:string
+  statusAt?:number
+  resumeAt?:number
+  completed?:string
   fileRevision?: string | null
   processingRevision?: number | null
   narrated?: number
@@ -210,7 +213,7 @@ export const call = <T = unknown>(action: string, payload: object = {}) => {
   if (action === 'snapshot' || action === 'homeSummary') return pending.then(data => {
     // Normalize the visible labels without touching originals or stored provider records.
     const view = data as Partial<Data>
-    if(view.works && view.sessions) Object.assign(view,project(view.works,view.sessions,collectionSettings(view.settings||[])))
+    if(view.works && view.sessions) Object.assign(view,project(view.works,view.sessions,collectionSettings(view.settings||[]),view.settings))
     for (const row of [...(view.works ?? []), ...(view.trash ?? []), ...(view.sessions ?? [])]) {
       if ('title' in row && typeof row.title === 'string') row.title = displayTitle(row.title)
     }

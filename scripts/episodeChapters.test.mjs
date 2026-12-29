@@ -153,7 +153,7 @@ it('keeps the recap, the actual opening, both parts, credits and preview separat
   const local = detectChapters(data)
   expect(activeChapter(local,139).type).toBe('recap')
   expect(activeChapter(local,206).type).toBe('op')
-  expect(chapterList(data,local).map(s=>s.label)).toEqual(['Recapitulação','Abertura','Parte A','Parte B','Encerramento','Prévia'])
+  expect(chapterList(data,local).map(s=>s.label)).toEqual(['Recapitulação','Abertura','Parte 1','Parte 2','Encerramento','Prévia'])
   expect(detectChapters({...data,episode:1})[0].type).toBe('op')
   for (const title of ['Previously on', 'Recap', 'Recapitulação', '前回までのあらすじ']) {
     expect(detectChapters({duration:1440,chapters:[chapter(title,0,86),chapter('OP',86,176)]}).map(m=>m.type)).toEqual(['recap','op'])
@@ -169,4 +169,39 @@ it('checks for an exact recap even with both songs and an estimated lead-in', as
   const report=await index.analyze({...job,mal:undefined,anilist:100})
   expect(report.marks[0]).toMatchObject({type:'recap',source:'aniskip',end:153})
   expect(report.sections.map(s=>s.label)).toEqual(['Recapitulação','Introdução','Abertura','Encerramento'])
+})
+
+it('distinguishes numbered sections only with two acts and matching theme durations',()=>{
+  const probe={duration:1430,episode:6,chapters:[0,46,136,226,760,1310,1400].map((s,i)=>chapter('Chapter 0'+(i+1),s))}
+  expect(detectChapters(probe)).toEqual([])
+  probe.chapters[1].start_time=38
+  const marks=detectChapters(probe)
+  expect(marks.map(m=>m.source)).toEqual(['estimate','estimate','estimate'])
+  expect(chapterList(probe,marks).map(m=>m.label)).toEqual(['Introdução','Recapitulação','Abertura','Parte 1','Parte 2','Encerramento','Prévia'])
+  expect(detectChapters(probe,[remote('op',137,227,1430)]).find(m=>m.type==='op').source).toBe('aniskip')
+  expect(detectChapters({...probe,episode:1}).some(m=>m.type==='recap')).toBe(false)
+})
+it('understands prefixed titles, full-width letters and Japanese acts',()=>{
+  const titles=['01 - アバン','02. 前回の話','Chapter 03 - ＯＰ','Ａパート','本編B','ＥＤ','次回予告']
+  const probe={duration:1430,chapters:[0,60,120,210,730,1310,1400].map((s,i)=>chapter(titles[i],s))}
+  expect(chapterList(probe,detectChapters(probe)).map(m=>m.label)).toEqual(['Introdução','Recapitulação','Abertura','Parte 1','Parte 2','Encerramento','Prévia'])
+})
+
+it('checks legacy duration locally once per revision without blocking normal analysis',async()=>{
+  const calls=[]
+  const index=createChapterIndex(async name=>{
+    calls.push(name)
+    return name==='episodeChapters'?{duration:'1440',chapters:[]}:{found:false}
+  },store())
+  const [a,b]=await Promise.all([index.history(job),index.history(job)])
+  expect(a.duration).toBe(1440)
+  expect(b).toBe(a)
+  expect(index.read(job)).toBeUndefined()
+  expect(calls).toEqual(['episodeChapters'])
+  await index.analyze(job)
+  expect(calls).toEqual(['episodeChapters','episodeChapters','skipTimes'])
+  await index.history(job)
+  expect(calls).toHaveLength(3)
+  await index.history({...job,file:'rev-2'})
+  expect(calls).toHaveLength(4)
 })

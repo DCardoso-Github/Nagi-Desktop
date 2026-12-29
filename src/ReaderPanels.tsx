@@ -239,7 +239,7 @@ export function PlaybackOptions({
               <span>
                 <b>Áudio e legendas</b>
                 <small>
-                  {trackName} · {subtitleName}
+                  {trackName} · {subtitleName==='Sem legendas'?subtitleName:'CC '+subtitleName}
                 </small>
               </span>
               <ChevronRight />
@@ -247,7 +247,7 @@ export function PlaybackOptions({
             {filter && (
               <>
                 <h4>
-                  Imagem <small>mpv</small>
+                  Imagem <small>{filters.find(([id])=>id===filter)?.[1]} · mpv</small>
                 </h4>
                 <div className="sheet-filters" role="group" aria-label="Filtro do vídeo">
                   {filters.map(([id, name]) => (
@@ -257,6 +257,12 @@ export function PlaybackOptions({
                     </button>
                   ))}
                 </div>
+                <small className="image-hint" role="status">{({
+                  off:'Vídeo sem filtros de imagem.',
+                  anime:'Amplia a imagem e realça os contornos da animação.',
+                  line:'Amplia a imagem em 2× com reconstrução de detalhes.',
+                  sharp:'Ajusta a nitidez sem ampliar a imagem.'
+                } as Record<string,string>)[filter]}</small>
               </>
             )}
             <Switch

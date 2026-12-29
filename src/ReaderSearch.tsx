@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useEffect } from 'react'
+import { useState, useDeferredValue, useMemo, useRef, useEffect } from 'react'
 import { BookOpen, ChevronLeft, ChevronRight, History, Search, Undo2, ScanText } from 'lucide-react'
 import { Modal } from './ui'
 import { time } from './core'
@@ -33,7 +33,11 @@ export function ReaderSearch({
   const perPage = 5
   const text = useDeferredValue(query)
   const index = useMemo(() => passageIndex(rows), [rows])
-  const matches = useMemo(() => findPassages(index, text, current), [index, text, current])
+  const [pastOnly, setPastOnly] = useState(false)
+  const matches = useMemo(() => {
+    const hits = findPassages(index, text, current, position==null ? 2 : perPage)
+    return pastOnly ? hits.filter(row=>row.index<=current) : hits
+  }, [index,text,current,pastOnly,position,perPage])
   const browsing = !!text.trim()
   const active = Math.max(0, Math.min(result, matches.length - 1))
   const first = Math.floor(active / perPage) * perPage
@@ -46,6 +50,7 @@ export function ReaderSearch({
   }, [active, text])
   return (
     <Modal
+      wide
       title="Buscar na obra"
       close={close}
       heading={
@@ -84,6 +89,10 @@ export function ReaderSearch({
                 return
               }
               if (text !== query || !matches.length) return
+              if(e.key==='PageDown'||e.key==='PageUp'){
+                e.preventDefault()
+                highlight(Math.max(0,Math.min(matches.length-1,active+(e.key==='PageDown'?perPage:-perPage))))
+              }
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault()
                 const next = Math.max(
@@ -110,6 +119,10 @@ export function ReaderSearch({
               Trechos anteriores
             </span>
           )}
+          {browsing && <button className="scope-toggle" aria-pressed={pastOnly} onClick={()=>{
+            setPastOnly(!pastOnly)
+            highlight(0)
+          }}>Até aqui</button>}
           {matches.length > perPage && (
             <nav className="passage-pages" aria-label="Páginas de resultados">
               <button

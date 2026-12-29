@@ -456,7 +456,13 @@ export function Flash({
                 </div>
                 {look.layout !== 'texto' && art && (
                   <button
+                    key={pic || work?.id}
                     className={'card-photo' + (hidden ? ' concealed' : '')}
+                    onLoadCapture={event=>{
+                      const image=event.target
+                      if(image instanceof HTMLImageElement)
+                        event.currentTarget.dataset.portrait=String(image.naturalHeight > image.naturalWidth)
+                    }}
                     title={hidden ? 'Revelar imagem' : 'Ampliar imagem'}
                     aria-label={hidden ? 'Revelar imagem' : 'Ampliar imagem'}
                     onClick={() => (hidden ? reveal(ex?.id || card.id) : enlarge(true))}

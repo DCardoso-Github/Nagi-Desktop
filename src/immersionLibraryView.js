@@ -26,7 +26,7 @@ function genresOf(work,snapshot){
 }
 function levelLine(profile){
   if(!profile)return 'Sem texto suficiente'
-  return (profile.level?'≈ '+profile.level:'Amostra insuficiente')+' · '+number(profile.found)+' ocorrências classificadas'
+  return (profile.level?'≈ '+profile.level+' · L'+profile.score:'Amostra insuficiente')+' · '+number(profile.found)+' ocorrências classificadas'
 }
 function weekly(days,goal,review){
   const week=Array.from({length:7},(_,i)=>{
@@ -85,7 +85,7 @@ export function mountImmersion(root, api, state={}){
       root.querySelector('.im-tools select').focus({preventScroll:true})
     }
     if(mode!==tabs[0]){
-      dispose=mountCollection(pane,{...api,embedded:true,fromDay:since},state)
+      dispose=mountCollection(pane,{...api,stories,embedded:true,fromDay:since},state)
       return
     }
     const report=summarize(api,stories,genres,since)
@@ -149,7 +149,7 @@ export function mountImmersion(root, api, state={}){
         '<div class="im-row-head"><input type="search" aria-label="Filtrar palavras" placeholder="Palavra ou leitura" maxlength="120">'+
         '<nav class="im-pager" aria-label="Páginas de palavras"></nav></div><div class="im-chips"></div>'+
         (group?'<div class="im-row-head"><h3>Partes estudadas</h3><nav class="im-pager" aria-label="Páginas de partes"></nav></div><div class="im-parts"></div>':'')+
-        '<details><summary>Como estimamos o nível</summary><p>Usamos a faixa do JLPT que cobre 90% das ocorrências identificadas no texto local. São necessárias pelo menos 50 ocorrências e 15 palavras distintas, com cobertura mínima de 25% da amostra. '+
+        '<details><summary>Como estimamos o nível</summary><p>Estimativa local pelo vocabulário, com peso reduzido para repetições, densidade de kanji e extensão das frases. A escala segue faixas aproximadas do Natively (N5 até 12, N4 de 13 a 19, N3 de 20 a 26, N2 de 27 a 33 e N1 a partir de 34). São necessárias pelo menos 50 ocorrências e 15 palavras distintas, com cobertura mínima de 25% da amostra. '+
         'A cobertura pessoal indica a proporção do vocabulário que você já domina.</p></details></div>'
       const entriesPane=$('.im-chips')
       const search=modal.querySelector('input[type=search]')
@@ -208,9 +208,15 @@ export function mountImmersion(root, api, state={}){
       const target=$('.im-recent')
       target.innerHTML=recent.slice(view.start,view.end).map(({story,rows,last},i)=>{
         const count=words.byStory.get(story.key)?.saved.size||0
+        const time=totals(rows)
+        const part=story.parts.find(p=>p.work.id===last.work)
+        const season=part?.season?' · T'+part.season:''
+        const units=[time.pages && number(time.pages)+' pág.',time.chars && number(time.chars)+' car.'].filter(Boolean)
+        const saved=count===1?'1 palavra salva':number(count)+' palavras salvas'
         return '<button type="button" data-detail="'+(view.start+i)+'">'+poster(byId.get(last.work))+
-          '<span><strong lang="ja">'+esc(story.title)+'</strong><small>'+esc([story.format,metric(totals(rows)),count===1?'1 palavra':count+' palavras'].filter(Boolean).join(' · '))+
-          '</small></span><b></b>'+glyph('right')+'</button>'
+          '<span class="im-caption"><small>'+esc(story.format+season)+'</small><strong lang="ja">'+esc(story.title)+'</strong>'+
+          '<span class="im-consumption">'+esc(time.seconds?duration(time.seconds):units.shift()||'Sem duração')+'</span>'+
+          '<small>'+esc([...units,saved].join(' · '))+'</small></span><b></b></button>'
       }).join('')
       if(!recent.length)target.textContent='As obras aparecem aqui após a primeira sessão.'
       target.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>detail(recent[+b.dataset.detail]))
@@ -231,7 +237,8 @@ export function mountImmersion(root, api, state={}){
         const row=recent[+b.dataset.detail], p=profiles.get(row.last.work)
         const estimate=weightedLevel(row.rows,profiles)
         const level=estimate.mean?'N'+Math.round(estimate.mean):p?.level
-        b.querySelector('b').textContent=level?'≈ '+level:profiles.has(row.last.work)?'Sem nível':'…'
+        b.querySelector('b').title='Dificuldade estimada a partir do texto local'
+        b.querySelector('b').textContent=level?'≈ '+level:profiles.has(row.last.work)?'Sem amostra':'…'
       })
       updateParts()
     }

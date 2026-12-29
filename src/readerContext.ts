@@ -21,9 +21,10 @@ export function findPassages(
   rows: ReturnType<typeof passageIndex>,
   query: string,
   before: number,
+  recentCount = 2,
 ): PassageHit[] {
   const needle = normalized(query)
-  if (!needle) return rows.filter((row) => row.index < before).slice(-2)
+  if (!needle) return rows.filter((row) => row.index < before).slice(-recentCount)
   const hits: PassageHit[] = []
   for (const row of rows) {
     let from = row.key.indexOf(needle)

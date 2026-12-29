@@ -1,5 +1,5 @@
 import {Playlists} from './Playlists'
-import { observeVideos } from './ChapterControls'
+import { observeVideos, recoverVideoEndings } from './ChapterControls'
 import {CloudSync,useCloudSync} from './CloudSync'
 import { cardCitation } from './partPlan'
 import { AddChoices } from './AddChoices'
@@ -143,7 +143,8 @@ import { AppearanceSettings } from './Appearance'
 import { LayoutGrid, List, PanelsTopLeft, DoorOpen, FolderSync } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { WorkPage, Decks, titleOf } from './Shelves'
-import { JlptProgress } from './JlptProgress'
+import { StudyTrend } from './StudyDashboard'
+import { JlptProgress, StudyStats } from './JlptProgress'
 import { setting } from './jlpt'
 import {CompareSubs} from './CompareSubs'
 import { createPortal } from 'react-dom'
@@ -198,6 +199,9 @@ import './design/studyStage.css'
 import './design/operationsStage.css'
 import './design/collectionTheme.css'
 import './design/workStage.css'
+import './design/studyPolish.css'
+import './design/playerMenus.css'
+import { sessionDay } from './collectionV2.js'
 import { recordResult, resumeQueue, queueTitle, type Totals } from './studySession'
 // Stable route names keep existing pins and shortcuts working.
 const primary = [
@@ -1433,17 +1437,28 @@ function Browse({
   )
 }
 let progressPanelIndex = 0
-function Progress({ api, history }: { api: Services; history: () => void }) {
+function Progress({ api, go }: { api: Services; go: (to:Nav,seed?:string)=>void }) {
   const [panel, to] = useState(progressPanelIndex)
   useEffect(()=>{progressPanelIndex=panel},[panel])
   return (
-    <>
-      <div className="line wrap spread">
-        <Sections tabs={['JLPT', 'Jōyō Kanji']} current={panel} set={to} />
-        <button className="textbtn" onClick={history}><HistoryIcon /> Histórico de imersão</button>
-      </div>
-      <JlptProgress key={panel} api={api} joyo={panel === 1}/>
-    </>
+    <div className="progress-space">
+      <nav className="progress-nav" aria-label="Progresso">
+        {(['JLPT','Jōyō Kanji','Atividade','Revisões'] as const).map((name,i)=>{
+          const Icon=[GraduationCap,Languages,ChartColumn,BookOpenCheck][i]
+          return <button key={name} aria-pressed={panel===i} onClick={()=>to(i)}><Icon/>{name}</button>
+        })}
+        <button onClick={()=>go('Imersão','history')}><HistoryIcon/>Histórico de imersão</button>
+      </nav>
+      {panel<2 && <JlptProgress key={panel} api={api} joyo={panel===1}/>}
+      {panel===2 && <div className="jlpt-dash"><StudyTrend db={api.db}/></div>}
+      {panel===3 && <div className="jlpt-dash stack">
+        <StudyStats db={api.db}/>
+        <div className="line wrap">
+          <button className="primary" onClick={()=>go('Revisão')}><BookOpenCheck/>Abrir baralhos</button>
+          <button className="secondary" onClick={()=>go('Treinar','reinforce')}>Reforçar erros recentes</button>
+        </div>
+      </div>}
+    </div>
   )
 }
 function Settings({ api, seed, update, route }: {
@@ -1642,6 +1657,10 @@ function App() {
     if (!data.homeTotals) fullCollection.current = true
     observeVideos(data)
     set(data)
+    void recoverVideoEndings(data).then(works=>{
+      if(request===requestNumber.current && works!==data.works)
+        set(old=>old.works===data.works?{...old,works}:old)
+    }).catch(()=>{ /* A missing video must not block the library. */ })
     error('')
     started(true)
   }
@@ -1674,6 +1693,7 @@ function App() {
   }, [edgeMarker, focus, ready])
   const selectedHome=useRef('')
   const checkpoint=useRef<StudyCheckpoint|undefined>(undefined)
+  const deckSummary=tab==='Revisão' && seed.startsWith('summary:')
   const direct=tab==='Revisão' && (seed==='quick' || seed==='resume' || seed.startsWith('start:'))
   const paused=checkpoint.current
   const restore=direct && (seed==='resume' || (seed==='quick' && paused?.quick)) ? paused : undefined
@@ -1891,7 +1911,7 @@ function App() {
     { name: 'Trechos',keys:'',run:()=>go('Biblioteca','frases') },
     { name: 'Pastas da coleção', keys: 'Ctrl Shift F', run: () => go('Biblioteca', 'pastas') },
     { name: 'Importar baralho do Anki', keys: '', run: () => go('Cartões', 'anki') },
-    { name: 'Explorador de cartões', keys: 'Ctrl B', run: () => go('Cartões') },
+    { name: 'Gerenciar cartões', keys: 'Ctrl B', run: () => go('Cartões') },
     { name: 'Atalhos de teclado', keys: '?', run: () => shortcuts(true) },
     ...nav.map(([n, , keys]) => ({
       name: labelOf(n),
@@ -1953,9 +1973,12 @@ function App() {
       revision.current++
       set((db) => {
         const old = db.sessions.find((x) => x.id === p.id)
+        const stamp = old?.stamp ?? Date.now()
         const session = {
+          ...old,
           ...p,
-          stamp: old?.stamp ?? Date.now(),
+          stamp,
+          day: sessionDay(old ?? {stamp}),
           manual: 0,
           note: 'Imersão no aplicativo',
         }
@@ -2193,12 +2216,12 @@ function App() {
                         ? 'Importar baralho'
                         : seed === 'packs'
                           ? 'Baralhos prontos'
-                          : 'Buscar cartões'
+                          : 'Gerenciar cartões'
                       : labelOf(tab)}
                   </h1>
                 </div>
                 {(tab === 'Cartões' || (area === 'Revisão' && !!seed)) && (
-                  <button className="secondary" onClick={() => go('Revisão')}>
+                  <button className="secondary" onClick={() => deckSummary && history[index-1]?.tab==='Revisão' ? jump(index-1) : go('Revisão')}>
                     <ArrowLeft />
                     Baralhos
                   </button>
@@ -2247,7 +2270,7 @@ function App() {
             )}
             {tab === 'Cartões' && seed === 'web' && <WebCards api={api} />}
             {tab === 'Cartões' && seed === 'anki' && <Anki api={api} view={() => go('Cartões', '')} />}
-            {tab === 'Revisão' && !seed && !focus && <ReviewHub api={api} go={go} now={clock}
+            {tab === 'Revisão' && (!seed || deckSummary) && !focus && <ReviewHub selection={deckSummary ? seed.slice(8) : ''} api={api} go={go} now={clock}
               paused={canResume()?paused:undefined} resume={()=>go('Revisão','resume')}
               start={deck=>{if(deck)go('Revisão','start:'+deck);enter(true)}} />}
             {tab === 'Cartões' && !['packs', 'web', 'anki'].includes(seed) && (
@@ -2258,7 +2281,7 @@ function App() {
                 review={(id) => go('Revisão', 'card:' + id)}
               />
             )}
-            {tab === 'Revisão' && (!!seed || focus) && (
+            {tab === 'Revisão' && !deckSummary && (!!seed || focus) && (
               <Browse
                 applyGrade={applyGrade}
                 api={api}
@@ -2274,7 +2297,7 @@ function App() {
               />
             )}
             {tab === 'Imersão' && <Collection api={api} open={openDetail} resume={item=>stage(item,true)} seed={seed} route={history[index]}/>}
-            {tab === 'Progresso' && <Progress api={api} history={()=>go('Imersão')} />}
+            {tab === 'Progresso' && <Progress api={api} go={go} />}
             {tab === 'Configurações' && <Settings key={seed} route={history[index]} api={api} seed={seed} update={update} />}
           </main>
         )}

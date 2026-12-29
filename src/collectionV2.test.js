@@ -1,5 +1,5 @@
 import {test,assert} from 'vitest'
-import {Evidence, mergeCollection, project, totals, baseLength, available} from './collectionV2.js'
+import {videoFinished,withVideoCompletion,Evidence, sessionDay, mergeCollection, project, totals, baseLength, available} from './collectionV2.js'
 const w={id:'ep1',title:'空',kind:'Vídeo',path:'local.mkv',position:900,progress:'15:00'}
 const entry=(id,at,from,to,extra={})=>({id,work:w.id,v:2,kind:'entry',at,stamp:at,offset:0,ranges:[[from*1000,to*1000]],...extra})
 const view=(...ops)=>project([w],[],mergeCollection(ops))
@@ -49,4 +49,62 @@ test('no estimates for completion, filenames and titles do not establish identit
   const record=view(entry('m',1000,0,0,{complete:true}))
   assert.equal(record.works[0].status,'Concluída')
   assert.equal(record.sessions[0].seconds,0)
+})
+
+test('journal day respects the recorded local day, even before projection',()=>{
+  const stamp=Date.parse('2026-12-29T01:10:00Z')
+  assert.equal(sessionDay({stamp, offset:180}),'2026-12-28')
+  assert.equal(sessionDay({day:'2026-02-30',stamp, offset:0}),'2026-12-29')
+  assert.equal(sessionDay({day:'2026-01-01'}),'2026-01-01')
+  assert.equal(sessionDay({stamp:0}),'')
+  assert.equal(sessionDay({}),'')
+})
+
+test('close to the end or only credits and preview left, never past an unseen scene',()=>{
+  const closing=[{type:'ed',start:1300,end:1390},{type:'preview',start:1390,end:1420}]
+  assert.equal(videoFinished(1300,1420,closing),true)
+  assert.equal(videoFinished(1299,1420,closing),false)
+  assert.equal(videoFinished(1300,1420,closing.slice(0,1)),false)
+  assert.equal(videoFinished(1300,1420,[closing[0],{...closing[1],type:'part'}]),false)
+  assert.equal(videoFinished(1393,1420,[{type:'scene',start:1395,end:1420}]),false)
+  assert.equal(videoFinished(1393,1420),true)
+  assert.equal(videoFinished(1389,1420),false)
+  assert.equal(videoFinished(10,25),false)
+  assert.equal(videoFinished(24,25),true)
+  for(const n of [0,null,NaN,Infinity,-1])assert.equal(videoFinished(1420,n),false)
+  const base={...w,status:'Em andamento',position:1300}
+  const report={duration:1420,sections:closing}
+  assert.equal(withVideoCompletion(base,report).status,'Concluída')
+  assert.equal(withVideoCompletion({...base,statusAt:100},report).status,'Em andamento')
+  assert.equal(withVideoCompletion({...base,kind:'Escuta'},report).status,'Em andamento')
+})
+
+test('completion survives a rewind but preserves time, resume, manual changes and reset',()=>{
+  const ev=new Evidence(w)
+  ev.tick(0,1);ev.tick(1,1)
+  ev.finishVideo(1401,1402)
+  const op={...ev.snapshot('finish'),resume:{position:2,playback:{duration:1402}}}
+  const db=project([w],[{id:'finish',work:w.id,stamp:op.at}],{op})
+  assert.equal(db.works[0].status,'Concluída')
+  assert.equal(db.works[0].position,2)
+  assert.equal(totals(db.sessions).seconds,1)
+  const manual={kind:'personal',v:2,id:'personal',work:w.id,at:op.at+1,status:'Em andamento'}
+  assert.equal(view(op,manual).works[0].status,'Em andamento')
+  assert.equal(view(op,{...manual,kind:'reset'}).works[0].status,'Planejada')
+  const old={...op,completedAt:undefined,resume:{position:1399,playback:{duration:1402}}}
+  assert.equal(view(old).works[0].status,'Concluída')
+  assert.equal(view({...old,completedAt:0}).works[0].completed,undefined)
+  assert.equal(project([{...w,kind:'Escuta'}],[],[old]).works[0].status,undefined)
+})
+
+test('offline estimates require three matching runtimes in the same season and saved history',()=>{
+  const rows=Array.from({length:7},(_,i)=>({...w,path:'',id:'ep'+i,status:'Em andamento',
+    title:'テスト 第'+(i===5?2:1)+'期 第'+(i+1)+'話',position:i===4?1100:1429,
+    playback:i<3?{duration:1432+i*.1}:undefined}))
+  const sessions=rows.slice(0,6).map(r=>({id:r.id,work:r.id,stamp:1000,seconds:5}))
+  const {works}=project(rows,sessions,[])
+  assert.deepEqual(works.filter(v=>v.estimatedFinish).map(v=>v.id),['ep3'])
+  assert.equal(works[3].position,1429)
+  assert.equal(works[3].playback,undefined)
+  assert.equal(project(rows.slice(1),sessions,[]).works.some(v=>v.estimatedFinish),false)
 })

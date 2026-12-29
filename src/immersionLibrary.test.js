@@ -5,10 +5,10 @@ import {periodStart, recommendations, summarize, textMeter, vocabulary, weighted
 const reference=Array.from('水風雨海犬猫鯨島山家空星魚雪花本').map((term,i)=>({term,reading:term,level:i<14?'N5':i===14?'N3':'N1'}))
 const sample={lines:Array(5).fill(reference.map(x=>x.term).join(' '))}
 
-test('a faixa que cobre 90% da amostra é independente do conhecimento pessoal',async()=>{
+test('a dificuldade estimada da amostra é independente do conhecimento pessoal',async()=>{
   const unknown=await textMeter(reference,()=>false)(sample)
   const known=await textMeter(reference,()=>true)(sample)
-  expect(unknown).toMatchObject({level:'N3',rate:0,distinct:16,count:80,found:80})
+  expect(unknown).toMatchObject({level:'N4',rate:0,distinct:16,count:80,found:80})
   expect(known).toEqual({...unknown,rate:1})
 })
 test('sem amostra representativa, o nível fica em aberto',async()=>{
@@ -55,4 +55,13 @@ test('as sugestões explicam a preferência e excluem a obra em destaque',()=>{
   const list=recommendations(candidates,[['Ação',130]],scores,'a')
   expect(list.map(s=>s.work.id)).toEqual(['c','b','d'])
   expect(list.map(s=>s.reason)).toEqual(['Continue de onde parou','Você acompanha ação','75% de cobertura pessoal'])
+})
+
+test('um termo repetido não desloca toda a obra para N1, mas uma amostra avançada sim',async()=>{
+  const frequent=await textMeter(reference,()=>false)({lines:[...sample.lines,'本 '.repeat(140)]})
+  expect(frequent.level).toBe('N4')
+  const advanced=await textMeter(reference.map(w=>({...w,level:'N1'})),()=>false)(sample)
+  expect(advanced.level).toBe('N1')
+  const easy=await textMeter(reference.map(w=>({...w,level:'N5'})),()=>false)(sample)
+  expect(easy.level).toBe('N5')
 })

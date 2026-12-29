@@ -38,6 +38,8 @@ import '../src/desktop22.css'
 import '../src/desktop23.css'
 import '../src/collectionFlow.css'
 import '../src/readerFlow.css'
+import '../src/design/collectionTheme.css'
+import '../src/design/playerMenus.css'
 
 function createDraft(){
   const source=document.createElement('canvas')

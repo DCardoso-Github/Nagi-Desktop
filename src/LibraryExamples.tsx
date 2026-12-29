@@ -71,7 +71,7 @@ export function SentenceChoices<T extends Sentence>({rows, choose, source, busy}
         Só i+1 · {rows.filter(r => r.plusOne).length}
       </button>
     </div>
-    <small>i+1 indica que só a palavra pesquisada parece nova. A estimativa considera suas leituras e palavras dominadas.</small>
+    <small>Em i+1, só a palavra pesquisada parece nova para você.</small>
     {list.slice(0,limit).map((row,i) => (
       <button className="example-choice" key={i} disabled={busy} onClick={() => choose(row)}>
         <small>{source(row)}</small>
@@ -194,13 +194,15 @@ function Search({entry,api,close,card}: {entry:Entry; api:Services; close:()=>vo
   }
   if (cap && card) return <ConfirmExample api={api} card={card} cap={cap} back={()=>edit(undefined)} close={close}/>
   if (cap) return <CaptureDialog cap={cap} initialRef={entry.ref} api={api} close={close}/>
-  return <Modal title="Na minha biblioteca" close={close}>
-    <div className="example-heading">
+  return <Modal wide title="Na minha biblioteca" close={close}>
+    <div className="example-heading example-filters">
       <b lang="ja">{entry.term}</b> <span lang="ja">{entry.reading}</span>
+      <div>
       {alternative && <label><input type="checkbox" checked={kana} disabled={busy}
         onChange={e => { set(undefined); toggleKana(e.target.checked) }}/> Incluir escrita em hiragana</label>}
       <label><input type="checkbox" checked={future} disabled={busy}
         onChange={e => { set(undefined); include(e.target.checked) }}/> Incluir trechos além do meu progresso</label>
+      </div>
     </div>
     {card && <small>Escolha uma frase para acrescentar ao cartão de {card.deck}.</small>}
     {error && <p role="alert">{error}</p>}

@@ -1,5 +1,5 @@
 import { pageWindow, pager } from './catalogWindow.js'
-import { dayAt, project, totals, uuid } from './collectionV2.js'
+import { dayAt, project, totals, uuid, sessionDay } from './collectionV2.js'
 
 const escape = x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const opts=(rows,current)=>rows.map(v=>{
@@ -8,7 +8,7 @@ const opts=(rows,current)=>rows.map(v=>{
 }).join('')
 const statuses=[['Planejada','Quero começar'],'Em andamento','Concluída','Pausada','Abandonada']
 const types=['Vídeo','Novel','Mangá','Escuta']
-const stateName=w=>w.status==='Planejada'?'Quero começar':w.status
+const stateName=w=>w.status==='Planejada'?'Quero começar':w.estimatedFinish?'Concluída (estimativa)':w.status
 const date=d=>d?d.split('-').reverse().join('/'):''
 const fmt=n=>Math.round(n).toLocaleString('pt-BR')
 const length=s=>s>=3600?Math.floor(s/3600)+' h '+Math.floor(s/60%60)+' min':s>=60?Math.floor(s/60)+' min '+s%60+' s':s+' s'
@@ -23,7 +23,11 @@ const note=(k,v)=>'<label>Notas privadas<textarea rows="3" name="'+k+'" maxlengt
 const statusOptions=[['','Todas as situações'],...statuses]
 export const scopes=[['ready','Prontas'],['continue','Continuar'],['preparing','Preparando'],['remote','Em outro dispositivo']]
 export function mountCollection(root,api,state={}){
-  const {works,sessions}=api
+  const works=api.works.map(w=>({...w,personal:w.personal||{},versions:w.versions||[]}))
+  const sessions=api.sessions.flatMap(s=>{
+    const day=sessionDay(s)
+    return day ? [{...s,day}] : []
+  })
   const byId=new Map(works.map(w=>[w.id,w]))
   const sessionsOf=w=>sessions.filter(s=>s.work===w.id)
   const today=dayAt(Date.now())
@@ -48,7 +52,7 @@ export function mountCollection(root,api,state={}){
   const close=()=>{dialog.close();api.close?.()}
   dialog.oncancel=e=>{e.preventDefault();close()}
   const poster=w=>{
-    const url=api.cover(w) || api.catalogCover?.(w.personal.cover)
+    const url=api.cover(w) || api.catalogCover?.(w.personal?.cover)
     return '<span class="cv-art" aria-hidden="true">'+escape([...w.title][0])+(url?'<img loading="lazy" alt="" src="'+escape(url)+'">':'')+'</span>'
   }
   function modal(title,body,button,submit){
@@ -222,14 +226,14 @@ export function mountCollection(root,api,state={}){
     const listKeys=[...new Set(works.flatMap(w=>split(w.personal.lists)))]
     const tabNames=api.embedded?[]:['Estante','Diário','Calendário']
     section.innerHTML='<div class="cv-row cv-between"><div class="cv-tabs">'+tabNames.map((t,i)=>action('tab'+i,t,mode===t?'is-current':'')).join('')+'</div>'+
-      action('new','＋ Registrar sem arquivo','cv-main')+'</div>'+
+      '</div>'+
       '<div class="cv-filterbar">'+input('search','Buscar',state.search,'type="search" placeholder="Título, etiqueta ou nota"')+
-      select('status','Situação',statusOptions,state.status)+action('filters',state.filters?'Menos filtros':'Mais filtros',(state.kind||state.list||state.level||state.year||state.month)?'is-current':'')+'</div><div class="cv-filters" '+(state.filters?'':'hidden')+'>'+select('kind','Formato',[['','Todos'],...new Set(works.map(w=>w.kind))],state.kind)+
+      select('status','Situação',statusOptions,state.status)+action('filters',state.filters?'Menos filtros':'Mais filtros',(state.kind||state.list||state.level||state.year||state.month)?'is-current':'')+action('new','＋ Registrar sem arquivo','cv-main')+'</div><div class="cv-filters" '+(state.filters?'':'hidden')+'>'+select('kind','Formato',[['','Todos'],...new Set(works.map(w=>w.kind))],state.kind)+
       select('list','Coleção',[['','Todas'],['*','Favoritas'],['!','Arquivadas'],['?','Revisar vínculos'],...listKeys],state.list)+
       select('level','Nível',[['','Todos'],...new Set(works.map(w=>w.personal.level).filter(Boolean))],state.level)+
       select('year','Ano',[['','Todos'],...new Set(sessions.map(s=>s.day.slice(0,4)))],state.year)+
       select('month','Mês',[['','Todos'],...Array.from({length:12},(_,i)=>[String(i+1).padStart(2,'0'),new Date(2020,i,1).toLocaleString('pt-BR',{month:'short'})])],state.month)+'</div>'+
-      '<div class="cv-heading"><div class="cv-summary" role="status"></div><nav class="im-pager" aria-label="Páginas da coleção"></nav></div><div class="cv-content"></div>'
+      '<div class="cv-seasons"></div><div class="cv-heading"><div class="cv-summary" role="status"></div><nav class="im-pager" aria-label="Páginas da coleção"></nav></div><div class="cv-content"></div>'
     on(section,'new',()=>entry())
     on(section,'filters',()=>{state.filters=!state.filters;render()})
     tabNames.forEach((t,i)=>on(section,'tab'+i,()=>{state.mode=t;render()}))
@@ -250,6 +254,47 @@ export function mountCollection(root,api,state={}){
     const shown=new Set(filtered.map(w=>w.id))
     const rows=dated.filter(s=>shown.has(s.work))
     el('.cv-summary').textContent=filtered.length+' na coleção  ·  '+rows.length+' registros  ·  '+metric(totals(rows))
+    const milestones=el('.cv-seasons')
+    if(mode==='Estante' && api.stories){
+      const seasons=new Map()
+      for(const w of filtered){
+        const story=api.stories.get(w.id)
+        if(!story || seasons.has(story) || story.format!=='Anime')continue
+        const bins=new Map()
+        for(const {season,work} of story.parts){
+          const n=season||1
+          if(!bins.has(n))bins.set(n,[])
+          bins.get(n).push(work)
+        }
+        seasons.set(story,bins)
+      }
+      const highlights=[]
+      const hasRecord=new Set(sessions.map(s=>s.work))
+      for(const [story,bins] of seasons)for(const [n,episodes] of bins){
+        if(episodes.length<2)continue
+        const started=episodes.filter(w=>w.status==='Concluída'||w.position>0||hasRecord.has(w.id))
+        if(!started.length)continue
+        const pending=episodes.filter(w=>w.status!=='Concluída')
+        const seen=episodes.length-pending.length
+        const estimated=episodes.filter(w=>w.estimatedFinish).length
+        const label=!pending.length?'Concluídos na coleção':'Em andamento'
+        const last=started.reduce((a,w)=>w.lastDay>a?w.lastDay:a,'')
+        highlights.push({story,n,episodes,pending,seen,estimated,started:started.length,label,last})
+      }
+      highlights.sort((a,b)=>b.last.localeCompare(a.last))
+      milestones.innerHTML=highlights.map(({story,n,episodes,pending,seen,estimated,started,label},i)=>
+        '<article><button type="button" data-season="'+i+'">'+poster(episodes[0])+'<span><small>'+label+' · T'+escape(n)+'</small><strong lang="ja">'+escape(story.title)+'</strong><small>'+
+        (pending.length?started+' de '+episodes.length+' episódios iniciados · '+seen+' concluídos':'✓ '+episodes.length+' episódios')+(estimated?' · '+estimated+' por estimativa':'')+'</small></span></button>'+
+        (pending.length && api.save?'<button type="button" class="cv-finish" data-confirm-season="'+i+'">Concluir temporada</button>':'')+'</article>').join('')
+      milestones.querySelectorAll('[data-season]').forEach((b,i)=>b.onclick=()=>api.open?.(highlights[i].episodes[0]))
+      milestones.querySelectorAll('[data-confirm-season]').forEach(b=>b.onclick=()=>{
+        const {story,n,pending,episodes}=highlights[b.dataset.confirmSeason]
+        modal('Concluir temporada','<b lang="ja">'+escape(story.title)+'</b><p>Temporada '+escape(n)+' · '+episodes.length+
+          ' episódios na coleção</p><p>'+(pending.length===1?'Marcar o episódio pendente como concluído?':'Marcar os '+pending.length+' episódios pendentes como concluídos?')+' As posições, as datas e o tempo de imersão serão preservados.</p>'+
+          '<details><summary>Conferir episódios</summary>'+pending.map(w=>'<p lang="ja">'+escape(w.title)+'</p>').join('')+'</details>',
+          'Confirmar conclusão',()=>save(pending.map(w=>op(w,'personal',{status:'Concluída',data:{}}))))
+      })
+    }
     const card=(w,i)=>{
       const p=w.personal
       const rating=p.score!==''&&p.score!=null?p.score:w.rating||null

@@ -8,6 +8,7 @@ export function createChapterIndex(
   invoke: (name: string, args: object) => Promise<unknown>,
   storage: Storage,
 ): {
+  history(job: Job): Promise<Report>
   read(job: Job): Report | undefined
   analyze(job: Job, force?: boolean): Promise<Report>
   observe(jobs: Job[]): void

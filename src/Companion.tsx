@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Smartphone} from 'lucide-react'
+import {Smartphone, X, Copy, Check} from 'lucide-react'
 import {call,notifyError} from './core'
 
 type Snapshot={line:string;ms:number;previous:()=>void}
@@ -12,6 +12,10 @@ export function Companion({current,msg}:{current:()=>Snapshot;msg:(s:string)=>vo
   const [status,update]=useState<Status>()
   const [busy,wait]=useState(false)
   const [visible,show]=useState(false)
+  const host=useRef<HTMLDivElement>(null)
+  const [copied,setCopied]=useState(false)
+  const [remaining,setRemaining]=useState(120)
+  const expires=useRef(0)
   const mounted=useRef(false)
   const latest=useRef(current)
   const approval=useRef('')
@@ -24,6 +28,9 @@ export function Companion({current,msg}:{current:()=>Snapshot;msg:(s:string)=>vo
       const info=await call<Session>('companion',{op:'start'})
       if(!mounted.current){stop(info.id);return}
       approval.current=''
+      expires.current=Date.now()+120000
+      setRemaining(120)
+      setCopied(false)
       update(undefined);connect(info);show(true)
     }catch(e){msg(notifyError(e))}
     finally{wait(false)}
@@ -57,17 +64,48 @@ export function Companion({current,msg}:{current:()=>Snapshot;msg:(s:string)=>vo
     return ()=>{live=false;clearTimeout(timer);stop(id)}
   },[session])
   const pending=status?.peer&&!status.active
-  return <div className="companion">
-    <button className={'icon'+(session?' on':'')} aria-label="Segunda tela" title="Segunda tela" aria-pressed={!!session}
+  useEffect(()=>{
+    if(!visible||!session||status?.peer)return
+    const tick=()=>setRemaining(Math.max(0,Math.ceil((expires.current-Date.now())/1000)))
+    tick()
+    const timer=window.setInterval(tick,1000)
+    return ()=>clearInterval(timer)
+  },[visible,session,status?.peer])
+  useEffect(()=>{
+    if(!visible||pending)return
+    const dismiss=(e:PointerEvent)=>{if(!host.current?.contains(e.target as Node))show(false)}
+    const escape=(e:KeyboardEvent)=>{
+      if(e.key!=='Escape')return
+      e.preventDefault()
+      e.stopPropagation()
+      show(false)
+      host.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown',dismiss,true)
+    window.addEventListener('keydown',escape,true)
+    return ()=>{
+      document.removeEventListener('pointerdown',dismiss,true)
+      window.removeEventListener('keydown',escape,true)
+    }
+  },[visible,pending])
+  return <div className="companion" ref={host}>
+    <button className={'icon'+(session?' on':'')} aria-label="Segunda tela" title="Segunda tela" aria-expanded={!!(session&&(visible||pending))} aria-pressed={!!session}
       disabled={busy} onClick={start}><Smartphone/></button>
-    {session&&(visible||pending)&&<section className="n-result">
-      <strong>Segunda tela · {status?.active?'Conectada':'Rede local'}</strong>
+    {session&&(visible||pending)&&<section className="n-result" aria-label="Conexão local">
+      <div className="pair-title"><Smartphone/><strong>Segunda tela</strong>
+        {!pending&&<button aria-label="Ocultar segunda tela" onClick={()=>show(false)}><X/></button>}
+      </div>
+      <span className="pair-status">{status?.active?'Conectada':pending?'Aguardando aprovação':remaining?'Rede local · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0'):'Código expirado'}</span>
       {status?.peer?<><small>Android · {status.peer}</small>
         {pending&&<><small>Permitir que o celular veja a legenda atual e volte à frase anterior?</small>
           <button className="n-primary" onClick={()=>{approval.current=status.peer}}>Permitir controle</button></>}
         {status.active&&<small>O vídeo fica no PC. A sessão dura até 90 minutos.</small>}
-      </>:<><small>No Android, abra Sincronização → Rede local → Segunda tela. Digite o código em até 2 min.</small>
-        <code>{session.code}</code></>}
+      </>:remaining>0?<><small>No Android, abra Sincronização → Rede local → Segunda tela e insira o código.</small>
+        <code>{session.code}</code>
+        <button className="n-primary" onClick={async()=>{
+          try{await navigator.clipboard.writeText(session.code);setCopied(true)}
+          catch{msg('Selecione o código para copiar.')}
+        }}>{copied?<Check/>:<Copy/>}{copied?'Código copiado':'Copiar código'}</button></>:<small>Encerre e abra uma nova sessão para gerar outro código.</small>}
       <button onClick={()=>{connect(undefined);update(undefined)}}>Encerrar sessão</button>
     </section>}
   </div>

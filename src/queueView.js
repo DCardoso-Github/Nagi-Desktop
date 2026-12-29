@@ -236,6 +236,16 @@ export function playerQueue(api){
       results();search.focus()
     }
     const {rows,idx}=view
+    if(rows.length){
+      const label=idx>=0 ? (idx+1)+' / '+rows.length : String(rows.length)
+      const locate=btn(label,()=>{
+        const target=body.querySelector('[aria-current=true] .pq-track')
+        target?.scrollIntoView({block:'center'})
+        target?.focus({preventScroll:true})
+      },'pq-count','Localizar na fila')
+      locate.disabled=idx<0
+      header.insertBefore(locate,header.lastChild)
+    }
     if(list && rows[idx] && (!current||rows[idx].work?.id!==current.id)){
       const node=rows[idx]
       if(node.work)panel.append(btn(here(node.work)?'▶  Retomar playlist':'Obter pela rede local',()=>run(()=>launch(node)),'pq-primary'))
@@ -249,6 +259,13 @@ export function playerQueue(api){
         body.append(el('p','pq-gap','Falta a parte '+(rows[i-1].part+1)))
       if(i===idx||i===idx-1||i===idx+1)body.append(el('small','pq-kicker',i===idx?current&&current.id===w?.id?'Agora':'Retomar':i<idx?'Anterior':'A seguir'))
       const card=track(w,api.cover,()=>run(()=>launch(row)))
+      if(w?.playback?.duration>0 && w.position>0){
+        const meter=el('progress','pq-progress')
+        meter.max=w.playback.duration
+        meter.value=Math.min(w.position,meter.max)
+        meter.setAttribute('aria-label','Progresso')
+        card.querySelector('.pq-meta').append(meter)
+      }
       if(!here(w)&&w)card.title='Obter pela rede local'
       if(row.ambiguous)card.querySelector('small').prepend((row.edition||'Conferir edição')+' · ')
       line.append(card)
@@ -263,15 +280,19 @@ export function playerQueue(api){
     const foot=el('div','pq-line pq-foot')
     foot.append(btn('+ Adicionar',browse,'pq-primary','Adicionar à playlist'))
     if(current && (!list||rows[idx]?.work?.id===current.id)){
-      for(const dir of [-1,1])foot.append(btn(dir<0?'Anterior':'Próxima',()=>run(async()=>{
-        const result=adjacent(view,dir)
-        if(result.row)await launch(result.row)
-        else render(result.reason)
-      })))
+      for(const dir of [-1,1]){
+        const step=btn(dir<0?'Anterior':'Próxima',()=>run(async()=>{
+          const result=adjacent(view,dir)
+          if(result.row)await launch(result.row)
+          else render(result.reason)
+        }))
+        step.disabled=!rows[idx+dir]
+        foot.append(step)
+      }
     }
     panel.append(foot)
     dialog.replaceChildren(panel)
-    if(focus)dialog.querySelector('[aria-current=true]')?.scrollIntoView({block:'center'})
+    if(focus || (current && idx>1))dialog.querySelector('[aria-current=true]')?.scrollIntoView({block:'center'})
   }
   function open(){cancel();api.pause?.();run(async()=>{await read();render()})}
   function skip(dir){

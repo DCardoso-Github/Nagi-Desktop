@@ -1,4 +1,4 @@
-import {dayAt, totals} from './collectionV2.js'
+import {dayAt, totals, sessionDay} from './collectionV2.js'
 import {lexicalScanner} from './sentenceIndex.js'
 import {passages} from './immersion.js'
 
@@ -7,23 +7,51 @@ const norm = text => String(text || '').normalize('NFKC').trim()
 const key = (term, reading) => norm(term)+'|'+norm(reading || term).replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96))
 const dated = stamp => Number.isFinite(stamp) && stamp>0 && stamp<8640000000000000 ? dayAt(stamp) : ''
 
+// A relative score for local samples, using the broad Japanese bands published
+// at learnnatively.com/our-grading-system/. No external book ratings are used.
+export function difficultyBand(score){
+  return score>=34?'N1':score>=27?'N2':score>=20?'N3':score>=13?'N4':'N5'
+}
+function difficulty(frequencies, characters, sentences, kanji) {
+  // Diminishing returns keep a recurring name or catchphrase from deciding a level.
+  let mass=0, complexity=0, advanced=0
+  for(const {band,count} of frequencies.values()){
+    const weight=Math.min(4,Math.sqrt(count))
+    mass+=weight
+    complexity+=weight*band
+    if(band>=3)advanced+=weight
+  }
+  const lexical=8 + 11*complexity/mass + 6*advanced/mass
+  // Text density and clause length can only adjust the result by a few points.
+  const density=characters>=250 ? Math.max(-1,Math.min(2,(kanji/characters-.22)*12)) : 0
+  const length=sentences>=8 ? Math.max(-1,Math.min(2,(characters/sentences-18)/12)) : 0
+  return Math.min(40,Math.round(lexical+density+length))
+}
+
 // Always segment against the same reference. Learning a card changes coverage,
 // never the level assigned to the work. Ambiguous readings carry no JLPT vote.
 export function textMeter(reference, known) {
   const scan = lexicalScanner(reference.filter(w=>levels.includes(w.level)))
   return async (sample, active = ()=>true) => {
     if (!sample?.lines?.length) return null
-    const hits = [0,0,0,0,0], terms = new Set()
+    const hits = [0,0,0,0,0], terms = new Map()
+    let characters=0, kanji=0, sentences=0
     let used=0, found=0, familiar=0, count=0, batch=0
     for(const line of passages(sample.lines,sample.sampled ? 0 : sample.characters||0)) {
+      characters+=(line.match(/[ぁ-ゖァ-ヺー\p{Script=Han}]/gu)||[]).length
+      kanji+=(line.match(/\p{Script=Han}/gu)||[]).length
+      sentences+=line.split(/[。！？!?\n]+/).filter(part=>/[ぁ-ゖァ-ヺ\p{Script=Han}]/u.test(part)).length
       scan(line, ({term, reading, items, ambiguous})=>{
         if(!/[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u.test(term))return
         count++
         if(ambiguous)return
         if(known(term,reading))familiar++
         if(!reading || !items.length || !items.every(w=>w.level===items[0].level))return
-        hits[levels.indexOf(items[0].level)]++
-        terms.add(key(term,reading))
+        const band=levels.indexOf(items[0].level), id=key(term,reading)
+        hits[band]++
+        const row=terms.get(id)||{band,count:0}
+        row.count++
+        terms.set(id,row)
         found++
       })
       used+=line.length
@@ -36,10 +64,9 @@ export function textMeter(reference, known) {
     if(!count)return null
     const enough = found>=50 && terms.size>=15 && found>=count*.25 &&
       (!sample.total || sample.readable>=sample.total*.25)
-    // The least advanced band covering 90% of identifiable occurrences.
-    let sum=0
-    const level = enough ? levels[hits.findIndex(n=>(sum+=n)>=.9*found)] : null
-    return {level, hits, found, distinct:terms.size, count, rate:familiar/count}
+    const score=enough ? difficulty(terms,characters,sentences,kanji) : null
+    const level=enough ? difficultyBand(score) : null
+    return {level,score,hits, found, distinct:terms.size, count, rate:familiar/count}
   }
 }
 
@@ -116,7 +143,7 @@ export function summarize({sessions,reviews},storyOf,genres,since){
   }
   for(const s of sessions){
     const story=storyOf.get(s.work)
-    const at=s.day||dated(s.stamp)
+    const at=sessionDay(s)
     if(!story || !at)continue
     const d=day(at)
     d.seconds+=s.seconds||0

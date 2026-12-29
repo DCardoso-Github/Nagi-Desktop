@@ -5,6 +5,7 @@ import { adjusted, origin, chapterEditor } from './chapterEdit'
 import { collections, partOf } from './series'
 import { meta } from './Catalog'
 import { activeChapter, chapterName, createChapterIndex, type Job } from './episodeChapters.js'
+import { withVideoCompletion } from './collectionV2.js'
 import './episodeChapters.css'
 
 const index = createChapterIndex((action, args) => call(action, args), localStorage)
@@ -30,6 +31,21 @@ function job(w: Work, online: boolean): Job {
 export function observeVideos(db: Data) {
   const online = enabled(db)
   index.observe(db.works.filter(available).map((w) => job(w, online)))
+}
+
+export async function recoverVideoEndings(db:Data) {
+  const updates=new Map<string,Work>()
+  const candidates=db.works.filter(w=>available(w) && w.status==='Em andamento' && w.position>0 &&
+    (!w.statusAt || (w.resumeAt||0)>w.statusAt) &&
+    (!w.playback?.duration || w.playback.duration-w.position<=180))
+  await Promise.all(candidates.map(async w=>{
+    const task=job(w,false)
+    const report=await index.history(task)
+    if(!report.duration)return
+    const next=withVideoCompletion(w,adjusted(task,report))
+    if(w!==next)updates.set(w.id,next)
+  }))
+  return updates.size?db.works.map(w=>updates.get(w.id)??w):db.works
 }
 
 export function useReport(w: Work, db: Data, playing = false) {

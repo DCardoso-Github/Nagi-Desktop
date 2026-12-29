@@ -1,5 +1,5 @@
 import { TopicArticle, ExampleText } from './TopicArticle'
-import { Pace, StudyTrend } from './StudyDashboard'
+import { Pace } from './StudyDashboard'
 import { progressPanel } from './plannerPanels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -34,7 +34,7 @@ const icons = [BookMarked, Languages, Grid3X3]
 const percent = (n: number, total: number) =>
   total ? ((100 * n) / total).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '—'
 const norm = (v:string) => searchForm(v).toLowerCase()
-function StudyStats({ db }: { db: Data }) {
+export function StudyStats({ db }: { db: Data }) {
   const [period, range] = useState(30)
   const now = new Date()
   const midnight = (i: number) =>
@@ -271,13 +271,22 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
   }
   const target = setting(db, 'jlpt.target', 'N1')
   const dateKey = 'jlpt.deadline.' + level
+  const nextItems = useMemo(() => items.filter(t => status(t)<3)
+    .sort((a,b)=>Number(pinned.has(b.key))-Number(pinned.has(a.key)) || status(b)-status(a))
+    .slice(0,5),[items,pinned])
+  function openList(stage=-1){
+    prioritize(false)
+    clear()
+    by(stage)
+    browse(true)
+  }
   return (
     <div className={'jlpt-dash ng-study stack' + (joyo?' joyo-dash':'')}>
-      <div className="ng-goal-nav">
-        <button className="secondary" aria-pressed={!browsing} onClick={()=>browse(false)}>Visão geral</button>
-        <button className="secondary" aria-pressed={browsing} onClick={()=>browse(true)}>Explorar lista</button>
-      </div>
-      <section className="jlpt-overview panel" hidden={browsing}>
+      {browsing && <div className="progress-back">
+        <button className="secondary" onClick={()=>browse(false)}><ArrowLeft/> Voltar ao plano</button>
+        <strong>{area} · {favorites?'Prioridades':level}</strong>
+      </div>}
+      <section className="jlpt-overview learning-plan" hidden={browsing}>
         <div className="study-goal">
           <header>
             <h3>
@@ -292,15 +301,16 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
               {target === level ? 'Minha meta' : 'Definir como meta'}
             </button>}
           </header>
-          <div className="study-big">
-            <strong>{joyo ? '常用' : level}</strong>
-            <div>
-              <b>
-                {num(counts[3])} de {num(items.length)}
-              </b>
-              <small>{joyo ? level : area} · domínio estimado</small>
+          <div className="plan-target">
+            <div className="goal-orbit" style={{background:'conic-gradient(#97f2db '+(100*counts[3]/Math.max(1,items.length))+'%,#ffffff27 0)'}}>
+              <strong>{joyo?'常用':level}</strong>
             </div>
-            <span>{percent(counts[3], items.length)}</span>
+            <div>
+              <small>{joyo?level:area} · domínio estimado</small>
+              <b>{percent(counts[3],items.length)}</b>
+              <span>{num(counts[3])} de {num(items.length)} itens</span>
+            </div>
+            <button onClick={()=>openList()}>Explorar lista <ArrowRight/></button>
           </div>
           {joyo ? <div className="joyo-summary">
             <span><b>{num(groups[0].counts[3])} / {num(topics.length)}</b> no total</span>
@@ -330,13 +340,7 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
                 key={name}
                 aria-pressed={filter === i}
                 data-step={i}
-                onClick={() => {
-                  prioritize(false)
-                  by(i)
-                  search('')
-                  browse(true)
-                  reset()
-                }}
+                onClick={() => openList(i)}
               >
                 <small>
                   <i />
@@ -353,13 +357,7 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
             level={level}
             date={setting(db, dateKey)}
             save={(date) => void persist(dateKey, date)}
-            focus={() => {
-              prioritize(false)
-              search('')
-              by(0)
-              reset()
-              document.querySelector('.study-explorer')?.scrollIntoView({ block: 'start' })
-            }}
+            focus={() => openList(0)}
           />}
         </div>
         <div className="study-levels">
@@ -369,7 +367,7 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
             </h3>
             <small>Domínio</small>
           </header>
-          {groups.slice(joyo ? 1 : 0).map(({ n, counts, items }) => (
+          {groups.map(({ n, counts, items }) => (
             <button
               key={n}
               onClick={() => {
@@ -402,6 +400,20 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
           ))}
         </div>
       </section>
+      {!browsing && <section className="plan-steps">
+        <header>
+          <h3><BookOpenText/> Próximos itens</h3>
+          <button className="textbtn" onClick={()=>{clear();prioritize(true);browse(true)}}><Bookmark/> Prioridades · {num(priority.length)}</button>
+        </header>
+        <div>
+          {nextItems.map(t=><button key={t.key} onClick={()=>{openList();sort('source');open(t.key);turn(Math.floor(items.indexOf(t)/size))}}>
+            <strong lang="ja">{t.term}</strong>
+            <small>{pinned.has(t.key)?'Prioridade · ':''}{legends[status(t)]}</small>
+            <ChevronRight/>
+          </button>)}
+          {!nextItems.length && <small>{items.length?'Etapa concluída. Escolha outra na cobertura.':'Nenhum item nesta etapa.'}</small>}
+        </div>
+      </section>}
       <div ref={report} hidden={browsing}/>
       <section hidden={!browsing} className="study-explorer panel" aria-label={joyo?'Explorar Jōyō Kanji':'Explorar o JLPT'}>
         <div className="catalog-controls">
@@ -749,8 +761,7 @@ export function JlptProgress({ api, joyo=false }: { api: Services; joyo?:boolean
           <p>Dados adaptados de <a href="https://github.com/evanclan/OpenJLPT" target="_blank" rel="noreferrer">OpenJLPT</a> · Jonathan Waller · JMdict e KANJIDIC2 (EDRDG) · Tatoeba · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>.</p>
         </details>
       </section>
-      <StudyTrend db={db} />
-      <StudyStats db={db} />
+
     </div>
   )
 }

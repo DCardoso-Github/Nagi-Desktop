@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, useRef, useMemo, type MutableRefObject } from 'react'
-import { ArrowDown, ArrowUp, Clock3, Flame, Layers3, CheckCheck, SlidersHorizontal, Sparkles, Plus, ChartNoAxesCombined, Headphones, FileStack } from 'lucide-react'
+import { ArrowDown, ArrowUp, Clock3, Flame, Layers3, CheckCheck, SlidersHorizontal, Sparkles, Plus, Headphones, FileStack } from 'lucide-react'
 import { usePreference } from './preferences'
 import { defaultMetrics, indicators, shiftItem, reviewTotals, type Indicator } from './navigation'
 import { type Services, Modal } from './ui'
@@ -39,7 +39,7 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
   ] as const
   return (
     <>
-      <section className="summary-strip" aria-label="Atividade de hoje">
+      <section className="day-summary" aria-label="Atividade de hoje">
         <div className="today-top">
           <h2>Seu dia</h2>
           <button
@@ -51,6 +51,7 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
             <SlidersHorizontal />
           </button>
         </div>
+        <div className="day-metrics">
         {metrics.map((m) => {
           const i = indicators.indexOf(m)
           if (i < 0) return null
@@ -96,6 +97,7 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
             Escolher indicadores
           </button>
         )}
+        </div>
         {metrics.includes('Meta de imersão') && (
           <div className="today-goal">
             <progress aria-label="Meta de hoje" max={minutes} value={Math.min(minutes, today.minutes)} />
@@ -171,7 +173,6 @@ type HomeActions = Actions & {
 export function Home(props:HomeActions) {
   const {api,go,now,add,review,selected}=props
   const {db}=api
-  const [summary,show]=useState(false)
   const stage=useRef<HTMLDivElement>(null)
   const latest=useRef(props)
   latest.current=props
@@ -183,8 +184,6 @@ export function Home(props:HomeActions) {
     const length=scheduled(db,db.cards,now,options).length
     return options.limit?Math.min(options.limit,length):length
   },[db,minute])
-  const today = useMemo(()=>activity(db).today.minutes,[db,minute])
-  const goal = Math.max(1, Number(setting(db,'minutes','30')) || 30)
   useLayoutEffect(()=>{
     const node=stage.current!
     const origin=node.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.origin:''
@@ -208,23 +207,15 @@ export function Home(props:HomeActions) {
     <div className="ng-top">
       <h1>Início</h1>
       {!!db.drafts && <button title="Retomar importação" onClick={()=>add('batch')}><FileStack/>{db.drafts}</button>}
-      <button aria-label="Seu dia" title="Seu dia" onClick={()=>show(true)}><ChartNoAxesCombined/>Seu dia</button>
-      {!!rows.length && <button aria-label="Adicionar obra" title="Adicionar obra" onClick={()=>add(true)}><Plus/>Adicionar obra</button>}
-    </div>
-    <section className="ng-practice" aria-label="Estudo de hoje">
-      <div className="ng-daily">
-        <h2>Hoje</h2>
-        <span>{today} / {goal} min</span>
-        <progress aria-label="Tempo de imersão" value={Math.min(today,goal)} max={goal}/>
-      </div>
       <button className="ng-review" data-origin="home-review" onClick={count ? review : ()=>go('Revisão')}>
         <Layers3/>{count ? <>Revisar <strong>{num(count)}</strong></> : 'Em dia · Baralhos'}
       </button>
-      <button onClick={()=>go('Treinar')}><Headphones/>Treinar escuta</button>
+      {!!rows.length && <button aria-label="Adicionar obra" title="Adicionar obra" onClick={()=>add(true)}><Plus/>Adicionar obra</button>}
+    </div>
+    <section className="ng-practice today-card" aria-label="Seu dia">
+      <Summary api={api} go={go} now={now}/>
+      <button className="daily-training" onClick={()=>go('Treinar')}><Headphones/> Treinar escuta</button>
     </section>
     <div className="ng-stage" ref={stage}/>
-    {summary && <Modal title="Atividade de hoje" close={()=>show(false)}>
-      <Summary api={api} go={(...args)=>{show(false);go(...args)}} now={now}/>
-    </Modal>}
   </section>
 }
