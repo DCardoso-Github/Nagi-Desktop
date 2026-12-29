@@ -1,31 +1,590 @@
 <!doctype html>
 <html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>Japonês por imersão · Nagi</title>
-<link rel="icon" href="nagi.png">
-<link rel="stylesheet" href="nagi.css">
-</head>
-<body>
-<header><a class="brand" href="./"><img width="42" height="42" src="nagi.png" alt="">Nagi</a>
-<nav><a href="./">Aplicativo</a><a href="privacidade.html">Privacidade</a><a href="termos.html">Termos</a></nav></header>
-<main>
-<section class="hero">
-<div><p class="kicker">WINDOWS</p>
-<h1>Seu japonês,<br>em <em>contexto.</em></h1>
-<p>Leia, assista e ouça em japonês. Com a Nagi, uma palavra da sua obra favorita vira um cartão com a frase, a imagem e a pronúncia.</p>
-<div class="actions">
-<a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest">Baixar para Windows</a>
-</div></div>
-<figure><img src="nagi-desktop.png" alt="Tela inicial da Nagi no Windows com biblioteca e metas de estudo"></figure>
-</section>
-<section class="features" aria-label="Recursos">
-<div><span lang="ja">読む</span><h2>Leia e consulte</h2><p>Reúna livros, mangás, vídeos e audiolivros. Consulte os dicionários sem perder o trecho em que parou.</p></div>
-<div><span lang="ja">覚える</span><h2>Revise no seu ritmo</h2><p>Organize cartões por baralho e use a repetição espaçada. Acompanhe a preparação para o JLPT e o domínio dos kanji de uso comum.</p></div>
-<div><span lang="ja">続ける</span><h2>Continue de onde parou</h2><p>Estude offline ou conecte o Google Drive ou OneDrive para sincronizar cartões, revisões, progresso e recursos de estudo. Transfira obras pela rede local.</p></div>
-</section>
-<p class="note">O login é opcional. A Nagi usa a pasta de dados do aplicativo no Google Drive para manter sua coleção de estudos entre dispositivos. <a href="privacidade.html">Política de privacidade</a></p></main>
-<footer><a href="./">Nagi</a><a href="privacidade.html">Política de privacidade</a><a href="termos.html">Termos de uso</a><a href="https://github.com/DaviCardosoProf/Nagi-Desktop">GitHub</a></footer>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Nagi Desktop · Japonês por imersão | Davi Cardoso</title>
+    <meta
+      name="description"
+      content="Estude japonês no Windows com vídeos, mangás, livros e audiolivros. Consulte dicionários e crie cartões de revisão com a imagem, a fala e a frase originais."
+    />
+    <link rel="canonical" href="https://davicardosoprof.github.io/Nagi-Desktop/" />
+    <meta property="og:title" content="Nagi Desktop · Japonês por imersão | Davi Cardoso" />
+    <meta
+      property="og:description"
+      content="Estude japonês no Windows com vídeos, mangás, livros e audiolivros. Consulte dicionários e crie cartões de revisão com a imagem, a fala e a frase originais."
+    />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://davicardosoprof.github.io/Nagi-Desktop/" />
+    <meta
+      property="og:image"
+      content="https://davicardosoprof.github.io/Nagi-Desktop/telas/inicio.jpg"
+    />
+    <meta
+      property="og:image:alt"
+      content="Início com a leitura em andamento, a meta diária e as obras recentes."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4ff" />
+    <link rel="icon" href="nagi.png" type="image/png" />
+    <link
+      rel="preload"
+      href="/assets/fonts/outfit-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/assets/fonts/montserrat-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="vitrine.css" />
+    <script defer src="galeria.js"></script>
+  </head>
+  <body>
+    <a href="#conteudo" class="skip">Pular para o conteúdo</a>
+    <header>
+      <nav class="wrap" aria-label="Navegação principal">
+        <a href="/projetos/"
+          ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M20 12H4m7-7-7 7 7 7" />
+          </svg>
+          Projetos</a
+        >
+        <a class="tour" href="#recursos">Recursos</a>
+        <a href="#como-usar"
+          ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />
+          </svg>
+          Como usar</a
+        >
+        <a
+          class="source"
+          href="https://github.com/DaviCardosoProf/Nagi-Desktop"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M5 19 19 5M5 5h14v14" /></svg
+        ></a>
+      </nav>
+    </header>
+    <main id="conteudo">
+      <section class="hero" aria-labelledby="title">
+        <div class="wrap duo">
+          <div class="intro">
+            <h1 id="title">
+              <span class="brand"
+                ><img width="50" height="50" src="nagi.png" alt="" />Nagi Desktop</span
+              >
+              Japonês por<br /><em>imersão.</em>
+            </h1>
+            <p>
+              Leia, assista e ouça em japonês. Crie cartões de revisão com a frase, a imagem e o
+              áudio da obra que você está estudando.
+            </p>
+            <div class="actions">
+              <a
+                class="download"
+                href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"
+                ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path
+                    d="M3 4.8 10 4v7H3Zm9-1.1 9-1.2V11h-9ZM3 13h7v7l-7-.9Zm9 0h9v8.5l-9-1.2Z"
+                  /></svg
+                >Baixar para Windows</a
+              ><a href="#recursos"
+                >Ver telas
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M12 3v18m-7-7 7 7 7-7" /></svg
+              ></a>
+            </div>
+            <p class="note">Windows x64 <span>·</span> Instalador .exe disponível no GitHub</p>
+          </div>
+          <a
+            class="capture"
+            data-name="Início"
+            href="telas/inicio.jpg"
+            aria-label="Ampliar imagem. Início com a leitura em andamento, a meta diária e as obras recentes."
+          >
+            <img
+              src="telas/inicio.jpg"
+              width="1322"
+              height="850"
+              alt="Início com a leitura em andamento, a meta diária e as obras recentes."
+              fetchpriority="high" />
+            <span
+              ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path
+                  d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                /></svg></span
+          ></a>
+        </div>
+      </section>
+      <div id="recursos">
+        <section id="biblioteca" class="feature reverse" aria-labelledby="biblioteca-h">
+          <div class="wrap duo">
+            <div class="copy">
+              <p class="eyebrow"><span lang="ja">読む</span> Biblioteca</p>
+              <h2 id="biblioteca-h">
+                Leitura e escuta<br />
+                em japonês
+              </h2>
+              <p>
+                Organize livros, mangás, vídeos e audiolivros em uma biblioteca pessoal. Leia na
+                vertical ou na horizontal, acompanhe o áudio e consulte palavras sem sair da página.
+              </p>
+              <div class="choices" role="group" aria-label="Telas de biblioteca" hidden>
+                <button type="button" aria-pressed="true" aria-controls="tela-biblioteca">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M4 3v18m5-18v18m4-17 4-1 5 17-4 1Z" /></svg
+                  >Biblioteca
+                </button>
+                <button type="button" aria-pressed="false" aria-controls="tela-leitura">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" /></svg
+                  >Leitura
+                </button>
+                <button type="button" aria-pressed="false" aria-controls="tela-recorte">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M7 8h10v7h-5l-3 2v-2H7Z" /></svg
+                  >Mangás
+                </button>
+              </div>
+            </div>
+            <div class="screens">
+              <figure id="tela-biblioteca">
+                <a
+                  class="capture"
+                  data-name="Biblioteca"
+                  href="telas/biblioteca.jpg"
+                  aria-label="Ampliar imagem. Biblioteca com obras organizadas por série e filtros por tipo de mídia."
+                >
+                  <img
+                    src="telas/biblioteca.jpg"
+                    width="1322"
+                    height="850"
+                    alt="Biblioteca com obras organizadas por série e filtros por tipo de mídia."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Biblioteca</strong> Importe uma pasta inteira, confira os volumes e
+                  episódios e retome a leitura ou a reprodução de onde parou.
+                </figcaption>
+              </figure>
+              <figure id="tela-leitura">
+                <a
+                  class="capture"
+                  data-name="Leitura"
+                  href="telas/leitura.png"
+                  aria-label="Ampliar imagem. Texto japonês na vertical com o verbete aberto sobre a página e controles de narração."
+                >
+                  <img
+                    src="telas/leitura.png"
+                    width="1920"
+                    height="1080"
+                    alt="Texto japonês na vertical com o verbete aberto sobre a página e controles de narração."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Leitura</strong> Acompanhe a narração frase a frase. Posicione o cursor
+                  sobre uma palavra e pressione Shift para consultar o dicionário.
+                </figcaption>
+              </figure>
+              <figure id="tela-recorte">
+                <a
+                  class="capture"
+                  data-name="Mangás"
+                  href="telas/recorte.png"
+                  aria-label="Ampliar imagem. Ajuste do quadro de mangá que será associado ao cartão."
+                >
+                  <img
+                    src="telas/recorte.png"
+                    width="1225"
+                    height="930"
+                    alt="Ajuste do quadro de mangá que será associado ao cartão."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Mangás</strong> O reconhecimento de texto (OCR) identifica as falas nos
+                  balões. Ajuste o recorte do quadro antes de criar o cartão.
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+        <section id="cartoes" class="feature" aria-labelledby="cartoes-h">
+          <div class="wrap duo">
+            <div class="copy">
+              <p class="eyebrow"><span lang="ja">覚える</span> Vocabulário</p>
+              <h2 id="cartoes-h">
+                Da consulta<br />
+                ao cartão
+              </h2>
+              <p>
+                Na frase do vídeo, <strong lang="ja">対等</strong> (<span lang="ja">たいとう</span>)
+                significa “em pé de igualdade”. Acompanhe a escolha da definição, a seleção da cena
+                e o resultado no cartão de revisão.
+              </p>
+              <div class="choices" role="group" aria-label="Telas de vocabulário" hidden>
+                <button type="button" aria-pressed="false" aria-controls="tela-consulta">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6" /></svg
+                  >Consulta
+                </button>
+                <button type="button" aria-pressed="false" aria-controls="tela-editor">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="m15 5 4 4m-14 6L17 3a2.83 2.83 0 0 1 4 4L9 19l-6 2Z" /></svg
+                  >Edição
+                </button>
+                <button type="button" aria-pressed="false" aria-controls="tela-exemplos">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M3 6h18v14H3zM8 3v6m8-6v6m-6 3 4 2-4 2z" /></svg
+                  >Exemplos
+                </button>
+                <button type="button" aria-pressed="true" aria-controls="tela-previa">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M6 6h15v15H6zM3 16V3h13m-6 11 2 2 5-6" /></svg
+                  >Cartão
+                </button>
+              </div>
+            </div>
+            <div class="screens">
+              <figure id="tela-consulta">
+                <a
+                  class="capture"
+                  data-name="Consulta"
+                  href="telas/consulta.jpg"
+                  aria-label="Ampliar imagem. Resultado da busca por 対等 com leitura, acento tonal e definições de vários dicionários."
+                >
+                  <img
+                    src="telas/consulta.jpg"
+                    width="1022"
+                    height="812"
+                    alt="Resultado da busca por 対等 com leitura, acento tonal e definições de vários dicionários."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Consulta</strong> Compare as definições de diferentes dicionários. Confira
+                  a leitura, a pronúncia e o acento tonal.
+                </figcaption>
+              </figure>
+              <figure id="tela-editor">
+                <a
+                  class="capture"
+                  data-name="Edição"
+                  href="telas/editor.jpg"
+                  aria-label="Ampliar imagem. Editor com a leitura たいとう e a definição escolhida para 対等."
+                >
+                  <img
+                    src="telas/editor.jpg"
+                    width="1352"
+                    height="812"
+                    alt="Editor com a leitura たいとう e a definição escolhida para 対等."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Edição</strong> Selecione a acepção adequada à frase e edite a definição.
+                  No mesmo painel, confira a gravação da palavra.
+                </figcaption>
+              </figure>
+              <figure id="tela-exemplos">
+                <a
+                  class="capture"
+                  data-name="Exemplos"
+                  href="telas/exemplos.jpg"
+                  aria-label="Ampliar imagem. Aba Exemplos com a cena do vídeo e a legenda que contém 対等."
+                >
+                  <img
+                    src="telas/exemplos.jpg"
+                    width="1352"
+                    height="812"
+                    alt="Aba Exemplos com a cena do vídeo e a legenda que contém 対等."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Exemplos</strong> Associe o trecho do vídeo, a legenda e o áudio da fala.
+                  Um único cartão pode reunir vários exemplos de uso.
+                </figcaption>
+              </figure>
+              <figure id="tela-previa">
+                <a
+                  class="capture"
+                  data-name="Cartão"
+                  href="telas/previa.jpg"
+                  aria-label="Ampliar imagem. Prévia completa com a palavra em destaque, a cena, a frase e a definição."
+                >
+                  <img
+                    src="telas/previa.jpg"
+                    width="1352"
+                    height="812"
+                    alt="Prévia completa com a palavra em destaque, a cena, a frase e a definição."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Cartão</strong> Reproduza a fala original e ouça a palavra isolada. O
+                  destaque na frase ajuda a localizar o termo na legenda.
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+        <section id="revisao" class="feature reverse" aria-labelledby="revisao-h">
+          <div class="wrap duo">
+            <div class="copy">
+              <p class="eyebrow"><span lang="ja">練習する</span> Prática</p>
+              <h2 id="revisao-h">Treino e progresso</h2>
+              <p>
+                Pratique a compreensão oral com trechos da sua coleção. Na revisão dos cartões, o
+                algoritmo de repetição espaçada (FSRS) calcula o próximo intervalo a partir das suas
+                respostas.
+              </p>
+              <div class="choices" role="group" aria-label="Telas de prática" hidden>
+                <button type="button" aria-pressed="true" aria-controls="tela-escuta">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4" /></svg
+                  >Treino
+                </button>
+                <button type="button" aria-pressed="false" aria-controls="tela-imersao">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M12 7v5l4 2m5-2a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z" /></svg
+                  >Imersão
+                </button>
+                <button type="button" aria-pressed="false" aria-controls="tela-progresso">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M4 20v-6m5 6V9m5 11V5m5 15V3" /></svg
+                  >JLPT
+                </button>
+              </div>
+            </div>
+            <div class="screens">
+              <figure id="tela-escuta">
+                <a
+                  class="capture"
+                  data-name="Treino"
+                  href="telas/escuta.jpg"
+                  aria-label="Ampliar imagem. Modalidades de treino com Shadowing selecionado."
+                >
+                  <img
+                    src="telas/escuta.jpg"
+                    width="1322"
+                    height="850"
+                    alt="Modalidades de treino com Shadowing selecionado."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Treino</strong> Ouça a frase, repita a fala e compare sua voz com a
+                  gravação original. Alterne entre escuta, shadowing, ditado e reforço.
+                </figcaption>
+              </figure>
+              <figure id="tela-imersao">
+                <a
+                  class="capture"
+                  data-name="Imersão"
+                  href="telas/imersao.jpg"
+                  aria-label="Ampliar imagem. Painel semanal com tempo de estudo, obras, páginas lidas e consultas ao dicionário."
+                >
+                  <img
+                    src="telas/imersao.jpg"
+                    width="1322"
+                    height="850"
+                    alt="Painel semanal com tempo de estudo, obras, páginas lidas e consultas ao dicionário."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>Imersão</strong> Consulte o tempo dedicado a cada obra, as páginas lidas e
+                  as palavras pesquisadas. O histórico também registra sessões fora do aplicativo.
+                </figcaption>
+              </figure>
+              <figure id="tela-progresso">
+                <a
+                  class="capture"
+                  data-name="JLPT"
+                  href="telas/progresso.jpg"
+                  aria-label="Ampliar imagem. Painel do JLPT com vocabulário, gramática e kanji por nível, do N5 ao N1."
+                >
+                  <img
+                    src="telas/progresso.jpg"
+                    width="1322"
+                    height="850"
+                    alt="Painel do JLPT com vocabulário, gramática e kanji por nível, do N5 ao N1."
+                    loading="lazy" />
+                  <span
+                    ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <path
+                        d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6"
+                      /></svg></span
+                ></a>
+                <figcaption>
+                  <strong>JLPT</strong> Defina um nível do N5 ao N1 e planeje o estudo de
+                  vocabulário, gramática e kanji. A cobertura indica o conteúdo estudado, sem prever
+                  a nota da prova.
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+      </div>
+      <section id="como-usar" class="guide" aria-labelledby="how">
+        <div class="wrap duo">
+          <div class="copy">
+            <p class="eyebrow"><span lang="ja">始める</span> Primeiros passos</p>
+            <h2 id="how">Como usar</h2>
+            <p>
+              Instale o Nagi no Windows e adicione seus próprios arquivos. Você pode começar sem
+              criar uma conta.
+            </p>
+            <a
+              class="download"
+              href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"
+              ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path
+                  d="M3 4.8 10 4v7H3Zm9-1.1 9-1.2V11h-9ZM3 13h7v7l-7-.9Zm9 0h9v8.5l-9-1.2Z"
+                /></svg
+              >Baixar para Windows</a
+            >
+          </div>
+          <div class="steps">
+            <details open>
+              <summary>Instalar no Windows</summary>
+              <p>
+                Na
+                <a href="https://github.com/DaviCardosoProf/Nagi-Desktop/releases/latest"
+                  >página da versão mais recente</a
+                >, abra a seção <strong>Assets</strong>. Baixe o arquivo que termina em
+                <strong>x64-setup.exe</strong> e execute o instalador.
+              </p>
+            </details>
+            <details>
+              <summary>Preparar a biblioteca e os dicionários</summary>
+              <p>
+                Use <kbd>Ctrl</kbd> + <kbd>O</kbd> para adicionar uma obra ou pasta. Confira os
+                episódios e volumes antes de importar. Em <strong>Dicionários</strong>, importe os
+                pacotes no formato Yomitan v3 e defina a ordem de consulta.
+              </p>
+            </details>
+            <details>
+              <summary>Criar e revisar o primeiro cartão</summary>
+              <p>
+                Posicione o cursor sobre uma palavra do texto ou da legenda e pressione
+                <kbd>Shift</kbd>. Selecione a definição e o baralho de destino. Use
+                <kbd>Ctrl</kbd> + <kbd>B</kbd> para conferir o cartão. Na tela inicial, selecione
+                <strong>Revisar</strong> para iniciar a sessão.
+              </p>
+            </details>
+            <details>
+              <summary>Revisar em outro aparelho</summary>
+              <p>
+                No computador, abra <strong>Revisar → Revisar em outro aparelho</strong> e escolha
+                <strong>Exportar sessão HTML</strong>. Abra o arquivo no navegador do outro
+                aparelho, revise offline e selecione <strong>Salvar respostas</strong>. No Nagi, use
+                <strong>Importar respostas JSON</strong> para registrar a sessão.
+              </p>
+            </details>
+            <details>
+              <summary>Sincronizar a coleção</summary>
+              <p>
+                A coleção fica no computador. Para sincronizar cartões, revisões e progresso,
+                conecte o Google Drive ou o OneDrive em <strong>Configurações → Nuvem</strong>. O
+                Nagi usa a pasta de dados do aplicativo no Google Drive. Consulte a
+                <a href="privacidade.html">política de privacidade</a>.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <div class="credits">
+          <a href="/sobre/"><img src="nagi.png" width="40" height="40" alt="" />Davi Cardoso</a>
+          <a href="https://github.com/DaviCardosoProf/Nagi-Desktop"
+            >Código no GitHub
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path d="M5 19 19 5M5 5h14v14" /></svg></a
+          ><a href="privacidade.html">Privacidade</a><a href="termos.html">Termos de uso</a>
+        </div>
+        <p>Nagi Desktop para Windows · Tauri 2, Rust, React, TypeScript e SQLite.</p>
+        <p>
+          Capturas do Nagi 0.33.0 e imagens complementares do leitor e do recorte de mangá. As obras
+          e os dicionários exibidos pertencem à coleção de demonstração e não acompanham o
+          instalador.
+        </p>
+      </div>
+    </footer>
+    <dialog aria-labelledby="nome">
+      <div class="toolbar">
+        <button class="prev" aria-label="Imagem anterior">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="m15 5-7 7 7 7" />
+          </svg>
+        </button>
+        <button class="next" aria-label="Próxima imagem">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="m9 5 7 7-7 7" />
+          </svg>
+        </button>
+        <span aria-live="polite"><strong id="nome"></strong> <small></small></span>
+        <button class="zoom" aria-label="Ampliar" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M10 7v6m-3-3h6" />
+          </svg>
+        </button>
+        <button class="close" aria-label="Fechar galeria" autofocus>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M5 5l14 14M5 19 19 5" />
+          </svg>
+        </button>
+      </div>
+      <div class="viewer"><img alt="" /></div>
+    </dialog>
+  </body>
+</html>
