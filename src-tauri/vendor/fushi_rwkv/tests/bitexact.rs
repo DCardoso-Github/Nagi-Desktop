@@ -255,3 +255,17 @@ fn digests_match_the_golden_values() {
         mismatched.join("\n  ")
     );
 }
+
+// Nagi only ships sm113. Run its existing reference vectors even when the
+// other two networks are not installed on the desktop build machine.
+#[test]
+fn sm113_matches_upstream_golden_digests() {
+    let model =
+        Model::from_bytes(small_file_of(SmallModelId::Sm113, SmallFile::Int8Weights)).unwrap();
+    let fixtures = Fixture::all();
+    for precision in [StatePrecision::F32, StatePrecision::Int8] {
+        let case = format!("sm113 {}", common::precision_key(precision));
+        let (_, expected) = GOLDEN.iter().find(|(name, _)| *name == case).unwrap();
+        assert_eq!(digest(&model, precision, &fixtures), *expected, "{case}");
+    }
+}

@@ -10,6 +10,21 @@ use std::{collections::BTreeMap, path::Path, sync::Mutex};
 
 const MODEL_FILE: &str = "sm113_weights.int8.bin";
 const DAY: i64 = 86_400_000;
+// sm113 already processes 4,096 answers per call internally. Bound the
+// temporary inputs *before* replay() copies them. Keep the stream chronological
+// across blocks, including the deck, preset and user states shared by cards.
+const REPLAY_BATCH: usize = 4096;
+const QUERY_BATCH: usize = REPLAY_BATCH * 2;
+
+fn worker_count(answers: usize, available: usize) -> usize {
+    if answers < REPLAY_BATCH || available < 4 {
+        return available.clamp(1, 2);
+    }
+    // The network parallelizes independent operations within each layer.
+    // Leave room for the UI and bound synchronization overhead on large CPUs.
+    (available - 1).min(4)
+}
+
 static CACHE: Mutex<Option<Engine>> = Mutex::new(None);
 
 #[derive(Debug, PartialEq, Clone)]
@@ -72,7 +87,7 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(zone: i64, path: &Path) -> Result<Self> {
+    fn new(zone: i64, path: &Path, workers: usize) -> Result<Self> {
         ensure!(
             std::fs::metadata(path)?.len() == 436391,
             "Modelo incompleto"
@@ -84,7 +99,7 @@ impl Engine {
         );
         let model = Model::from_bytes(&weights)?;
         Ok(Self {
-            runtime: RwkvRuntime::new(&model, model.kind().default_precision(), 2)?,
+            runtime: RwkvRuntime::new(&model, model.kind().default_precision(), workers)?,
             model_path: path.to_owned(),
             checkpoint: None,
             checkpoint_at: 0,
@@ -96,6 +111,15 @@ impl Engine {
     }
 
     fn score(&mut self, events: Vec<Answer>, now: i64, target: Option<&str>) -> Result<Value> {
+        self.score_in_blocks::<REPLAY_BATCH, QUERY_BATCH>(events, now, target)
+    }
+
+    fn score_in_blocks<const REPLAY: usize, const QUERY: usize>(
+        &mut self,
+        events: Vec<Answer>,
+        now: i64,
+        target: Option<&str>,
+    ) -> Result<Value> {
         if events.len() != self.history.len() {
             self.cached = None;
             // Rebuild the inexpensive per-card index even when a snapshot was restored.
@@ -105,7 +129,8 @@ impl Engine {
                     self.checkpoint_at = checkpoint::restore(&mut self.runtime, file, &events, self.zone).unwrap_or(0);
                 }
             }
-            let mut inputs = Vec::with_capacity(events.len() - self.history.len().max(self.checkpoint_at));
+            let unseen = events.len() - self.history.len().max(self.checkpoint_at);
+            let mut inputs = Vec::with_capacity(unseen.min(REPLAY));
             for (i, a) in events.iter().enumerate().skip(self.history.len()) {
                 let last = self
                     .last
@@ -123,6 +148,10 @@ impl Engine {
                         self.zone,
                         Some(kind),
                     ));
+                    if inputs.len() == REPLAY {
+                        self.runtime.replay(&inputs, false)?;
+                        inputs.clear();
+                    }
                 }
                 self.last.insert(
                     a.card.clone(),
@@ -155,8 +184,19 @@ impl Engine {
         }
         let today = day(now, self.zone);
         let end = (today + 1) * DAY - self.zone - 1;
-        let mut ids = Vec::new();
-        let mut queries = Vec::new();
+        let mut scores = serde_json::Map::new();
+        let mut queries = Vec::with_capacity(self.last.len().min(QUERY));
+        let mut ids = Vec::with_capacity(queries.capacity());
+        let mut flush = |ids: &mut Vec<&String>, queries: &mut Vec<ReviewInput>| -> Result<()> {
+            let values = self.runtime.query(queries)?;
+            ensure!(
+                values.len() == ids.len() && values.iter().all(|r| (0.0..=1.0).contains(r)),
+                "Previsão indisponível"
+            );
+            scores.extend(ids.drain(..).cloned().zip(values.into_iter().map(Value::from)));
+            queries.clear();
+            Ok(())
+        };
         for &(i, _) in self.last.values() {
             let a = &self.history[i];
             // Again follows the explicit one-minute step, even across midnight.
@@ -170,18 +210,15 @@ impl Engine {
             };
             queries.push(input(a, at, Some(a.at), self.zone, None));
             ids.push(&a.card);
+            if queries.len() == QUERY {
+                flush(&mut ids, &mut queries)?;
+            }
         }
-        let scores = if queries.is_empty() {
-            vec![]
-        } else {
-            self.runtime.query(&queries)?
-        };
-        ensure!(
-            scores.len() == ids.len() && scores.iter().all(|r| (0.0..=1.0).contains(r)),
-            "Previsão indisponível"
-        );
-        let result =
-            json!({"scores":ids.into_iter().zip(scores).collect::<BTreeMap<_,_>>(),"asOf":now});
+        if !queries.is_empty() {
+            flush(&mut ids, &mut queries)?;
+        }
+        let mut result = json!({"asOf":now});
+        result["scores"] = Value::Object(scores);
         self.cached = Some((minute, result.clone()));
         Ok(result)
     }
@@ -243,7 +280,8 @@ fn evaluate_for(
             || s.zone != zone
             || !events.starts_with(&s.history)
     }) {
-        let mut engine = Engine::new(zone, &path)?;
+        let available = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let mut engine = Engine::new(zone, &path, worker_count(events.len(), available))?;
         engine.checkpoint = checkpoint;
         *cache = Some(engine);
     }
@@ -318,15 +356,15 @@ mod tests {
             })
             .collect();
         let now = 8 * DAY;
-        let mut seed = Engine::new(0, &weights)?;
+        let mut seed = Engine::new(0, &weights, 2)?;
         let before = seed.score(events[..4].to_vec(), now, None)?;
         checkpoint::save(&seed.runtime, &file, &seed.history, 0)?;
         let run = |input: &[Answer], zone: i64, expected: usize| -> Result<Value> {
-            let mut restored = Engine::new(zone, &weights)?;
+            let mut restored = Engine::new(zone, &weights, 2)?;
             restored.checkpoint = Some(file.clone());
             let actual = restored.score(input.to_vec(), now, None)?;
             assert_eq!(restored.checkpoint_at, expected);
-            let mut fresh = Engine::new(zone, &weights)?;
+            let mut fresh = Engine::new(zone, &weights, 2)?;
             assert_eq!(actual, fresh.score(input.to_vec(), now, None)?);
             assert_eq!(
                 restored.score(input.to_vec(), now + 60000, Some("a"))?,
@@ -362,11 +400,57 @@ mod tests {
     }
 
     #[test]
+    fn worker_budget_bounds_parallel_replay() {
+        assert_eq!(worker_count(0, 16), 2);
+        assert_eq!(worker_count(100_000, 1), 1);
+        assert_eq!(worker_count(100_000, 2), 2);
+        assert_eq!(worker_count(100_000, 4), 3);
+        assert_eq!(worker_count(100_000, 64), 4);
+    }
+
+    #[test]
+    fn parallel_blocks_match_single_replay_and_future_answers() -> Result<()> {
+        let weights = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../.tools/rwkv-model")
+            .join(MODEL_FILE);
+        let zone = -3 * 3_600_000;
+        // Tied timestamps, cards recurring across local midnight, mixed decks,
+        // and an incomplete block both before and after an appended answer.
+        let events: Vec<_> = (0..155)
+            .map(|i| Answer {
+                card: format!("c{}", i % 41),
+                deck: format!("日本語::{}", i % 41 % 3),
+                at: DAY - zone - 1_000 + (i / 2) * 1_000,
+                grade: (1 + i % 4) as u8,
+                duration: 550 + i * 5,
+            })
+            .collect();
+        let now = DAY - zone + 80_000;
+        let mut serial = Engine::new(zone, &weights, 2)?;
+        let mut parallel = Engine::new(zone, &weights, 4)?;
+        for n in [138, 154, 155] {
+            let one = serial.score_in_blocks::<512, 512>(events[..n].to_vec(), now, None)?;
+            let split = parallel.score_in_blocks::<17, 11>(events[..n].to_vec(), now, None)?;
+            assert_eq!(one, split);
+            assert_eq!(serial.last, parallel.last);
+            assert!(serial.runtime.snapshot()? == parallel.runtime.snapshot()?);
+            for a in &events[n - 41..n] {
+                assert_eq!(split["scores"][&a.card].is_null(), a.grade == 1);
+            }
+            assert_eq!(
+                serial.score(events[..n].to_vec(), now + 1000, Some("c0"))?,
+                parallel.score(events[..n].to_vec(), now + 1000, Some("c0"))?
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rejects_missing_and_damaged_weights() -> Result<()> {
         let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        assert!(Engine::new(0, &file).is_err());
+        assert!(Engine::new(0, &file, 2).is_err());
         std::fs::write(&file, vec![0u8; 436391])?;
-        let result = Engine::new(0, &file);
+        let result = Engine::new(0, &file, 2);
         std::fs::remove_file(file)?;
         assert!(result.is_err());
         Ok(())

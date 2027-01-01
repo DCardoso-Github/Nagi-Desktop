@@ -1,5 +1,9 @@
 # Windows only. Requires the built frontend, Rust, Node with node:sqlite and WebView2.
-param([switch]$Benchmark, [switch]$Production)
+param(
+    [switch]$Benchmark,
+    [switch]$Production,
+    [ValidateSet(20000, 40000)][int]$CardCount = 20000
+)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $keys = @('NAGI_BENCH_ORIGIN', 'NAGI_TEST_HOME', 'NAGI_TEST_HIDDEN', 'TAURI_CONFIG', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS')
@@ -54,7 +58,7 @@ try {
         $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $folder $view
         $env:NAGI_BENCH_ORIGIN = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         $client = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $folder "$case.log")
-        if ($Benchmark) { node scripts/test-review-windows.mjs $case }
+        if ($Benchmark) { node scripts/test-review-windows.mjs $case $CardCount }
         else { node scripts/test-review-windows.mjs }
         if ($LASTEXITCODE) { throw "Falha no teste com perfil temporário em $folder." }
         if (!$client.HasExited) { Stop-Process -InputObject $client }

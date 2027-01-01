@@ -1,11 +1,13 @@
 import { Activity, useEffect, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { notifyError, type Card, type Data } from './core'
+import { unpackStatistics } from './reviewAnalysis'
 import { Modal } from './ui'
 
 type Result = {
   source: Data['reviews']
   scope: string
+  statistics: boolean
   reviews?: Data['reviews']
   error?: string
 }
@@ -16,11 +18,13 @@ export function FullHistory({
   db,
   cards,
   close,
+  statistics = false,
   children,
 }: {
   db: Data
   cards: Card[]
   close?: () => void
+  statistics?: boolean
   children: (complete: Data) => ReactNode
 }) {
   const [result, set] = useState<Result>()
@@ -34,23 +38,28 @@ export function FullHistory({
   useEffect(() => {
     if (!partial) return
     let live = true
-    set(previous => previous?.reviews && previous.scope === scope ? previous : undefined)
-    const payload = scope ? { ids: JSON.parse(scope) } : {}
-    void invoke<Data['reviews']>('browser_history', { payload })
+    set((previous) =>
+      previous?.reviews && previous.scope === scope && previous.statistics === statistics
+        ? previous
+        : undefined,
+    )
+    const payload = { statistics, ...(scope ? { ids: JSON.parse(scope) } : {}) }
+    void invoke<unknown>('browser_history', { payload })
       .then((reviews) => {
         if (!live) return
         if (!Array.isArray(reviews)) throw new Error('Histórico inválido.')
-        set({ source, scope, reviews })
+        set({ source, scope, statistics, reviews: statistics ? unpackStatistics(reviews) : reviews })
       })
       .catch((e) => {
-        if (live) set({ source, scope, error: notifyError(e) })
+        if (live) set({ source, scope, statistics, error: notifyError(e) })
       })
     return () => {
       live = false
     }
-  }, [partial, source, scope, retry])
+  }, [partial, source, scope, retry, statistics])
   if (!partial) return children(db)
-  const current = result?.source === source && result.scope === scope ? result : undefined
+  const matching = result?.scope === scope && result.statistics === statistics ? result : undefined
+  const current = matching?.source === source ? matching : undefined
 
   const status = current?.error ? (
     <div role="alert">
@@ -66,16 +75,19 @@ export function FullHistory({
   // while revalidating, and never reuse it for a different selection.
   return (
     <>
-      {result?.reviews && result.scope === scope && (
+      {matching?.reviews && (
         <Activity mode={current?.reviews ? 'visible' : 'hidden'}>
-          {children({ ...db, reviews: result.reviews, partialHistory: false })}
+          {children({ ...db, reviews: matching.reviews, partialHistory: false })}
         </Activity>
       )}
-      {!current?.reviews && (close ? (
-        <Modal title="Histórico de revisão" close={close}>
-          {status}
-        </Modal>
-      ) : status)}
+      {!current?.reviews &&
+        (close ? (
+          <Modal title="Histórico de revisão" close={close}>
+            {status}
+          </Modal>
+        ) : (
+          status
+        ))}
     </>
   )
 }

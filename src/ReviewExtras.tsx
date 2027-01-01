@@ -635,7 +635,7 @@ export function BrowserActions({
       )}
       {dialog === 'stats' && (
         <Modal title="Estatísticas da seleção" close={close} wide>
-          <FullHistory db={api.db} cards={cards}>{db => <ReviewInsights
+          <FullHistory db={api.db} cards={cards} statistics>{db => <ReviewInsights
             api={{...api,db}}
             cards={cards}
             openCards={(ids) => {
@@ -1028,16 +1028,16 @@ export function ReviewInsights({
     [kind, setKind] = useState(''),
     [frequency, setRank] = useState(0),
     [work, setWork] = useState('')
-  const [now, setNow] = useState(Date.now)
+  // The first render already uses the current time. Avoid a second pass
+  // over the full history on mount and when the source is refreshed.
+  const [tick, setTick] = useState(0)
+  const now = useMemo(() => Date.now(), [db.reviews, tick])
   useEffect(() => {
-    setNow(Date.now())
-  }, [db.reviews])
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60000)
+    const t = setInterval(() => setTick(n => n + 1), 60000)
     return () => clearInterval(t)
   }, [])
   const idsByWork = useMemo(
-    () => new Set(db.examples.filter((e) => e.work === work).map((e) => e.card)),
+    () => new Set(work ? db.examples.filter((e) => e.work === work).map((e) => e.card) : []),
     [db.examples, work],
   )
   const list = useMemo(
@@ -1060,11 +1060,16 @@ export function ReviewInsights({
     [list, db.reviews, days, now],
   )
   const effectiveDue = (c: Card) => Math.max(c.due, c.deferred || 0)
-  const due = list.filter((c) => !c.suspended && c.reps && effectiveDue(c) <= now)
-  const recall = list.filter((c) => c.reps && c.recall != null)
-  const failures = list
-    .filter((c) => (a.errors.get(c.id) || 0) > 1)
-    .sort((x, y) => a.errors.get(y.id)! - a.errors.get(x.id)!)
+  const due = useMemo(
+    () => list.filter((c) => !c.suspended && c.reps && effectiveDue(c) <= now).length,
+    [list, now],
+  )
+  const recall = tab === 2 ? list.filter((c) => c.reps && c.recall != null) : []
+  const failures = tab === 3
+    ? list
+        .filter((c) => (a.errors.get(c.id) || 0) > 1)
+        .sort((x, y) => a.errors.get(y.id)! - a.errors.get(x.id)!)
+    : []
   function bars(data: [string, number][], max = Math.max(...data.map((x) => x[1]), 1)) {
     return (
       <div className="ng-bars">
@@ -1213,7 +1218,7 @@ export function ReviewInsights({
           <h4>Agenda FSRS · próximos sete dias</h4>
           {bars(agenda)}
           <small>
-            {due.length} vencidos até agora. A agenda mostra datas programadas antes dos limites e do
+            {due} vencidos até agora. A agenda mostra datas programadas antes dos limites e do
             Instant. As análises usam a classificação e o baralho atuais.
           </small>
         </>

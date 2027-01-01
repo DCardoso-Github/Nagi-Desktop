@@ -28,7 +28,7 @@ use half::f16;
 use rayon::prelude::*;
 
 use super::super::slots::SlotStore;
-use super::super::{CARD_FEATURES, StatePrecision, add_scaled_in_place, det, dot_product, sigmoid};
+use super::super::{add_scaled_in_place, det, dot_product, sigmoid, StatePrecision, CARD_FEATURES};
 use super::weights::Weights;
 
 pub(super) const D: usize = 64;
@@ -99,6 +99,15 @@ struct Scratch {
     normed: Vec<f32>,
     wide: Vec<f32>,
     gathered: Vec<V>,
+}
+
+// The per-block kernels do not nest or use Rayon internally. Reuse one
+// work area per worker, with the same lifetime as its thread pool.
+fn with_scratch(f: impl FnOnce(&mut Scratch)) {
+    thread_local! {
+        static BUFFER: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::new());
+    }
+    BUFFER.with_borrow_mut(f)
 }
 
 impl Scratch {
@@ -235,6 +244,13 @@ impl Linear {
                 None => y.fill(0.0),
             }
         }
+        // Nagi: sm113 projects most rows onto exactly 64 outputs. Dispatch
+        // once per block and accumulate each output in the original order.
+        #[cfg(target_arch = "x86_64")]
+        if self.output == D && det::vector_kernels() {
+            // SAFETY: vector_kernels checked both AVX2 and FMA.
+            return unsafe { self.project_64(xs, ys) };
+        }
         for (column, weights) in self.weight_by_input.chunks_exact(self.output).enumerate() {
             for (x, y) in xs
                 .chunks_exact(self.input)
@@ -245,6 +261,23 @@ impl Linear {
                     add_scaled_in_place(y, weights, scale);
                 }
             }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2,fma")]
+    unsafe fn project_64(&self, xs: &[f32], ys: &mut [f32]) {
+        let columns = self.weight_by_input.as_chunks::<D>().0;
+        for (x, y) in xs.chunks_exact(self.input).zip(ys.as_chunks_mut::<D>().0) {
+            let mut acc = *y;
+            for (&scale, weights) in x.iter().zip(columns) {
+                if scale != 0.0 {
+                    for j in 0..D {
+                        acc[j] = weights[j].mul_add(scale, acc[j]);
+                    }
+                }
+            }
+            *y = acc;
         }
     }
 }
@@ -1220,16 +1253,16 @@ pub(super) fn run(
     let n = rows.keys.len();
     debug_assert_eq!(rows.features.len(), n * CARD_FEATURES);
     let mut x: Vec<V> = vec![[0.0; D]; n];
-    x.par_chunks_mut(BLOCK)
-        .enumerate()
-        .for_each_init(Scratch::new, |scratch, (block, x)| {
+    x.par_chunks_mut(BLOCK).enumerate().for_each(|(block, x)| {
+        with_scratch(|scratch| {
             let start = block * BLOCK * CARD_FEATURES;
             net.feature_mlp_rows(
                 &rows.features[start..start + x.len() * CARD_FEATURES],
                 x,
                 scratch,
             )
-        });
+        })
+    });
 
     let mut plans: Vec<StreamPlan> = (0..STREAMS)
         .into_par_iter()
@@ -1256,8 +1289,8 @@ pub(super) fn run(
             .par_chunks_mut(BLOCK)
             .zip(v0[stream].par_chunks_mut(BLOCK))
             .zip(xl.par_chunks(BLOCK).zip(xs.par_chunks(BLOCK)))
-            .for_each_init(Scratch::new, |scratch, ((p, v0), (xl, xs))| {
-                layer.time.prepare_rows(xl, xs, v0, p, scratch)
+            .for_each(|((p, v0), (xl, xs))| {
+                with_scratch(|scratch| layer.time.prepare_rows(xl, xs, v0, p, scratch))
             });
 
         // WKV recurrence: sequential per entity and head, parallel across them.
@@ -1268,16 +1301,18 @@ pub(super) fn run(
         x.par_chunks_mut(BLOCK)
             .zip(prepared.par_chunks(BLOCK))
             .enumerate()
-            .for_each_init(Scratch::new, |scratch, (block, (x, p))| {
-                let mut gathered = std::mem::take(&mut scratch.gathered);
-                for (offset, out) in gathered.iter_mut().take(x.len()).enumerate() {
-                    let pos = position[block * BLOCK + offset] as usize;
-                    for (h, wkv) in wkv.iter().enumerate() {
-                        out[h * K..(h + 1) * K].copy_from_slice(&wkv[pos]);
+            .for_each(|(block, (x, p))| {
+                with_scratch(|scratch| {
+                    let mut gathered = std::mem::take(&mut scratch.gathered);
+                    for (offset, out) in gathered.iter_mut().take(x.len()).enumerate() {
+                        let pos = position[block * BLOCK + offset] as usize;
+                        for (h, wkv) in wkv.iter().enumerate() {
+                            out[h * K..(h + 1) * K].copy_from_slice(&wkv[pos]);
+                        }
                     }
-                }
-                layer.time.finish_rows(x, &gathered[..x.len()], p, scratch);
-                scratch.gathered = gathered;
+                    layer.time.finish_rows(x, &gathered[..x.len()], p, scratch);
+                    scratch.gathered = gathered;
+                })
             });
 
         // Channel mixer, per block of rows; its shift is committed like the
@@ -1289,8 +1324,8 @@ pub(super) fn run(
             let xs = plan.shifts(layout, channel_at, &xl);
             x.par_chunks_mut(BLOCK)
                 .zip(xl.par_chunks(BLOCK).zip(xs.par_chunks(BLOCK)))
-                .for_each_init(Scratch::new, |scratch, (x, (xl, xs))| {
-                    channel.apply_rows(x, xl, xs, scratch)
+                .for_each(|(x, (xl, xs))| {
+                    with_scratch(|scratch| channel.apply_rows(x, xl, xs, scratch))
                 });
             plan.store_shift(layout, channel_at, &xl);
         }
@@ -1386,6 +1421,7 @@ fn scan(
     let order = &plan.order;
     let ranges = &plan.ranges;
     let stored = &plan.stored;
+    let last_commit = &plan.last_commit;
     tasks.into_par_iter().for_each(|(e, h, matrix, outputs)| {
         let mut s = [0.0f32; K * K];
         if stored[e] {
@@ -1397,7 +1433,11 @@ fn scan(
             step_head(&s, &prepared[row], h, &mut next, out);
             if commit[row] {
                 s = next;
-                layout.write_rows(&mut s, matrix);
+                // Only compact states round-trip through quantization at each
+                // commit. The f32 state in s is exact until the final commit.
+                if layout.precision != StatePrecision::F32 || last_commit[e] == row as u32 {
+                    layout.write_rows(&mut s, matrix);
+                }
             }
         }
     });
@@ -1433,6 +1473,32 @@ fn step_head(s: &[f32; K * K], p: &Prepared, h: usize, next: &mut [f32; K * K], 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projection_64_matches_column_order_bit_for_bit() {
+        // Exercise a partial block, bias, zero inputs and a non-multiple of 8.
+        let width = 67;
+        let value = |i: usize| ((i * 337 % 1009) as f32 - 504.0) / 179.0;
+        let weights = (0..width * D).map(value).collect();
+        let bias: Vec<_> = (0..D).map(value).collect();
+        let projection = Linear::new(D, width, weights, Some(bias.clone()));
+        let inputs: Vec<_> = (0..width * 7)
+            .map(|i| if i % 3 == 0 { -0.0 } else { value(i) })
+            .collect();
+        let mut result = vec![f32::NAN; D * 7];
+        projection.apply_rows(&inputs, &mut result);
+        for (x, y) in inputs.chunks_exact(width).zip(result.chunks_exact(D)) {
+            let mut expected = bias.clone();
+            for (&scale, w) in x.iter().zip(projection.weight_by_input.chunks_exact(D)) {
+                if scale != 0.0 {
+                    add_scaled_in_place(&mut expected, w, scale);
+                }
+            }
+            for (actual, original) in y.iter().zip(expected) {
+                assert_eq!(actual.to_bits(), original.to_bits());
+            }
+        }
+    }
 
     fn layout(precision: StatePrecision) -> Layout {
         Layout {

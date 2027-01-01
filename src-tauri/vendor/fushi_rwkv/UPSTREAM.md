@@ -192,3 +192,7 @@ RWKV_UPSTREAM_SHA=c639bcec696f2317f9bb9a736d433b9d6c0d9c56 \
 ## Nagi Desktop 0.34.1
 
 The Rust wrapper exposes the existing streaming snapshot reader and writer for Nagi’s bounded cache. The model, inference code, snapshot format and C ABI are unchanged.
+
+## Nagi Desktop — sm113 replay
+
+In `src/rwkv/small/model.rs`, the x86-64 AVX2/FMA path batches 64-output projections with the same fused operations and input order. The generic path is retained. Rayon workers reuse scratch buffers. Full-precision recurrent states are serialized only at the final commit of each block, while compact states still round on every commit. These changes preserve the model, weights, stored precision and snapshot format.

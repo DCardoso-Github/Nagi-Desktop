@@ -85,6 +85,16 @@ async function checkReview() {
   await cards.evaluate(() => window.dispatchEvent(new Event('focus')))
   await statsDeck.getByText('Mineração 2', { exact: true }).waitFor({ state: 'attached' })
   assert.equal(await statsDeck.inputValue(), 'Vocabulário')
+  const analysis = cards.locator('section.ng-analysis')
+  for (const [tab, heading] of [
+    ['Atividade', /Mediana/],
+    ['Diagnóstico', /Erros recorrentes/],
+    ['Algoritmos', /Previsões registradas antes da resposta/],
+  ]) {
+    await analysis.locator('.ng-tabs').getByText(tab, { exact: true }).click()
+    await analysis.getByText(heading).first().waitFor()
+    assert.equal(await statsDeck.inputValue(), 'Vocabulário')
+  }
   await cards.locator('.ng-tabs').getByText('Simulação', { exact: true }).click()
   await cards.getByRole('button', { name: 'Comparar', exact: true }).click()
   await cards
@@ -143,7 +153,7 @@ async function checkReview() {
 try {
   if (mode) {
     const {benchmark} = await import('./benchmark-review-windows.mjs')
-    await benchmark({main,context,db,root,mode})
+    await benchmark({ main, context, db, root, mode, cardCount: Number(process.argv[3] ?? 20000) })
   } else await checkReview()
 } catch (e) {
   for (const page of context.pages())

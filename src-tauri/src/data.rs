@@ -290,17 +290,29 @@ pub fn browser_history(c: &Connection, p: &Value) -> Result<String> {
         }
         _ => bail!("Seleção inválida."),
     };
-    let sql = format!(
-        "SELECT json_group_array(json_object(
-        'id',id,'card',card,'stamp',stamp,'grade',grade,'duration',duration,
-        'interval',interval,'due',due,'stability',stability,'difficulty',difficulty,
-        'fast',fast,'example',example,'skill',skill,'reviewMeta',reviewMeta))
-        FROM (SELECT r.*,e.example,s.skill,m.payload AS reviewMeta FROM reviews r
-            LEFT JOIN review_context m ON m.review=r.id
-            LEFT JOIN review_examples e ON r.id=e.review
-            LEFT JOIN review_skills s ON s.review=r.id
-            WHERE r.card NOT IN (SELECT card FROM card_trash){filter} ORDER BY r.stamp DESC,r.id DESC)"
-    );
+    // Statistics sort by timestamp and ID in analyze(). Skip presentation
+    // fields and their joins. Keep all previous answers and the exact context
+    // for retention, calibration and the simulation's historical comparison.
+    let sql = if p["statistics"] == true {
+        format!(
+            "SELECT json_group_array(json_array(
+                r.id,r.card,r.stamp,r.grade,r.duration,r.due,r.stability,m.payload))
+             FROM reviews r LEFT JOIN review_context m ON m.review=r.id
+             WHERE r.card NOT IN (SELECT card FROM card_trash){filter}"
+        )
+    } else {
+        format!(
+            "SELECT json_group_array(json_object(
+            'id',id,'card',card,'stamp',stamp,'grade',grade,'duration',duration,
+            'interval',interval,'due',due,'stability',stability,'difficulty',difficulty,
+            'fast',fast,'example',example,'skill',skill,'reviewMeta',reviewMeta))
+            FROM (SELECT r.*,e.example,s.skill,m.payload AS reviewMeta FROM reviews r
+                LEFT JOIN review_context m ON m.review=r.id
+                LEFT JOIN review_examples e ON r.id=e.review
+                LEFT JOIN review_skills s ON s.review=r.id
+                WHERE r.card NOT IN (SELECT card FROM card_trash){filter} ORDER BY r.stamp DESC,r.id DESC)"
+        )
+    };
     let mut stmt = c.prepare(&sql)?;
     let encoded: String = if filter.is_empty() {
         stmt.query_row([], |r| r.get(0))?

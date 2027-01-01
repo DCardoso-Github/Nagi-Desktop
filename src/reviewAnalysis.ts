@@ -1,5 +1,26 @@
 import type { Card, Data } from './core'
 export type Review = Data['reviews'][number]
+// Mirrors the statistics projection of browser_history. Both retention and
+// the retrospective simulation need the original schedule and full context.
+export function unpackStatistics(rows: unknown[]): Review[] {
+  return rows.map((row) => {
+    if (!Array.isArray(row) || row.length !== 8) throw new Error('Histórico estatístico inválido.')
+    const [id, card, stamp, grade, duration, due, stability, reviewMeta] = row
+    if (
+      typeof id !== 'string' ||
+      typeof card !== 'string' ||
+      typeof stamp !== 'number' ||
+      typeof grade !== 'number' ||
+      typeof duration !== 'number' ||
+      typeof due !== 'number' ||
+      typeof stability !== 'number' ||
+      (reviewMeta !== null && typeof reviewMeta !== 'string')
+    )
+      throw new Error('Histórico estatístico inválido.')
+    return { id, card, stamp, grade, duration, due, stability, reviewMeta: reviewMeta ?? undefined }
+  })
+}
+
 export type Context = {
   reconstructed?: boolean
   previousId?: string
@@ -91,9 +112,27 @@ export function scoreModels(pairs: Pair[]) {
 }
 export function analyze(cards: Card[], reviews: Review[], start: number, end: number) {
   const ids = new Set(cards.map((c) => c.id))
+  // Empty windows need no sorting or metadata decoding. Otherwise keep
+  // earlier reviews: the first valid review can precede the chosen window.
+  const rows =
+    start > 0 && !reviews.some((r) => r.stamp >= start && r.stamp <= end && ids.has(r.card))
+      ? []
+      : reviews
+  const dates = new Map<number, string>()
+  function localDay(stamp: number, offset?: number) {
+    // Resolve the historical offset for each instant, including DST changes.
+    const local = Math.trunc(stamp + (offset ?? -60 * new Date(stamp).getTimezoneOffset()) * 1000)
+    const index = Math.floor(local / 86400000)
+    let key = dates.get(index)
+    if (!key) {
+      key = new Date(local).toISOString().slice(0, 10)
+      dates.set(index, key)
+    }
+    return key
+  }
   const previousDays = new Map<string, string>()
   const latest = new Map<string, Review>(),
-    first = new Set<string>(),
+    first = new Map<string, Set<string>>(),
     events: Review[] = [],
     valid: Review[] = [],
     pairs: Pair[] = []
@@ -123,7 +162,7 @@ export function analyze(cards: Card[], reviews: Review[], start: number, end: nu
     desired = 0,
     targets = 0,
     eligible = 0
-  for (const r of reviews
+  for (const r of rows
     .filter(
       (r) =>
         ids.has(r.card) &&
@@ -139,20 +178,23 @@ export function analyze(cards: Card[], reviews: Review[], start: number, end: nu
     if (r.id) seen.add(r.id)
     const prev = latest.get(r.card),
       m = context(r),
-      day = dayKey(r.stamp, m?.offset)
+      day = localDay(r.stamp, m?.offset)
     latest.set(r.card, r)
     const last = m?.previous ?? prev?.stamp,
       prevDue = m?.previousDue ?? prev?.due
     const isNew = m?.new === true
-    const key = r.card + '|' + day
     const aligned = !!prev && prev.stamp === last && (!m?.previousId || prev.id === m.previousId)
-    const previousDay = aligned ? previousDays.get(r.card)! : last ? dayKey(last, m?.offset) : day
+    const previousDay = aligned ? previousDays.get(r.card)! : last ? localDay(last, m?.offset) : day
     previousDays.set(r.card, day)
     const interday = !!last && previousDay < day
     const known = !isNew && last != null && prevDue != null && prevDue > last
     const interval = known ? (prevDue! - last!) / 86400000 : 0
-    const qualifies = known && interday && interval >= 1 && !first.has(key)
-    if (qualifies) first.add(key)
+    const onDay = first.get(day)
+    const qualifies = known && interday && interval >= 1 && !onDay?.has(r.card)
+    if (qualifies) {
+      if (onDay) onDay.add(r.card)
+      else first.set(day, new Set([r.card]))
+    }
     if (r.stamp < start) continue
     events.push(r)
     buttons[r.grade - 1]++
@@ -223,6 +265,10 @@ export function analyze(cards: Card[], reviews: Review[], start: number, end: nu
       else pairs.push({ f: m.fsrs, w: m.rwkv, y: ok, id: r.card })
     }
   }
+  // Only the activity/simulation and algorithm tabs need these aggregates.
+  // Reuse each result if a tab is revisited without changing the filters.
+  let models: ReturnType<typeof scoreModels> | undefined
+  let typical: number | undefined
   const total = events.length,
     correct = total - buttons[0]
   return {
@@ -251,9 +297,13 @@ export function analyze(cards: Card[], reviews: Review[], start: number, end: nu
     targets,
     eligible,
     pairs,
-    models: scoreModels(pairs),
+    get models() {
+      return (models ??= scoreModels(pairs))
+    },
     ms: [...times.values()].reduce((s, x) => s + x, 0),
-    median: median(events.map((r) => r.duration || 0).filter((x) => x > 0)),
+    get median() {
+      return (typical ??= median(events.map((r) => r.duration || 0).filter((x) => x > 0)))
+    },
     distinct: times.size,
   }
 }

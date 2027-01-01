@@ -3,7 +3,7 @@ import { initial, type Card } from './core'
 import { browserSearch } from './browserSearch'
 import { orderNew, scheduled } from './deckOptions'
 import { normalizeStudy } from './studySync'
-import { analyze, scoreModels, dayKey } from './reviewAnalysis'
+import { analyze, scoreModels, dayKey, unpackStatistics } from './reviewAnalysis'
 import { readScope } from './ReviewExtras'
 const now = +new Date(2026, 10, 15, 13)
 const day = 86400000
@@ -138,6 +138,42 @@ describe('Retenção e avaliação', () => {
     expect(result({ ...meta, targetAt: now + 1 }).pairs.length).toBe(0)
     expect(result({ ...meta, rwkv: null }).pairs.length).toBe(0)
     expect(dayKey(Date.UTC(2026, 11, 31, 23), 7200)).toBe('2027-01-01')
+  })
+  it('preserva os dados das seis abas ao projetar a seleção e mudar o período', () => {
+    const meta = JSON.stringify({
+      previous: old().stamp, previousDue: now, previousId: '1', at: now, targetAt: now,
+      fsrs: 0.83, rwkv: 0.61, target: 90, model: 'fsrs7', instant: 'sm113-int8',
+      offset: 3600, new: false,
+    })
+    const full = [
+      { ...error, stability: 2.5, reviewMeta: meta },
+      { ...old(), duration: 300, stability: 1.5, reviewMeta: undefined },
+      { ...ok, stability: 2, reviewMeta: undefined },
+    ]
+    const projected = unpackStatistics(full.map((r) => [
+      r.id, r.card, r.stamp, r.grade, r.duration, r.due, r.stability, r.reviewMeta ?? null,
+    ]))
+    expect(projected).toEqual(full)
+    const report = analyze(cards, projected, now, now + day)
+    expect(report).toEqual(analyze(cards, [...full].reverse(), now, now + day))
+    expect(report.models).toBe(report.models)
+    expect(report.median).toBe(1100)
+    expect(report.pairs).toEqual([{ id: 'a', f: 0.83, w: 0.61, y: 0 }])
+    expect(report.valid).toHaveLength(1)
+    expect(analyze(cards, projected, now + day, now + 2 * day).total).toBe(0)
+    expect(analyze(cards, projected, 0, now + day).total).toBe(3)
+    expect(() => unpackStatistics([['incompleto']])).toThrow()
+    expect(() => unpackStatistics([['id', 'a', now, 3, 0, now, 1, {}]])).toThrow()
+  })
+  it('mantém os dias de cada resposta em mudanças de fuso e empates', () => {
+    const at = Date.UTC(2026, 11, 31, 23, 15)
+    const rows = [-10800, 7200, -10800].map((offset, i) => ({
+      id: String(i), card: 'a', stamp: at, grade: 3, due: at + day,
+      reviewMeta: JSON.stringify({ offset, previous: 0 }),
+    }))
+    const report = analyze(cards, rows.reverse(), 0, at)
+    expect(report.activity).toEqual(new Map([['2026-12-31', 2], ['2027-01-01', 1]]))
+    expect(report.events.map(r => r.id)).toEqual(['0', '1', '2'])
   })
   it('calcula log loss, RMSE e UM+ com diferenças de sinal e tamanho de grupo', () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({

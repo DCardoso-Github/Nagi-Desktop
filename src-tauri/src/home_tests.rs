@@ -162,6 +162,23 @@ fn progressive_views_preserve_totals_and_history() -> Result<()> {
             Ok(serde_json::from_str(&data::browser_history(&c, &p)?)?)
         };
         assert_eq!(history(json!({}))?, full["reviews"]);
+        // Compact statistics must have the same values as the complete
+        // history, including nulls, the original metadata and trash filters.
+        for scope in [json!({}), json!({"ids":["c3","c3","c2"]}), json!({"ids":[]})] {
+            let original = history(scope.clone())?;
+            let mut payload = scope;
+            payload["statistics"] = json!(true);
+            let projected = history(payload)?;
+            let mut actual = projected.as_array().unwrap().clone();
+            let mut expected: Vec<Value> = original.as_array().unwrap().iter().map(|r| {
+                json!([r["id"],r["card"],r["stamp"],r["grade"],r["duration"],
+                    r["due"],r["stability"],r["reviewMeta"]])
+            }).collect();
+            for rows in [&mut actual, &mut expected] {
+                rows.sort_by(|a,b| a[0].as_str().cmp(&b[0].as_str()));
+            }
+            assert_eq!(actual, expected);
+        }
         assert_eq!(history(json!({"ids":[]}))?, json!([]));
         assert!(history(json!({"ids":"c3"})).is_err());
         let subset = history(json!({"ids":["c3","c3","c2"]}))?;
