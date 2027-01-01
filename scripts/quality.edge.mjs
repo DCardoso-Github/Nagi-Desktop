@@ -412,6 +412,8 @@ export async function exerciseQuality(browser, url) {
   await btn('Abrir .apkg').waitFor()
   await shot('anki')
   await page.keyboard.press('Escape')
+  await expect(btn('Começar revisão')).toHaveCount(0)
+  await page.locator('[data-origin="deck:Imersão"]').click()
   await btn('Personalizar').click()
   await btn('Iniciar revisão').waitFor()
   await shot('sessao')

@@ -12,21 +12,23 @@ pub fn open(root: &Path) -> Result<Connection> {
     let version: i32 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     ensure!(version <= 8, "Coleção criada por uma versão mais recente");
     c.execute_batch("PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;")?;
+    let first_study_update = version == 8 && !c.table_exists(None,"card_study")?;
+    if version > 0 && (version < 8 || first_study_update) {
+        let label = if first_study_update { "das-revisoes" } else { "da-trilha" };
+        let copy = root.join(format!("study-antes-{label}-{}-{}.sqlite", stamp(), id()));
+        c.backup(
+            rusqlite::MAIN_DB,
+            &copy,
+            None::<fn(rusqlite::backup::Progress)>,
+        )?;
+        ensure!(
+            Connection::open(copy)?
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))?
+                == "ok",
+            "Não foi possível validar o backup."
+        );
+    }
     if version < 8 {
-        if version > 0 {
-            let copy = root.join(format!("study-antes-da-trilha-{}-{}.sqlite", stamp(), id()));
-            c.backup(
-                rusqlite::MAIN_DB,
-                &copy,
-                None::<fn(rusqlite::backup::Progress)>,
-            )?;
-            ensure!(
-                Connection::open(copy)?
-                    .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))?
-                    == "ok",
-                "Não foi possível validar o backup."
-            );
-        }
         let tx = c.unchecked_transaction()?;
         tx.execute_batch(include_str!("schema.sql"))?;
         tx.execute_batch(include_str!("library.sql"))?;
@@ -89,6 +91,7 @@ pub fn open(root: &Path) -> Result<Connection> {
           DELETE FROM generated_voice WHERE example=NEW.id;
         END;")?;
     collection_v2::activate(&c, root, version==8)?;
+    study_actions::init(&c)?;
     Ok(c)
 }
 pub(crate) fn dashboard_works(c: &Connection) -> Result<Value> {
@@ -106,9 +109,9 @@ pub(super) fn home_counts(c: &Connection, instant: &Value, now: i64) -> Result<(
     let mut stmt = c.prepare(
         "SELECT id, reps, due, last_review, deck FROM cards
          WHERE id NOT IN (SELECT card FROM card_trash)
-         AND NOT EXISTS (SELECT 1 FROM settings WHERE key='suspended:'||cards.id)"
+         AND NOT EXISTS (SELECT 1 FROM settings WHERE key='suspended:'||cards.id) AND NOT EXISTS(SELECT 1 FROM card_study WHERE card=cards.id AND deferred>?1)"
     )?;
-    let mut cursor = stmt.query([])?;
+    let mut cursor = stmt.query([now])?;
     let (mut due, mut fresh) = (0, 0);
     while let Some(row) = cursor.next()? {
         let key = row.get_ref(0)?.as_str()?;
@@ -171,10 +174,11 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
     let mut cards = rows(
         c,
         "SELECT c.*,EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended,(SELECT usage FROM learning_cards WHERE card=c.id LIMIT 1) usage,coalesce(t.labels,'') labels,x.related,x.memo,
+          s.override_level AS overrideLevel,s.flag,s.favorite,s.deferred,
           (SELECT active FROM example_sort WHERE card=c.id) exampleOrder,
           (SELECT previous FROM example_sort WHERE card=c.id) previousOrder,
           fmt.definition AS definitionRich,fmt.memo AS memoRich,(SELECT mode FROM anki_notes WHERE card=c.id LIMIT 1) anki
-         FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id LEFT JOIN card_format fmt ON fmt.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC",
+         FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id LEFT JOIN card_format fmt ON fmt.card=c.id LEFT JOIN card_study s ON s.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC",
         [],
     )?;
     let mut lookup=d.prepare("SELECT level FROM levels WHERE term=? AND (reading=? OR reading='') ORDER BY reading DESC LIMIT 1")?;
@@ -188,6 +192,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
         );
     }
     super::level::enrich(d,cards.as_array_mut().unwrap())?;
+    study_actions::enrich(cards.as_array_mut().unwrap());
     let snapshot = json!({
     "drafts":c.query_row("SELECT count(*) FROM import_drafts", [], |r|r.get::<_,i64>(0))?,
     "instant":review::queue(c),
@@ -200,7 +205,7 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
         (SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY coalesce((SELECT j.key FROM example_sort s,json_each(nullif(s.active,'')) j WHERE s.card=e.card AND j.value=e.id LIMIT 1),2147483647),e.created,e.rowid",[])?,
     "captures":rows(c,"SELECT object example, json_extract(payload,'$.session') session FROM changes WHERE kind='example' AND json_extract(payload,'$.session') IS NOT NULL ORDER BY stamp DESC LIMIT 300",[])?,
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
-    "reviews":rows(c,"SELECT r.*,e.example,s.skill FROM reviews r LEFT JOIN review_examples e ON r.id=e.review LEFT JOIN review_skills s ON s.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
+    "reviews":rows(c,"SELECT r.*,e.example,s.skill,m.payload AS reviewMeta FROM reviews r LEFT JOIN review_context m ON m.review=r.id LEFT JOIN review_examples e ON r.id=e.review LEFT JOIN review_skills s ON s.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
     "packages":dict::list(d)?,
     "removedPackages":rows(d,"SELECT title FROM removed_packages ORDER BY title",[])?,
     "imports":rows(d,"SELECT * FROM import_log ORDER BY stamp DESC",[])?,

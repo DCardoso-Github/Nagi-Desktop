@@ -135,11 +135,33 @@ fn estimate(
     Ok(Some(tier.min(hardest.unwrap_or(5))))
 }
 
+fn frequency(word:&str)->Option<u32>{
+    let nfkc = icu_normalizer::ComposingNormalizer::new_nfkc();
+    let normalized = nfkc.normalize(word.trim());
+    static RANKS:OnceLock<HashMap<&'static str,u32>>=OnceLock::new();
+    RANKS.get_or_init(||include_str!("../../src/frequency.tsv").lines().filter_map(|row|{
+        let (form,rank)=row.split_once('\t')?;
+        Some((form,rank.parse().ok()?))
+    }).collect()).get(normalized.as_ref()).copied()
+}
 pub fn enrich(db: &Connection, entries: &mut [Value]) -> Result<()> {
     let idx = reference();
     let mut estimates = HashMap::new();
     for row in entries {
-        if row["level"].as_str().is_some_and(|s| !s.is_empty()) {
+        if row["kind"]=="term" {
+            let raw = text(row,"term");
+            let reading = normalize(text(row,"reading"));
+            let word = normalize(raw);
+            let matches = reading.is_empty() || !idx.spelling.contains_key(&word)
+                || idx.words.contains_key(&(word,reading));
+            if matches && !text(row,"source").starts_with("JMnedict") {
+                row["frequency"]=json!(frequency(raw));
+            }
+        }
+        if matches!(row["overrideLevel"].as_str(),Some("N5"|"N4"|"N3"|"N2"|"N1")) {
+            row["level"]=row["overrideLevel"].clone();
+            row["levelSource"]=json!("manual");
+            row["levelEstimated"]=json!(false);
             continue;
         }
         let raw = text(row, "term");
@@ -160,6 +182,9 @@ pub fn enrich(db: &Connection, entries: &mut [Value]) -> Result<()> {
         };
         if let Some(n) = level {
             row["level"] = json!(format!("N{n}"));
+            row["levelSource"]=json!("reference");
+        } else if row["level"].as_str().is_some_and(|v|!v.is_empty()) {
+            row["levelSource"]=json!("dictionary");
         } else if kind == "term" && !text(row, "source").starts_with("JMnedict") && !word.is_empty()
         {
             let key = (raw.to_owned(), reading.clone());
@@ -173,6 +198,7 @@ pub fn enrich(db: &Connection, entries: &mut [Value]) -> Result<()> {
             if let Some(n) = level {
                 row["level"] = json!(format!("N{n}"));
                 row["levelEstimated"] = json!(true);
+                row["levelSource"]=json!("estimated");
             }
         }
     }
@@ -195,6 +221,13 @@ fn reference_and_estimates_are_distinct() -> Result<()> {
         {"term":"会う","reading":"べつ","kind":"term"}
     ]);
     enrich(&c, rows.as_array_mut().unwrap())?;
+    assert!(rows[0]["frequency"].as_u64().is_some());
+    assert!(rows[4]["frequency"].is_null() && rows[5]["frequency"].is_null());
+    assert_eq!(frequency("分かる"), frequency("わかる"));
+    assert_ne!(frequency("箸"),frequency("橋"));
+    assert_eq!(frequency("生"),None);
+    assert!(frequency("テレビ").is_some());
+    assert_eq!(frequency(" ﾃﾚﾋﾞ "), frequency("テレビ"));
     assert_eq!(rows[0]["level"], "N5");
     assert_eq!(rows[1]["level"], "N2");
     assert_eq!(rows[1]["levelEstimated"], true);

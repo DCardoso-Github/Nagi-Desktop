@@ -63,3 +63,13 @@ test('plans seven local days with a personal median, no rescheduling and no susp
   assert.equal(plan5.forecast(cards,times,now,4,true).goal,1)
   assert.equal(JSON.stringify(cards),before)
 })
+
+test('a agenda respeita adiamentos de novos e revisões sem alterar a data do FSRS',()=>{
+  const now=+new Date(2026,1,6,14)
+  const deferred=+new Date(2026,1,7)
+  const cards=[{reps:1,due:now-1000,deferred},{reps:0,due:0,deferred}]
+  const plan=plan5.forecast(cards,[],now,0,false,()=>true)
+  assert.equal(plan.fresh,0)
+  assert.deepEqual(plan.days.map(d=>d.reviews),[0,1,0,0,0,0,0])
+  assert.equal(cards[0].due,now-1000)
+})

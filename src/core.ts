@@ -58,6 +58,16 @@ export type Work = {
   notes?: string
 }
 export type Card = {
+  frequency?: number
+  overrideLevel?:string
+  levelSource?: 'manual'|'reference'|'dictionary'|'estimated'
+  flag?: string
+  favorite?: boolean
+  deferred?: number
+  recall?: number
+  s90?: number
+  curve?: number[]
+  fast?: number
   exampleOrder?: string | null
   previousOrder?: string | null
   definitionRich?: string | null
@@ -162,7 +172,7 @@ export type Data = {
   removedPackages?: { title:string }[]
   imports?: { file: string; result: string; total: number | null }[]
   packages: { title: string; entries: number; revision: string; enabled: number }[]
-  reviews: { id?: string; example?: string; card: string; stamp: number; grade: number; skill?: string|null; duration?: number }[]
+  reviews: { interval?:number; due?:number; stability?:number; difficulty?:number; s90?:number; fast?:number; reviewMeta?:string; id?: string; example?: string; card: string; stamp: number; grade: number; skill?: string|null; duration?: number }[]
   levels: { level: string; total: number }[]
   settings: { key: string; value: string }[]
 }

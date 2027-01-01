@@ -33,8 +33,7 @@ export function filtered(db: Data, r: Rules, now: number) {
       (!r.deck || deck?.has(c)) &&
       (!r.kind ||
         c.kind === r.kind ||
-        c.level === r.kind ||
-        ((!c.level || c.anki) && /^N[1-5]$/.test(r.kind) && tags(c.labels).includes(r.kind))) &&
+        c.level === r.kind) &&
       (!r.state || mastery(c) === r.state) &&
       (!r.work || examples.has(c.id)) &&
       (!r.tag || tags(c.labels).includes(r.tag)) &&

@@ -52,6 +52,8 @@ struct Manifest {
     cards: BTreeMap<String, Item>,
     examples: BTreeMap<String, Item>,
     reviews: Vec<Value>,
+    #[serde(default)]
+    cancelled: Vec<Value>,
     works: Vec<Value>,
     attachments: Vec<files::Asset>,
     dictionary: Option<String>,
@@ -256,7 +258,7 @@ fn sync(root: &Path, cfg: &mut Config, choice: &Value) -> Result<()> {
                 "Pacote incompleto. Aguarde o provedor terminar de baixar e tente novamente.",
             )?;
         ensure!(
-            remote.version == 1 && remote.vault == cfg.vault && remote.device == id,
+            matches!(remote.version,1|2) && remote.vault == cfg.vault && remote.device == id,
             "Origem incompatível."
         );
         stats.peers += 1;

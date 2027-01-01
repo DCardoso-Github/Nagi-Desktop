@@ -47,7 +47,10 @@ describe('Navegador e opções', () => {
       'dois',
     ])
     expect(ids(browserSearch(db, 'is:suspended', now))).toEqual(['seis'])
-    expect(ids(browserSearch(db, 'rated:1 level:N4', now))).toEqual(['tres', 'quatro'])
+    // A deck suffix is a search path, never evidence of a level.
+    expect(ids(browserSearch(db, 'rated:1 level:N4', now))).toEqual([])
+    expect(ids(browserSearch(db, 'rated:1 deck:"Meus cartões::N4"', now))).toEqual(['tres','quatro'])
+    expect(ids(browserSearch({...db,cards:cards.map(c=>({...c,level:'N4'}))}, 'rated:1 level:N4', now))).toEqual(['tres','quatro'])
   })
   it('respeita os limites por baralho, com revisões intercaladas e cartões suspensos fora da fila', () => {
     expect(

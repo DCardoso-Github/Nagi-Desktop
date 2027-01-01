@@ -1,3 +1,5 @@
+import {BrowserActions} from './ReviewExtras'
+import {optionsFor, orderNew} from './deckOptions'
 import { BrowserDivider } from './BrowserDivider'
 import './storyShelf.css'
 import { cardCitation } from './partPlan'
@@ -49,6 +51,7 @@ const columns = {
   created: 'Criado',
   reps: 'Revisões',
   kind: 'Tipo',
+  level:'JLPT',frequency:'Frequência',position:'Posição',s90:'S90 (dias)',difficulty:'Dificuldade',recall:'Lembrança',flag:'Sinalizador',favorite:'Favorito',
   last_review: 'Última revisão',
 }
 const actions = {
@@ -61,7 +64,8 @@ const actions = {
 }
 type Operation = keyof typeof actions
 type Column = keyof typeof columns
-const keys = Object.keys(columns) as Column[]
+const columnNames = Object.keys(columns) as Column[]
+const defaultColumns:Column[]=['term','reading','due','deck','frequency','created','reps','kind','last_review']
 const date = (n: number) => (n ? new Date(n).toLocaleDateString('pt-BR') : '—')
 const filterIcons:Record<string,typeof Tags> = {
   Hoje:CalendarDays,Estado:Activity,Baralhos:Layers3,Tipo:BookOpen,JLPT:GraduationCap,Etiquetas:Tags,Obras:Library,
@@ -104,10 +108,28 @@ export function CardBrowser({
       ]),
     [groups],
   )
-  const [query, set] = useState(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
-  useEffect(() => {
-    if (seed) set(seed.startsWith('deck:') ? 'deck:"' + seed.slice(5) + '"' : seed)
-  }, [seed])
+  const [query,set]=useState('')
+  const [scope,setScope]=useState<Set<string>|null>(null)
+  useEffect(()=>{
+    select(new Set());move(0);choose('')
+    if(seed.startsWith('ids:[')){
+      try{setScope(new Set(JSON.parse(seed.slice(4))));set('');return}catch{}
+    }
+    setScope(null)
+    set(seed.startsWith('deck:')?'deck:"'+seed.slice(5)+'"':seed)
+  },[seed])
+  const [configured,configure]=usePreference<Column[]>(db,'browser.columns',defaultColumns)
+  const keys=configured.filter(k=>columnNames.includes(k))
+  const [widths,resize]=usePreference<Partial<Record<Column,number>>>(db,'browser.widths',{})
+  const [favorites,star]=usePreference<string[]>(db,'browser.favorites',[])
+  function stretch(e:React.PointerEvent,k:Column){
+    e.preventDefault();e.stopPropagation()
+    const th=e.currentTarget.parentElement as HTMLElement
+    const width=th.offsetWidth,origin=e.clientX
+    const move=(p:PointerEvent)=>{const w=Math.min(640,Math.max(72,width+p.clientX-origin));th.style.width=w+'px';th.style.minWidth=w+'px'}
+    const stop=()=>{resize({...widths,[k]:th.offsetWidth});window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop)}
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',stop);window.addEventListener('pointercancel',stop)
+  }
   const source = citations.find(([,key]) => query===key || query.startsWith(key+' '))
   const text = source ? query.slice(source[1].length).trimStart() : query
   const q = useDeferredValue(query)
@@ -133,20 +155,32 @@ export function CardBrowser({
     choose('')
   })
   const scroll = useRef<HTMLDivElement>(null)
-  const [now] = useState(Date.now)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const update = () => setNow(Date.now())
+    const id = setInterval(update, 30000)
+    window.addEventListener('focus', update)
+    return () => {clearInterval(id);window.removeEventListener('focus',update)}
+  }, [])
   const tagList = useMemo(() => [...new Set(db.cards.flatMap((c) => tags(c.labels)))].sort(), [db])
-  const list = useMemo(() => browserSearch(db, q, now), [db, q, now])
+  const list=useMemo(()=>browserSearch(db,q,now).filter(c=>!scope||scope.has(c.id)),[db,q,now,scope])
+  const positions=useMemo(()=>{
+    const index=new Map<string,number>()
+    for(const [deck,items] of groups.groups)orderNew([...items].filter(c=>!c.reps&&!c.suspended&&(c.deferred||0)<=now),optionsFor(db,deck),now).forEach((c,i)=>index.set(c.id,i+1))
+    return index
+  },[groups,db,now])
+  const sortValue=(c:Card,k:Column)=>k==='position'?positions.get(c.id):c[k]
   const rows = useMemo(() => {
     const compare = new Intl.Collator('ja', { numeric: true })
     return groupTerms(list, grouped).sort(([a], [b]) => {
-      const x = a[sort],
-        y = b[sort]
+      const x=sortValue(a,sort),y=sortValue(b,sort)
+      if(x==null||y==null)return Number(x==null)-Number(y==null)
       return (
         (desc ? -1 : 1) *
         (typeof x === 'number' && typeof y === 'number' ? x - y : compare.compare(String(x), String(y)))
       )
     })
-  }, [list, sort, desc, grouped])
+  }, [list, sort, desc, grouped, positions])
   const start = Math.min(offset, Math.max(0, Math.floor((rows.length - 1) / size) * size))
   const page = rows.slice(start, start + size)
   const active = page.find((g) => g[0].id === focus) || page[0]
@@ -256,6 +290,14 @@ export function CardBrowser({
           ? 'A revisar'
           : date(c.due)
   const display = (c: Card, k: Column) =>
+    k==='position'? String(positions.get(c.id)??'—') :
+    k==='favorite'? (c.favorite?'★':'') :
+    k==='flag'? ({red:'🔴',green:'🟢',blue:'🔵',yellow:'🟡',purple:'🟣'} as Record<string,string>)[c.flag||'']||'':
+    k==='recall'?c.recall==null?'—':Math.round(100*c.recall)+'%':
+    k==='level'?(c.levelEstimated?'≈':'')+(c.level||'—'):
+    k==='frequency'?c.frequency?'#'+num(c.frequency):'—':
+    k==='difficulty'||k==='s90'? c[k]==null?'—':c[k]!.toFixed(2):
+    k==='due'&&(c.deferred||0)>now?'Adiado':
     k === 'due'
       ? status(c)
       : k === 'kind'
@@ -396,7 +438,7 @@ export function CardBrowser({
             {!!saved.length &&
               filters(
                 'Pesquisas salvas',
-                saved.map((s) => {
+                [...saved].sort((a,b)=>Number(favorites.includes(b))-Number(favorites.includes(a))).map((s) => {
                   const work = citations.find(([,key])=>s===key || s.startsWith(key+' '))
                   return [work ? work[0]+s.slice(work[1].length) : s, s]
                 }),
@@ -459,6 +501,11 @@ export function CardBrowser({
         {filtersVisible && <BrowserDivider side="filters"/>}
         <section className="browser-results">
           <div className="browser-summary">
+            <BrowserActions api={api} cards={selected.length?selected:list} current={card} review={review}
+              filter={t=>{setScope(null);search(t)}} selectIds={ids=>{setScope(new Set(ids));search('')}} columns={columns} visible={keys}
+              configure={v=>configure(v as Column[])} fav={favorites.includes(query)} query={query}
+              toggleFav={()=>{if(!saved.includes(query))save([query,...saved]);star(favorites.includes(query)?favorites.filter(x=>x!==query):[query,...favorites])}}/>
+            {scope&&<button className="textbtn" onClick={()=>{setScope(null);search('')}}>Recorte ×</button>}
             {selected.length ? (
               <>
                 <button className="textbtn" onClick={() => select(new Set())}>
@@ -517,7 +564,7 @@ export function CardBrowser({
               )
             }}
           >
-            <table>
+            <table className="ng-grid" style={{tableLayout:'fixed',width:48+keys.reduce((sum,k)=>sum+(widths[k]||(k==='term'?210:145)),0)}}>
               <thead>
                 <tr>
                   <th>
@@ -530,7 +577,7 @@ export function CardBrowser({
                     />
                   </th>
                   {keys.map((k) => (
-                    <th key={k} aria-sort={sort === k ? (desc ? 'descending' : 'ascending') : 'none'}>
+                    <th key={k} style={{width:widths[k]||(k==='term'?210:145),minWidth:widths[k]||(k==='term'?210:145)}} aria-sort={sort === k ? (desc ? 'descending' : 'ascending') : 'none'}>
                       <button
                         onClick={() => {
                           order(k)
@@ -541,6 +588,7 @@ export function CardBrowser({
                         {columns[k]}
                         {sort === k && (desc ? <ArrowDown /> : <ArrowUp />)}
                       </button>
+                      <span role="separator" aria-label={'Redimensionar '+columns[k]} className="ng-resizer" onPointerDown={e=>stretch(e,k)}/>
                     </th>
                   ))}
                 </tr>

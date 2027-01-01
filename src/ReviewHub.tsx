@@ -1,3 +1,4 @@
+import frequencyCredits from '../THIRD_PARTY/Shiberu-2026.txt?raw'
 import { deckStats } from './deckStats.js'
 import { queueTitle } from './studySession'
 import { Exchange } from './Exchange'
@@ -40,7 +41,7 @@ import { Modal, type Services } from './ui'
 import { movePreferences, usePreference } from './preferences'
 
 import { openMenu } from './ContextMenu'
-import { scheduled, optionsFor, type DeckOptions } from './deckOptions'
+import { dailyUsage, scheduled, optionsFor, orderNew, type DeckOptions } from './deckOptions'
 import { defaultTiming, parentDeck, timingSource } from './deckTiming'
 import { forecast } from './studyPlan'
 import './deckTiming.css'
@@ -130,11 +131,12 @@ function Options({
   const [options, change] = useState(() => ({
     ...optionsFor(db, deck), timing: deck ? stored?.timing : undefined,
   }))
+  const newPreview=useMemo(()=>deck?orderNew(db.cards.filter(c=>c.deck===deck&&!c.reps&&!c.suspended&&(c.deferred??0)<=Date.now()),options,Date.now()):[],[db,deck,options])
   const parent = timingSource(parentDeck(deck))
   const inherited = parent?.timing ?? defaultTiming(db)
   const timing = options.timing ?? inherited
   return (
-    <Modal wide title={deck ? 'Opções de ' + deck : 'Opções de todos os baralhos'} close={close}>
+    <Modal wide title={deck ? 'Opções de ' + deck : 'Padrões dos baralhos'} close={close}>
       <form
         className="stack deck-tuning deck-preferences"
         onSubmit={(e) => {
@@ -205,21 +207,23 @@ function Options({
                 <option value="mix">Intercalar</option>
               </select>
             </label>
-            <label>
-              Cartões novos
-              <select
-                value={options.newOrder || 'old'}
-                onChange={(e) =>
-                  change({ ...options, newOrder: e.target.value as DeckOptions['newOrder'] })
-                }
-              >
-                <option value="old">Mais antigos primeiro</option>
-                <option value="recent">Mais recentes primeiro</option>
-                <option value="shuffle">Aleatória por dia</option>
-              </select>
-            </label>
-          </div>
-          <div className="deck-pair">
+            {(['newOrder','newTie'] as const).map((key)=>{
+              const first=key==='newOrder', dir=first?'newReverse':'tieReverse'
+              const val=options[key] || (first?'old':'')
+              return <label key={key}>{first?'Cartões novos':'Desempate'}
+                <select value={val} onChange={e=>change({...options,[key]:e.target.value||undefined,[dir]:false,...(first&&options.newTie===e.target.value?{newTie:undefined}:{})})}>
+                  {!first&&<option value="">Sem desempate</option>}
+                  {Object.entries({jlpt:'JLPT · N5 a N1',frequency:'Mais frequentes primeiro',old:'Mais antigos primeiro',recent:'Mais recentes primeiro',shuffle:'Aleatória por dia'}).filter(([k])=>first||k!==(options.newOrder||'old')).map(([k,name])=><option key={k} value={k}>{name}</option>)}
+                </select>
+                {(val==='jlpt'||val==='frequency')&&<span><input type="checkbox" checked={!!options[dir]} onChange={e=>change({...options,[dir]:e.target.checked})}/> Inverter sentido</span>}
+              </label>
+            })}
+            {deck&&<div className="nagi-preview"><b>Ordem dos novos antes dos limites</b><p>{newPreview.slice(0,5).map(c=>c.term).join(' → ')||'Nenhum novo disponível'}</p><small>{newPreview.filter(c=>c.level).length} com nível · {newPreview.filter(c=>c.frequency).length} com frequência · {newPreview.length} novos</small></div>}
+            <details className="ng-credits">
+              <summary>Como funciona a frequência</summary>
+              <p>Usamos a lista Shiberu 2026, adaptada para o Nagi. A posição 1 é a mais frequente. Grafias associadas compartilham a posição. Casos sem correspondência segura ficam no fim do grupo.</p>
+              <pre>{frequencyCredits}</pre>
+            </details>
             <label>
               Prioridade das revisões
               <select
@@ -424,8 +428,11 @@ export function ReviewHub({ api, now, go, start, paused, resume, selection }: {
   const blocked = !breakdown.some(Boolean) && cards.some(c=>eligible(c,db.instant,now))
   const pending = breakdown.reduce((a, b) => a + b, 0)
   const summary = useMemo(()=>deckStats(cards,db.reviews,now),[db,deck,now])
+  const usage=useMemo(()=>deck?dailyUsage(db,now).totals.get(deck):undefined,[db,deck,now])
+  const beforeLimits=useMemo(()=>deck?cards.filter(c=>eligible(c,db.instant,now)).length:0,[db,deck,now])
+  const slots=(limit?:number,n=0)=>limit?num(Math.max(0,limit-n)):'sem limite'
   const answers = summary.today
-  const limit = opts.limit
+  const limit = deck ? opts.limit : 0
   const count = limit ? Math.min(limit, pending) : pending
   const ids=useMemo(()=>new Set(cards.map(c=>c.id)),[db,deck])
   const estimate = useMemo(() => sessionEstimate(deck ? db.reviews.filter(r=>ids.has(r.card)) : db.reviews, now, count), [db, deck, now, count])
@@ -454,16 +461,16 @@ export function ReviewHub({ api, now, go, start, paused, resume, selection }: {
       <div className="review-day ng-day">
         <section>
           <div className="ng-kicker"><BookOpenCheck /> Sessão de hoje <span>·</span> {num(answers)} {answers===1?'resposta':'respostas'}</div>
-          <h2>{deck ? deck.replaceAll('::',' › ') : db.cards.length ? 'Todos os baralhos' : 'Seu primeiro baralho'}</h2>
+          <h2>{deck ? deck.replaceAll('::',' › ') : db.cards.length ? 'Escolha um baralho' : 'Seu primeiro baralho'}</h2>
           <p aria-live="polite">{[queueTitle(cards.length,blocked,pending),count < pending && num(count)+' nesta sessão',estimate].filter(Boolean).join(' · ')}</p>
           <div className="line wrap">
             {paused && (!deck || deck===paused.deck) &&
               <button className="primary ng-resume" data-ng-default="" onClick={resume} title={paused.deck}>
                 <RotateCcw/> Retomar <span>{paused.deck.replaceAll('::',' › ')}</span>
               </button>}
-            {count > 0 && <button className="primary" data-ng-default="" onClick={()=>start(deck)}><Play/> Começar revisão</button>}
+            {deck && count > 0 && <button className="primary" data-ng-default="" onClick={()=>start(deck)}><Play/> Começar revisão</button>}
             {!cards.length ? <button className="secondary" onClick={()=>showImport(true)}><ArrowDownToLine/> Importar cartões</button> :
-              <button className="secondary" onClick={() => go('Revisão', deck?'deck:'+deck:'all')}><ListFilter /> Personalizar</button>}
+              deck && <button className="secondary" onClick={() => go('Revisão', 'deck:'+deck)}><ListFilter /> Personalizar</button>}
             {deck && <button className="secondary" onClick={()=>edit(deck)}><Settings2/> Opções</button>}
           </div>
         </section>
@@ -482,6 +489,8 @@ export function ReviewHub({ api, now, go, start, paused, resume, selection }: {
           </div>
           <dl>{['Novos','Aprendendo','Jovens','Maduros','Suspensos'].map((label,i)=>
             <div key={label}><dt>{label}</dt><dd>{num(summary.counts[i])}</dd></div>)}</dl>
+          <p>{num(beforeLimits)} disponíveis antes dos limites · {num(count)} nesta sessão</p>
+          <p>Vagas restantes hoje · Novos {slots(opts.newDaily,usage?.fresh)} · Revisões {slots(opts.reviewDaily,usage?.due)}</p>
           <small>Maduros têm intervalo de pelo menos 21 dias. A fila de hoje considera os limites do baralho.</small>
           <footer><b>Últimos 30 dias</b><span>{summary.answers ? num(summary.correct)+' de '+num(summary.answers)+' respostas corretas · '+Math.round(100*summary.correct/summary.answers)+'%' : 'Sem respostas no período'}</span></footer>
         </article>

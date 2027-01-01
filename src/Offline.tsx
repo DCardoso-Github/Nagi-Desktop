@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Smartphone, ArrowDownToLine, FileOutput } from 'lucide-react'
 import { open, save } from '@tauri-apps/plugin-dialog'
+import { defaultTiming, timingSource } from './deckTiming'
 import { type Card, call, notifyError } from './core'
 import { Modal, type Services } from './ui'
 
@@ -21,7 +22,10 @@ export function Offline({ api, queue }: { api: Services; queue: Card[] }) {
         })
         if (!path) return
         const cards = queue.slice(0, count).map((x) => x.id)
-        await call('mobilePack', { path, cards, media })
+        const deck = queue[0].deck
+        const timing = timingSource(deck)?.timing ?? defaultTiming(api.db)
+        const last = Object.fromEntries(queue.slice(0, count).map((c) => [c.id, c.last_review]))
+        await call('mobilePack', { path, cards, media, deck, timing, last })
         report(
           'Arquivo criado com ' +
             cards.length +
@@ -35,17 +39,21 @@ export function Offline({ api, queue }: { api: Services; queue: Card[] }) {
           ],
         })
         if (!path) return
-        const r = await call<{ applied: number; repeated: number; created?: number }>('mobileVotes', {
-          path,
-          newCards,
-        })
+        const r = await call<{ applied: number; repeated: number; removed?: number; created?: number }>(
+          'mobileVotes',
+          {
+            path,
+            newCards,
+          },
+        )
         await api.refresh()
         report(
           (newCards ? 'Cartões criados · ' + r.created + '  |  ' : '') +
             'Respostas aplicadas · ' +
             r.applied +
             '  |  Já recebidas · ' +
-            r.repeated,
+            r.repeated +
+            (r.removed ? '  |  Desfeitas · ' + r.removed : ''),
         )
       }
     } catch (e) {

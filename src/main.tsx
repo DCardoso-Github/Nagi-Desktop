@@ -1,3 +1,6 @@
+import {context as reviewContext} from './reviewAnalysis'
+import { ReviewMenu, ReviewInsights, readScope, reviewRoute } from './ReviewExtras'
+import './reviewExtras.css'
 import {Playlists} from './Playlists'
 import { observeVideos, recoverVideoEndings } from './ChapterControls'
 import {CloudSync,useCloudSync} from './CloudSync'
@@ -883,7 +886,7 @@ function SearchBox({ value, set, hint }: { value: string; set: (s: string) => vo
 }
 type StudyCheckpoint = {
   id:string; reps:number; deck:string; time:number; back:boolean
-  seed:string; rules:Rules; done:number; totals:Totals; quick:boolean
+  seed:string; rules:Rules; done:number; totals:Totals; quick:boolean; session?:string; ids?:Set<string>
 }
 
 function Browse({
@@ -918,11 +921,15 @@ function Browse({
   const [fixed, pinDrawer] = usePreference(db, review ? 'review-pin' : 'deck-pin', false)
   const [lookup, showLookup] = useState(false)
   const [writing, writeKanji] = useState<boolean>()
+  const scope=React.useMemo(()=>readScope(seed),[seed])
+  const [session,newSession]=useState(()=>restore?.session||crypto.randomUUID())
+  const [lockedIds,lockIds]=useState<Set<string>|undefined>(()=>restore?.ids||scope?.ids)
+  const [reinforce,setReinforce]=useState<Set<string>>()
   const fromCard = seed.startsWith('card:') ? seed.slice(5) : ''
   const fromWork = seed.startsWith('work:') ? seed.slice(5) : ''
-  const fromDeck = /^(deck|start):/.test(seed) ? seed.slice(seed.indexOf(':') + 1) : ''
+  const fromDeck = scope?.deck || (fromCard ? db.cards.find(c=>c.id===fromCard)?.deck : /^(deck|start):/.test(seed) ? seed.slice(seed.indexOf(':') + 1) : '') || ''
   const [q, type] = useState(
-      restore?.rules.q ?? (fromCard || fromWork || fromDeck || (review && seed === 'all') || seed === 'new-only' ? '' : seed),
+      restore?.rules.q ?? (scope || fromCard || fromWork || fromDeck || (review && seed === 'all') || seed === 'new-only' ? '' : seed),
     ),
     [deck, filter] = useState(restore?.rules.deck ?? fromDeck),
     [kind, category] = useState(restore?.rules.kind ?? ''),
@@ -942,7 +949,7 @@ function Browse({
   const [timeNow, tick] = useState(Date.now())
   const [tag, tagBy] = useState(restore?.rules.tag ?? ''),
     [mistakes, errors] = useState(restore?.rules.mistakes ?? false)
-  const [practice, free] = useState(false),
+  const [practice, free] = useState(scope?.mode==='practice'),
     [hits, score] = useState(0)
   const rules = { deck, kind, state, work, tag, mistakes, q }
   const change = (s: Rules) => {
@@ -954,21 +961,21 @@ function Browse({
     errors(s.mistakes)
     type(s.q)
   }
-  const list = React.useMemo(
-    () =>
-      filtered(db, { deck, kind, state, work, tag, mistakes, q }, timeNow).filter(
-        (c) => !c.suspended && (!fromCard || c.id === fromCard),
-      ),
-    [db, deck, kind, state, work, tag, mistakes, q, timeNow],
-  )
+  const subset=focus ? (reinforce||lockedIds) : scope?.ids
+  const list=React.useMemo(()=>{
+    const items=subset ? db.cards.filter(c=>subset.has(c.id)) : filtered(db,{deck,kind,state,work,tag,mistakes,q},timeNow)
+    return items.filter(c=>!c.suspended && (!fromCard||c.id===fromCard) && (!deck || c.deck===deck))
+  },[db,deck,kind,state,work,tag,mistakes,q,timeNow,subset,fromCard])
+  const validDeck=!!deck && deckGroups(db).groups.has(deck)
+  const chooseDeck=!validDeck && !practice
   const scheduledCards = React.useMemo(
-    () => scheduled(db, list, timeNow, opts),
-    [db, list, timeNow, deck],
+    () => validDeck ? scheduled(db, list, timeNow, opts) : [],
+    [db, list, timeNow, deck, validDeck],
   )
   const resumed = React.useMemo(() => resumeQueue(scheduledCards,savedPosition,timeNow),[scheduledCards,savedPosition,timeNow])
   const available = focus && practice ? list.slice(done) : resumed ?? scheduledCards
   const queue =
-    opts.limit && review ? available.slice(0, Math.max(0, opts.limit - (focus ? done : 0))) : available
+    opts.limit && review && !practice ? available.slice(0, Math.max(0, opts.limit - (focus ? done : 0))) : available
   const item = queue[0]
   const groups = deckGroups(db)
   const examples = item ? groups.examples(item, deck, work) : []
@@ -979,14 +986,38 @@ function Browse({
     (item?.anki === 'writing' || item?.deck.startsWith('Escrita ·'))
   const start = useRef(Date.now()),
     op = useRef(crypto.randomUUID())
+  const runHistory=React.useMemo(()=>db.reviews.filter(r=>r.reviewMeta?.includes(session)&&reviewContext(r)?.session===session),[db.reviews,session])
+  const failed=React.useMemo(()=>new Set(runHistory.filter(r=>r.grade===1).map(r=>r.card)),[runHistory])
+  const [more,showMore]=useState(false)
+  const [hidden,setHidden]=useState(document.hidden)
+  useEffect(()=>{
+    const changed=()=>setHidden(document.hidden)
+    document.addEventListener('visibilitychange',changed)
+    return ()=>document.removeEventListener('visibilitychange',changed)
+  },[])
+  async function undoLast(){
+    const prev=runHistory[0]
+    if(!prev?.id||sending.current||practice) return
+    sending.current=true;lock(true)
+    try{
+      await call('undoReview',{card:prev.card,id:prev.id,session,deck})
+      await refresh()
+      count(n=>Math.max(0,n-1))
+      setTotals(runHistory.slice(1).reduce<Totals>((all,r)=>recordResult(all,deck,r.grade),new Map()))
+      const old=db.cards.find(c=>c.id===prev.card)
+      if(old)clearPosition({id:old.id,deck,reps:old.reps-1,time:Date.now(),back:true,seed,rules,done:Math.max(0,done-1),totals,quick,session,ids:lockedIds})
+      tick(Date.now());flip(true)
+    }catch(e){msg(notifyError(e))}finally{sending.current=false;lock(false)}
+  }
   useEffect(() => {
     const t = setInterval(() => {
-      if (!focus || !item) tick(Date.now())
+      if (!focus || !item || new Date(timeNow).toDateString()!==new Date().toDateString()) tick(Date.now())
     }, 5000)
     return () => clearInterval(t)
-  }, [item?.id, focus])
+  }, [item?.id, focus, timeNow])
   React.useLayoutEffect(() => {
     if (focus) window.scrollTo(0, 0)
+    showMore(false)
     flip(!!item && !!resumed && !!savedPosition?.back)
     preview([])
     start.current = Date.now()
@@ -1009,27 +1040,27 @@ function Browse({
         alive = false
       }
     }
-  }, [item?.id, review, focus, practice])
+  }, [item?.id, item?.reps, review, focus, practice])
   useEffect(()=>{
     if (!focus || practice) return
     if (item) {
       checkpoint.current = { id:item.id, deck:item.deck, reps:item.reps, time:Date.now(),
-        seed, rules, done, totals, back, quick }
+        seed, rules, done, totals, back, quick, session, ids:lockedIds }
     } else {
       checkpoint.current = undefined
       if (quick && !done) empty()
     }
   },[focus,practice,item?.id,item?.reps,back,done,totals])
   useEffect(() => {
-    if ((!entry && !lookup) || !focus || !review) return
+    if ((!entry && !lookup && !more && !hidden) || !focus || !review) return
     const opened = Date.now(),
       reviewId = op.current
     return () => {
       if (op.current === reviewId) start.current += Date.now() - opened
     }
-  }, [entry, focus, review, lookup])
+  }, [entry, focus, review, lookup, more, hidden, item?.id, item?.reps])
   async function rate(grade: number) {
-    if (sending.current || !focus || !back) return
+    if (sending.current || !focus || !back || more || lookup || !!entry || hidden) return
     sending.current = true
     lock(true)
     try {
@@ -1042,7 +1073,7 @@ function Browse({
       const duration = Date.now() - start.current
       const skill = grade === 1 ? await askSkill(item.term) : ''
       const saved = await call<SavedGrade | { repeat: true }>('grade', {
-        grade, skill,
+        grade, skill, session, deck, last:item.last_review,
         timing: timingSource(item.deck)?.timing,
         card: item.id,
         id: op.current,
@@ -1071,7 +1102,7 @@ function Browse({
       if (
         !review ||
         !focus ||
-        (!item && e.key!=='Escape') ||
+        (!item && e.key!=='Escape' && !((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z')) ||
         e.isComposing || e.defaultPrevented ||
         lookup ||
         document.querySelector('[role=dialog],[role=menu],.card-frame.customizing') ||
@@ -1080,6 +1111,7 @@ function Browse({
         e.repeat
       )
         return
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!practice){e.preventDefault();void undoLast();return}
       if (e.key === 'Escape' && !busy && !e.defaultPrevented) {
         e.preventDefault()
         enter(false)
@@ -1142,7 +1174,7 @@ function Browse({
                           writeKanji(undefined)
                         }}
                       >
-                        <option value="">Todos os baralhos</option>
+                        <option value="" disabled>Escolha um baralho</option>
                         {groups.names.map((d) => (
                           <option key={d}>{d}</option>
                         ))}
@@ -1230,8 +1262,14 @@ function Browse({
       {review && !focus && q && <p>Filtro de texto · {q}</p>}
       {review && !focus && (
         <div className="panel setup session-start">
-          <div className="session-name"><BookMarked /> {deck.replaceAll('::', ' › ') || 'Todos os baralhos'}</div>
-          <h2>
+          <div className="session-name"><BookMarked /> {deck.replaceAll('::', ' › ') || (practice?'Treino da seleção':'Escolha um baralho')}</div>
+          {chooseDeck&&<div className="ng-deck-choice">{groups.names.map(name=>{
+            const cards=list.filter(c=>c.deck===name)
+            if(!cards.length)return null
+            const n=scheduled(db,cards,timeNow,optionsFor(db,name)).length
+            return <button className="secondary" key={name} onClick={()=>filter(name)}>{name.replaceAll('::',' › ')} · {n} disponíveis</button>
+          })}</div>}
+          {!chooseDeck&&<><h2>
             {queue.length
               ? num(queue.length) + (queue.length === 1 ? ' cartão disponível' : ' cartões disponíveis')
               : queueTitle(list.length,list.some(c=>eligible(c,db.instant,timeNow)),0)}
@@ -1249,13 +1287,16 @@ function Browse({
                     })
                   : 'Nenhum cartão pendente nesta seleção.'}
           </p>}
-          {queue.length > 0 && (
+          {queue.length > 0 && validDeck && (
             <button
               className="primary"
               onClick={() => {
                 count(0)
                 setTotals(new Map())
                 clearPosition(undefined)
+                newSession(crypto.randomUUID())
+                lockIds(new Set(list.map(c=>c.id)))
+                setReinforce(undefined)
                 free(false)
                 enter(true)
               }}
@@ -1272,6 +1313,8 @@ function Browse({
                 setTotals(new Map())
                 clearPosition(undefined)
                 score(0)
+                setReinforce(undefined)
+                lockIds(new Set(list.map(c=>c.id)))
                 free(true)
                 enter(true)
               }}
@@ -1279,7 +1322,7 @@ function Browse({
               Revisar sem alterar a agenda · {list.length}
             </button>
           )}
-          <Offline api={api} queue={queue} />
+          {validDeck&&<Offline api={api} queue={queue} />} </>}
           <small>
             {db.instant ? 'RWKV-Instant + FSRS-7' : 'FSRS-7'}{deck && ' · Meta de retenção de ' + (timingSource(deck)?.timing.retention ?? defaultTiming(db).retention) + '%'}
           </small>
@@ -1319,7 +1362,7 @@ function Browse({
                               <small>
                                 {practice
                                   ? 'Treino'
-                                  : db.instant && n.grade > 1 && next.length===2
+                                  : db.instant && n.grade > 1
                                     ? 'Estimativa FSRS · ' + lengthLabel(n.delay)
                                     : lengthLabel(n.delay)}
                               </small>
@@ -1380,9 +1423,11 @@ function Browse({
                         : done ? num(done) + (done===1?' resposta registrada':' respostas registradas')
                         : db.cards.length ? 'Nenhum cartão pendente para esta seleção.' : 'Abra uma obra para criar seu primeiro cartão.'}
                     </p>
+                    {!practice&&!!runHistory.length&&<p>{deck} · Cartões distintos {new Set(runHistory.map(r=>r.card)).size} · Erros {runHistory.filter(r=>r.grade===1).length} · {Math.round(runHistory.reduce((t,r)=>t+(r.duration||0),0)/1000)} s</p>}
                     {!!totals.size && <details><summary>Por baralho</summary>
                       {[...totals].map(([name,r])=><div key={name}><b>{name}</b><span>{num(r.answers - r.again)} de {num(r.answers)} sem erro</span></div>)}
                     </details>}
+                    {!practice&&failed.size>0&&<button className="secondary" onClick={()=>{setReinforce(failed);clearPosition(undefined);count(0);score(0);free(true)}}>Treinar erros · {failed.size}</button>}
                     <button data-ng-default="" className="primary" onClick={() => enter(false)}>
                       Concluir
                     </button>
@@ -1394,6 +1439,8 @@ function Browse({
                   <ArrowLeft />
                   Sair da revisão
                 </button>
+                {!practice&&!!runHistory.length&&<button className="secondary" title="Ctrl + Z" disabled={busy} onClick={undoLast}>Desfazer</button>}
+                {item&&<ReviewMenu key={item.id+':'+item.reps} api={api} card={item} busy={busy} active={more} toggle={showMore} paused={!!entry||lookup||hidden} started={start} />}
                 <div className="review-zoom">
                   <button
                     aria-label="Diminuir cartão"
@@ -1454,7 +1501,8 @@ function Progress({ api, go }: { api: Services; go: (to:Nav,seed?:string)=>void 
       {panel<2 && <JlptProgress key={panel} api={api} joyo={panel===1} lookup={term=>go('Dicionários',term)}/>}
       {panel===2 && <div className="jlpt-dash"><StudyTrend db={api.db}/></div>}
       {panel===3 && <div className="jlpt-dash stack">
-        <StudyStats db={api.db}/>
+        <ReviewInsights api={api} openCards={ids=>go('Cartões','ids:'+JSON.stringify(ids))}/>
+        <details><summary>Resumo clássico</summary><StudyStats db={api.db}/></details>
         <div className="line wrap">
           <button className="primary" onClick={()=>go('Revisão')}><BookOpenCheck/>Abrir baralhos</button>
           <button className="secondary" onClick={()=>go('Treinar','reinforce')}>Reforçar erros recentes</button>
@@ -1762,7 +1810,7 @@ function App() {
     } else if (at != null) point(at)
     if (!pinned && capture) toggleCapture(false)
     say('')
-    enter(n==='Revisão' && (query==='quick' || (query==='resume' && !!checkpoint.current)))
+    enter(n==='Revisão' && ((query==='resume' && !!checkpoint.current) || query.startsWith('start:') || query.startsWith('practice-set:') || query.startsWith('review-set:')))
     setSeed(query)
     // A change of volume remounts the detail page. Keep its edition until
     // the user leaves the detail route or starts a different search.
@@ -1788,7 +1836,7 @@ function App() {
   }
   useEffect(()=>{
     if (!isTauri()) return
-    const off=listen<string>('nagi-review-card',({payload})=>go('Revisão','card:'+payload))
+    const off=listen<string>('nagi-review-card',({payload})=>go('Revisão',reviewRoute(payload)))
     return ()=>{void off.then(fn=>fn())}
   },[tab,seed,index,history])
   const visit = (name: string) => {
@@ -1831,7 +1879,7 @@ function App() {
     if(key==='help')return shortcuts(true)
     if(key==='pins')return customize(true)
     if(key==='quick'){
-      if(!focus)go('Revisão',canResume()?'resume':'quick')
+      if(!focus)go('Revisão',canResume()?'resume':'')
       return
     }
     if(key==='resume')return go('Treinar',lastPractice()?.mode)
@@ -1856,7 +1904,7 @@ function App() {
     const now=Date.now()
     const opts=optionsFor(db,saved.rules.deck)
     if(opts.limit && saved.done>=opts.limit)return false
-    const rows=filtered(db,saved.rules,now).filter(c=>!saved.seed.startsWith('card:')||c.id===saved.seed.slice(5))
+    const rows=(saved.ids?db.cards.filter(c=>saved.ids!.has(c.id)&&c.deck===saved.deck):filtered(db,saved.rules,now)).filter(c=>!saved.seed.startsWith('card:')||c.id===saved.seed.slice(5))
     return !!resumeQueue(scheduled(db,rows,now,opts),saved,now)
   }
   function central() {
@@ -2255,13 +2303,13 @@ function App() {
             {tab === 'Cartões' && seed === 'anki' && <Anki api={api} view={() => go('Cartões', '')} />}
             {tab === 'Revisão' && (!seed || deckSummary) && !focus && <ReviewHub selection={deckSummary ? seed.slice(8) : ''} api={api} go={go} now={clock}
               paused={canResume()?paused:undefined} resume={()=>go('Revisão','resume')}
-              start={deck=>{if(deck)go('Revisão','start:'+deck);enter(true)}} />}
+              start={deck=>{if(deck)go('Revisão','start:'+deck)}} />}
             {tab === 'Cartões' && !['packs', 'web', 'anki'].includes(seed) && (
               <CardBrowser
                 key={seed}
                 api={api}
                 seed={seed}
-                review={(id) => go('Revisão', 'card:' + id)}
+                review={(id) => go('Revisão',reviewRoute(id))}
               />
             )}
             {tab === 'Revisão' && !deckSummary && (!!seed || focus) && (
@@ -2275,7 +2323,7 @@ function App() {
                 restore={restore}
                 empty={()=>{move(items=>items.map((r,i)=>i===index?{tab:'Revisão',seed:''}:r));setSeed('');enter(false)}}
                 seed={restore?.seed || (seed==='quick'||seed==='resume'?'all':seed || 'all')}
-                key={tab}
+                key={tab+seed}
                 review={tab === 'Revisão'}
               />
             )}

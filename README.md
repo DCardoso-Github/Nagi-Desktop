@@ -118,7 +118,9 @@ Escolha entre **escuta**, **shadowing**, **ditado** e **reforço**. No *shadowin
 
 <img src="docs/galeria/escuta.jpg" width="100%" alt="Modalidades de treino com Shadowing selecionado.">
 
-Na tela inicial, selecione **Revisar**. O agendamento por repetição espaçada (FSRS) usa o histórico de respostas para calcular quando cada cartão volta à fila. Defina a retenção desejada, os limites diários e a ordem de apresentação.
+Na tela inicial, selecione **Revisar** e escolha um baralho. Em **Opções → Ordem de estudo**, defina o critério principal e o desempate dos cartões novos. Você pode começar pelo N5 e ordenar por frequência dentro de cada nível. A partir da primeira resposta, o FSRS-7 calcula os intervalos e o RWKV-Instant pode ajustar a disponibilidade.
+
+Em **Cartões → Explorar**, revise a seleção, treine sem alterar a agenda ou faça edições em lote. Use **Ctrl+Z** durante a revisão para desfazer uma resposta. Em **Progresso → Revisões**, confira a retenção, compare previsões e simule a carga dos próximos 30 dias. Veja o [guia de revisão e estatísticas](docs/revisao-cartoes.md).
 
 | Atividade de imersão | Planejamento do JLPT |
 | --- | --- |
@@ -131,11 +133,11 @@ A cobertura informa quanto do conteúdo já foi estudado. Use esse indicador par
 
 ## Revisão offline e sincronização
 
-Para estudar em outro aparelho, abra **Revisar → Revisar em outro aparelho → Exportar sessão HTML**. Abra o arquivo no navegador do aparelho, faça a revisão e selecione **Salvar respostas**. De volta ao computador, use **Importar respostas JSON** para incorporar a sessão ao histórico.
+Para estudar em outro aparelho, abra **Revisar**, escolha o baralho e selecione **Personalizar → Revisar em outro aparelho → Exportar sessão HTML**. Abra o arquivo no navegador do aparelho, faça a revisão e selecione **Salvar respostas**. De volta ao computador, use **Importar respostas JSON** para incorporar a sessão ao histórico.
 
 O Nagi armazena a coleção no computador. Crie cópias de segurança e recupere itens excluídos pela lixeira. Para sincronizar dispositivos, conecte o Google Drive ou o OneDrive em **Configurações → Nuvem**.
 
-A sincronização inclui cartões, exemplos, revisões, etiquetas, histórico e posição de leitura. Também pode transferir dicionários, pronúncias e mídias dos cartões. Saiba mais na [política de privacidade](https://davicardosoprof.github.io/Nagi-Desktop/privacidade.html).
+Atualize todos os computadores antes de sincronizar respostas desfeitas. As correções usam o formato v2. A sincronização inclui cartões, exemplos, revisões, etiquetas, histórico e posição de leitura. Também pode transferir dicionários, pronúncias e mídias dos cartões. Saiba mais na [política de privacidade](https://davicardosoprof.github.io/Nagi-Desktop/privacidade.html).
 
 <a id="atalhos"></a>
 

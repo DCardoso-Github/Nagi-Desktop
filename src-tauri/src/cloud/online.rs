@@ -246,7 +246,7 @@ fn exchange(root: &Path, p: &Value) -> Result<Value> {
     for v in p["peers"].as_array().context("Lista ausente.")? {
         let doc: Manifest = serde_json::from_value(v.clone())?;
         ensure!(
-            doc.version == 1 && doc.vault == cfg.vault && Uuid::parse_str(&doc.device).is_ok(),
+            matches!(doc.version,1|2) && doc.vault == cfg.vault && Uuid::parse_str(&doc.device).is_ok(),
             "Coleção inválida."
         );
         records::merge(&mut db, &cfg, &doc, &mut stats, &p["choices"])?;

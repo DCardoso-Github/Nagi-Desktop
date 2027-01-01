@@ -90,7 +90,7 @@ impl Engine {
         })
     }
 
-    fn score(&mut self, events: Vec<Answer>, now: i64) -> Result<Value> {
+    fn score(&mut self, events: Vec<Answer>, now: i64, target: Option<&str>) -> Result<Value> {
         if events.len() != self.history.len() {
             self.cached = None;
             let mut inputs = Vec::new();
@@ -117,6 +117,12 @@ impl Engine {
             }
             self.runtime.replay(&inputs, false)?;
             self.history = events;
+        }
+        if let Some(card)=target {
+            let Some(&(i,_))=self.last.get(card) else {return Ok(Value::Null)};
+            let a=&self.history[i];
+            let p=self.runtime.query(&[input(a,now,Some(a.at),self.zone,None)])?;
+            return Ok(json!(p.first().copied().filter(|v|(0.0..=1.0).contains(v))));
         }
         let minute = now / 60_000;
         if let Some((m, v)) = &self.cached {
@@ -158,7 +164,7 @@ impl Engine {
     }
 }
 
-fn evaluate(cache: &mut Option<Engine>, c: &Connection, now: i64, zone: i64) -> Result<Value> {
+fn evaluate_for(cache: &mut Option<Engine>, c: &Connection, now: i64, zone: i64,target:Option<&str>) -> Result<Value> {
     let mut q = c.prepare("SELECT r.card,c.deck,r.stamp,r.grade,r.duration FROM reviews r JOIN cards c ON c.id=r.card WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id")?;
     let events = q
         .query_map([], |r| {
@@ -201,9 +207,20 @@ fn evaluate(cache: &mut Option<Engine>, c: &Connection, now: i64, zone: i64) -> 
     {
         *cache = Some(Engine::new(zone, &path)?);
     }
-    cache.as_mut().unwrap().score(events, now)
+    cache.as_mut().unwrap().score(events, now,target)
 }
 
+fn evaluate(cache:&mut Option<Engine>,c:&Connection,now:i64,zone:i64)->Result<Value>{
+    evaluate_for(cache,c,now,zone,None)
+}
+pub fn forecast(c:&Connection,id:&str,now:i64)->Value{
+    let mut cache=CACHE.lock().unwrap_or_else(|p|p.into_inner());
+    let zone=i64::from(chrono::Local::now().offset().local_minus_utc())*1000;
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||evaluate_for(&mut cache,c,now,zone,Some(id)))){
+        Ok(Ok(v))=>v,
+        _=>{*cache=None;Value::Null}
+    }
+}
 pub fn queue(c: &Connection) -> Value {
     let zone = i64::from(chrono::Local::now().offset().local_minus_utc()) * 1000;
     let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());

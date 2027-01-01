@@ -12,7 +12,7 @@ function recall(card: Card, instant: Data['instant']) {
 
 // Cards without a score are new, in relearning, or using the FSRS fallback.
 export function eligible(card: Card, instant: Data['instant'], now: number, targets?: Map<string, number>) {
-  if (card.suspended) return false
+  if (card.suspended || (card.deferred || 0) > now) return false
   const r = recall(card, instant)
   if (r === undefined) return card.due <= now
   let target = targets?.get(card.deck)
@@ -54,7 +54,7 @@ export function recordAnswer(db: Data, answer: SavedGrade): Data {
             ...c,
             reps: c.reps + 1,
             last_review: answer.stamp,
-            stability: answer.stability,
+            stability: answer.stability, fast: answer.fast, recall: 1, s90: answer.s90, curve:undefined,
             difficulty: answer.difficulty ?? c.difficulty,
             due: answer.due,
           }

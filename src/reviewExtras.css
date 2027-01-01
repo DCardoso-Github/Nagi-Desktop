@@ -1,0 +1,241 @@
+.ng-analysis {
+  --ng-stroke: var(--line, #8b90a53d);
+  --ng-color: var(--accent, #8f7beb);
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ng-analysis.stack,
+.ng-analysis .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ng-analysis h2,
+.ng-analysis h4,
+.ng-analysis p {
+  margin: 0;
+}
+.ng-analysis h4 {
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+.ng-analysis label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ng-analysis label > textarea,
+.ng-analysis label > input:not([type='checkbox']) {
+  flex: 1;
+  min-width: 90px;
+}
+.ng-analysis textarea {
+  min-height: 68px;
+}
+.ng-analysis select {
+  width: auto;
+  max-width: 215px;
+}
+.ng-analysis input[type='number'] {
+  max-width: 88px;
+}
+.ng-analysis small,
+.ng-analysis summary,
+.nagi-preview small {
+  font-size: 12px;
+  color: var(--muted, currentColor);
+  line-height: 1.55;
+}
+.ng-analysis details > summary {
+  cursor: pointer;
+  margin: 10px 0;
+}
+.ng-metrics,
+.ng-twin {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 12px;
+}
+.ng-twin {
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 22px;
+}
+.ng-metric,
+.ng-note,
+.nagi-preview {
+  border: 1px solid var(--ng-stroke, var(--line));
+  border-radius: 14px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.ng-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ng-metric strong {
+  font-size: clamp(17px, 1.35vw, 23px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.ng-tabs,
+.ng-topline,
+.ng-deck-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ng-topline {
+  justify-content: space-between;
+}
+.ng-tabs {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ng-stroke);
+}
+.ng-tabs button,
+.ng-row {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 7px 11px;
+}
+.ng-tabs button[aria-pressed='true'],
+.ng-tabs button:hover,
+.ng-row:hover {
+  background: color-mix(in srgb, var(--ng-color) 14%, transparent);
+  color: var(--ng-color);
+}
+.ng-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+.ng-row b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ng-color);
+}
+.ng-bars > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(92px, 1fr) 2fr minmax(36px, auto);
+  gap: 10px;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.ng-bars i {
+  border-radius: 5px;
+  background: var(--ng-stroke);
+  overflow: hidden;
+}
+.ng-bars b,
+.ng-curve i,
+.ng-calendar i {
+  display: block;
+  height: 8px;
+  border-radius: 5px;
+  background: var(--ng-color);
+}
+.ng-curve {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+.ng-curve div {
+  flex: 1;
+  text-align: center;
+}
+.ng-calendar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15px, 1fr));
+  gap: 4px;
+}
+.ng-calendar i {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 4px;
+}
+.ng-log {
+  max-height: 290px;
+  overflow: auto;
+}
+.ng-analysis table {
+  font-size: 12px;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.ng-analysis td,
+.ng-analysis th {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--ng-stroke);
+  text-align: left;
+}
+.browser-scroll .ng-grid thead th:not(:first-child) {
+  position: sticky;
+  top: 0;
+}
+.browser-scroll .ng-grid th:first-child {
+  width: 46px;
+}
+.ng-resizer {
+  position: absolute;
+  width: 9px;
+  cursor: col-resize;
+  right: 0;
+  top: 0;
+  height: 100%;
+  touch-action: none;
+}
+.ng-resizer:hover {
+  background: var(--accent);
+}
+.browser-summary {
+  overflow-x: auto;
+}
+.browser-summary > * {
+  flex-shrink: 0;
+}
+.ng-explore-btn {
+  font-size: 12px;
+}
+.review-focus .focushead {
+  flex-wrap: wrap;
+}
+.nagi-preview {
+  grid-column: 1/-1;
+}
+.ng-deck-choice {
+  justify-content: center;
+  margin: 16px auto;
+}
+
+.ng-credits {
+  min-width: 0;
+  font-size: 13px;
+  grid-column: 1/-1;
+}
+.ng-credits pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14rem;
+  overflow: auto;
+  font: inherit;
+}
+.ng-credits summary {
+  cursor: pointer;
+}

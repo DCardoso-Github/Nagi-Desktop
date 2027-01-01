@@ -3070,7 +3070,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nagi"
-version = "0.33.1"
+version = "0.34.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3080,6 +3080,7 @@ dependencies = [
  "flate2",
  "fsrs",
  "fushi_rwkv",
+ "icu_normalizer",
  "librqbit",
  "percent-encoding",
  "prost",

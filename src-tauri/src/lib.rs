@@ -47,6 +47,8 @@ mod playback;
 mod portable;
 mod pronunciation;
 mod review;
+mod study_actions;
+mod study_simulation;
 mod recycle;
 mod study;
 #[cfg(test)]
@@ -318,6 +320,9 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "capture" => data::capture(root, &mut c, p)?,
         "captureDetails" => capture::details(&c, p)?,
         "preview" => review::preview(&c, required(p, "card")?, stamp(), &p["timing"])?,
+        "simulateStudy" => study_simulation::run(&c,p)?,
+        "undoReview" => study_actions::undo(&mut c,p)?,
+        "studyChange" => study_actions::change(&mut c,p)?,
         "grade" => review::grade(&mut c, p)?,
         "trash" => data::trash(&mut c, p)?,
         "recycleList" => recycle::all(&c)?,
@@ -496,7 +501,7 @@ async fn request(
         if matches!(action.as_str(),"removeDictionary"|"dictionaryPrefs"|"import"|"setAudio"|"capture"|"installPack") {
             let _ = app.emit("nagi-resources", ());
         }
-        if (action=="cloud" && (payload["op"]=="sync" || payload["cmd"]=="commit")) || matches!(action.as_str(),"mobileVotes"|"installPack"|"grade"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
+        if (action=="cloud" && (payload["op"]=="sync" || payload["cmd"]=="commit")) || matches!(action.as_str(),"mobileVotes"|"installPack"|"grade"|"undoReview"|"studyChange"|"deck"|"edit"|"cardBatch"|"cardTrash"|"trash"|"recycleItems") {
             let _ = app.emit("nagi-learning",json!({"window":label}));
         }
         if action=="capture" && result["duplicate"]!=true {

@@ -26,7 +26,7 @@ export function collection(peers){
   return [...index.values()]
 }
 function validate(doc,id){
-  if (!doc||doc.version!==1||doc.device!==id||doc.vault!==VAULT||!uuid.test(id)||!Array.isArray(doc.works)||
+  if (!doc||![1,2].includes(doc.version)||doc.device!==id||doc.vault!==VAULT||!uuid.test(id)||!Array.isArray(doc.works)||
     !doc.cards||!doc.examples||!Array.isArray(doc.reviews)||!Array.isArray(doc.catalog||[]))throw Error('Coleção incompatível ou incompleta.')
   collection([doc])
   return doc

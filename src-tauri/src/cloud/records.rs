@@ -3,11 +3,12 @@
 use super::*;
 const CARDS: &str =
     "SELECT c.id,c.sense,c.term,c.reading,c.definition,c.source,c.created,c.deck,c.mastery,c.kind,
+    coalesce(cs.override_level,'') overrideLevel,coalesce(cs.flag,'') flag,coalesce(cs.favorite,0) favorite,coalesce(cs.deferred,0) deferred,
     coalesce(t.labels,'') labels,coalesce(x.related,'') related,coalesce(x.memo,'') memo,
     (SELECT active FROM example_sort WHERE card=c.id) exampleOrder,
     coalesce(f.definition,'') rich,coalesce(f.memo,'') richMemo,
     EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended
-    FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id
+    FROM cards c LEFT JOIN card_study cs ON cs.card=c.id LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id
     LEFT JOIN card_format f ON f.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash)";
 const EXAMPLES:&str="SELECT e.id,e.card,e.work,e.sentence,e.target,e.offset16,e.pos,e.created,
     a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id
@@ -68,14 +69,16 @@ pub(super) fn snapshot(db: &mut Connection, cfg: &Config) -> Result<Manifest> {
     )?;
     let reviews = rows(
         &tx,
-        "SELECT r.*,x.example,s.skill,coalesce(p.policy,'legacy-v1') policy FROM reviews r
+        "SELECT r.*,x.example,s.skill,(SELECT payload FROM review_context WHERE review=r.id) reviewMeta,coalesce(p.policy,'legacy-v1') policy FROM reviews r
          LEFT JOIN review_examples x ON x.review=r.id LEFT JOIN review_policies p ON p.review=r.id LEFT JOIN review_skills s ON s.review=r.id
          WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id",
         [],
     )?;
+    let cancelled:Vec<Value>=serde_json::from_value(rows(&tx,"SELECT review,card,stamp,original FROM review_void ORDER BY review",[])?)?;
     tx.commit()?;
     Ok(Manifest {
-        version: 1,
+        version: if cancelled.is_empty(){1}else{2},
+        cancelled,
         vault: cfg.vault.clone(),
         device: cfg.device.clone(),
         cards,
@@ -103,6 +106,10 @@ fn preview(row: &Value, other: &Value) -> String {
         ("labels", "Etiquetas"),
         ("source", "Dicionário"),
         ("suspended", "Suspenso"),
+        ("overrideLevel", "JLPT manual"),
+        ("flag", "Sinalizador"),
+        ("favorite", "Favorito"),
+        ("deferred", "Adiado até"),
         ("mastery", "Domínio"),
         ("kind", "Tipo"),
         ("sentence", "Frase"),
@@ -124,7 +131,11 @@ fn preview(row: &Value, other: &Value) -> String {
             Value::Null => "—".to_owned(),
             Value::String(s) if s.is_empty() => "—".to_owned(),
             Value::String(s) => s.chars().take(180).collect(),
-            _ if field == "suspended" => {
+            _ if field=="deferred" => value.as_i64().filter(|n|*n>0)
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map(|t|t.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M").to_string())
+                .unwrap_or_else(||"—".to_owned()),
+            _ if field == "suspended" || field=="favorite" => {
                 if value == 1 {
                     "Sim".to_owned()
                 } else {
@@ -255,6 +266,7 @@ fn save_card(tx: &Connection, v: &Value) -> Result<()> {
     tx.prepare_cached("INSERT OR REPLACE INTO card_format(card,definition,memo) VALUES(?,?,?)")?
         .execute(params![id, text(v, "rich"), text(v, "richMemo")])?;
     if let Some(order)=v["exampleOrder"].as_str(){crate::card_care::order(tx,id,order,false)?;}
+    if v["overrideLevel"].is_string(){crate::study_actions::meta(tx,id,v)?;}
     let key = format!("suspended:{id}");
     if v["suspended"] == 1 {
         tx.prepare_cached("INSERT OR REPLACE INTO settings VALUES(?,'1')")?
@@ -296,9 +308,20 @@ pub(super) fn merge(
     merge_rows(&tx, cfg, remote, "card", stats, choice)?;
     merge_rows(&tx, cfg, remote, "example", stats, choice)?;
     let mut replay = BTreeSet::new();
+    ensure!(remote.cancelled.is_empty() || remote.version==2,"Atualize o cliente de sincronização.");
+    for v in &remote.cancelled {
+        let card=required(v,"card")?;
+        if crate::study_actions::cancel(&tx,v)? {
+            replay.insert(card);
+            if tx.prepare_cached("SELECT 1 FROM reviews WHERE card=? AND stamp>?")?.exists(params![card,v["original"].as_i64()])? {
+                stats.warnings.insert("A correção encontrou uma resposta posterior. Confira o histórico do cartão.".to_owned());
+            }
+        }
+    }
     for r in &remote.reviews {
         let id = required(r, "id")?;
         let card = required(r, "card")?;
+        if crate::study_actions::cancelled(&tx,id)? {continue;}
         let at = r["stamp"].as_i64().context("Data inválida.")?;
         ensure!(
             (0..=stamp() + 86400000).contains(&at),
@@ -312,6 +335,9 @@ pub(super) fn merge(
             replay.insert(card);
             stats.reviews += 1;
         }
+        if let Some(meta)=r["reviewMeta"].as_str().filter(|m|m.len()<8192) {
+            tx.execute("INSERT OR IGNORE INTO review_context SELECT id,? FROM reviews WHERE id=? AND card=?",params![meta,id,card])?;
+        }
         review::record_skill(&tx,r)?;
         // A linked example may arrive in a later synchronization.
         if let Some(e) = r["example"].as_str() {
@@ -322,6 +348,9 @@ pub(super) fn merge(
     }
     for card in replay {
         review::replay(&tx, card)?;
+        if tx.prepare_cached("SELECT 1 FROM review_context x JOIN reviews r ON r.id=x.review WHERE r.card=? AND json_extract(x.payload,'$.reconstructed')=1")?.exists([card])? {
+            stats.warnings.insert("Uma resposta offline dependia de uma nota desfeita. Mantivemos a resposta e recalculamos a agenda. Confira o histórico.".to_owned());
+        }
     }
     tx.commit()?;
     Ok(())

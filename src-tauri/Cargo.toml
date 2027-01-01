@@ -1,6 +1,6 @@
 [package]
 name = "nagi"
-version = "0.33.1"
+version = "0.34.0"
 edition = "2024"
 default-run = "nagi"
 
@@ -32,6 +32,7 @@ url = "2"
 base64 = "0.22"
 chrono = "0.4"
 anyhow = "1"
+icu_normalizer = {version="2.4",default-features=false,features=["compiled_data"]}
 encoding_rs = "0.8"
 zstd = { version = "0.13", default-features = false }
 prost = { version = "0.14", default-features = false, features = ["derive", "std"] }

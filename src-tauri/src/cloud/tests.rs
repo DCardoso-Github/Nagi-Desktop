@@ -461,3 +461,212 @@ fn v02_reinstall_matches_only_verified_bytes_without_sharing_paths() -> Result<(
     assert!(std::path::Path::new(&data::work(&restored,id)?.0).exists());
     Ok(())
 }
+
+#[test]
+fn synced_undo_wins_over_duplicate_and_late_answers() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,b,_)=setup()?;
+    let mut db=data::open(&a)?;
+    let mut other=data::open(&b)?;
+    let cfg=config(&a)?;
+    let second=config(&b)?;
+    records::init(&db)?;
+    records::init(&other)?;
+    db.execute("DELETE FROM reviews",[])?;
+    let first=json!({"card":"c","deck":"Nagi","id":"old-answer","session":"s","grade":1,"skill":"reading","example":"e","reps":0,"last":0});
+    review::grade(&mut db,&first)?;
+    let old=records::snapshot(&mut db,&cfg)?;
+    assert_eq!(old.version,1);
+    let mut stats=Stats::default();
+    records::merge(&mut other,&second,&old,&mut stats,&Value::Null)?;
+    assert_eq!(read(&other,"SELECT id FROM reviews")?,"old-answer");
+    assert!(crate::study_actions::undo(&mut db,&json!({"card":"c","id":"old-answer","deck":"Nagi","session":"wrong"})).is_err());
+    crate::study_actions::undo(&mut db,&first)?;
+    assert!(review::grade(&mut db,&first).is_err());
+    assert_eq!(read(&db,"SELECT json_array(reps,last_review,due) FROM cards")?,"[0,0,0]");
+    let answer=review::grade(&mut db,&json!({"card":"c","deck":"Nagi","id":"corrected","session":"s","grade":3,"reps":0}))?;
+    let fresh=records::snapshot(&mut db,&cfg)?;
+    assert_eq!(fresh.version,2);
+    assert_eq!(fresh.cancelled.len(),1);
+    for doc in [&fresh,&old,&fresh,&old] {
+        records::merge(&mut other,&second,doc,&mut stats,&Value::Null)?;
+    }
+    let q="SELECT json_array(reps,due,(SELECT count(*) FROM reviews),(SELECT count(*) FROM review_skills),(SELECT count(*) FROM review_examples),(SELECT count(*) FROM review_context)) FROM cards";
+    assert_eq!(read(&other,q)?,json!([1,answer["due"],1,0,0,1]).to_string());
+    assert_eq!(read(&other,q)?,read(&db,q)?);
+    assert_eq!(read(&other,"SELECT id FROM reviews")?,"corrected");
+    other.execute("DELETE FROM reviews",[])?;
+    other.execute("DELETE FROM review_void",[])?;
+    records::merge(&mut other,&second,&fresh,&mut stats,&Value::Null)?;
+    records::merge(&mut other,&second,&old,&mut stats,&Value::Null)?;
+    assert_eq!(read(&other,q)?,read(&db,q)?);
+    Ok(())
+}
+
+#[test]
+fn study_changes_and_forecast_are_isolated() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,_,_)=setup()?;
+    let mut db=data::open(&a)?;
+    let edit=json!({"changes":[{"id":"c","before":{"definition":"mar"},"definition":"oceano","overrideLevel":"N2","flag":"red","favorite":true}]});
+    let id=crate::study_actions::change(&mut db,&edit)?;
+    assert_eq!(read(&db,"SELECT override_level FROM card_study")?,"N2");
+    assert!(crate::study_actions::change(&mut db,&edit).is_err());
+    crate::study_actions::change(&mut db,&json!({"undo":id}))?;
+    assert_eq!(read(&db,"SELECT definition FROM cards")?,"mar");
+    assert_eq!(read(&db,"SELECT definition FROM card_format")?,"<b>mar</b>");
+    let id=crate::study_actions::change(&mut db,&edit)?;
+    db.execute("UPDATE cards SET definition='mais recente'",[])?;
+    assert!(crate::study_actions::change(&mut db,&json!({"undo":id})).is_err());
+    assert_eq!(read(&db,"SELECT definition FROM cards")?,"mais recente");
+    let req=json!({"deck":"Nagi","ids":["c"],"daily":1,"now":stamp(),"seed":7});
+    let original=db.total_changes();
+    let sim=crate::study_simulation::run(&db,&req)?;
+    assert_eq!(sim,crate::study_simulation::run(&db,&req)?);
+    assert_eq!(sim[0]["introduced"],1);
+    assert_eq!(db.total_changes(),original);
+    assert_eq!(read(&db,"PRAGMA integrity_check")?,"ok");
+    Ok(())
+}
+
+#[test]
+fn study_upgrade_can_restore_previous_database() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,_,_)=setup()?;
+    let db=data::open(&a)?;
+    db.execute_batch("DROP TABLE offline_context;DROP TABLE study_undo;DROP TABLE card_study;DROP TABLE review_context;DROP TABLE review_void;")?;
+    drop(db);
+    for _ in 0..2 {
+        let next=data::open(&a)?;
+        assert_eq!(read(&next,"SELECT id FROM reviews")?,"r");
+        assert!(next.table_exists(None,"review_void")?);
+        assert!(next.table_exists(None,"offline_context")?);
+    }
+    let copies=fs::read_dir(&a)?.flatten().filter(|x|x.file_name().to_string_lossy().starts_with("study-antes-das-revisoes-")).collect::<Vec<_>>();
+    assert_eq!(copies.len(),1);
+    let restored=a.join("restored");
+    fs::create_dir_all(&restored)?;
+    fs::copy(copies[0].path(),restored.join("study.sqlite"))?;
+    let old=Connection::open(restored.join("study.sqlite"))?;
+    assert!(!old.table_exists(None,"card_study")?);
+    assert!(!old.table_exists(None,"offline_context")?);
+    assert_eq!(read(&old,"PRAGMA integrity_check")?,"ok");
+    drop(old);
+    let next=data::open(&restored)?;
+    assert_eq!(read(&next,"SELECT id FROM reviews")?,"r");
+    assert_eq!(read(&next,"SELECT definition FROM cards")?,"mar");
+    Ok(())
+}
+
+#[test]
+fn study_offline_descendant_and_cancelled_package() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,b,_)=setup()?;
+    let mut db=data::open(&a)?;
+    let mut other=data::open(&b)?;
+    let cfg=config(&a)?;
+    let second=config(&b)?;
+    records::init(&db)?;
+    records::init(&other)?;
+    db.execute("DELETE FROM reviews",[])?;
+    let first=json!({"card":"c","deck":"Nagi","id":"a-lapse","session":"s","grade":1,"reps":0});
+    review::grade(&mut db,&first)?;
+    let before=records::snapshot(&mut db,&cfg)?;
+    let mut stats=Stats::default();
+    records::merge(&mut other,&second,&before,&mut stats,&Value::Null)?;
+    let old=a.join("before.nagi");
+    let options=json!({"deck":"Nagi","progress":true,"media":false});
+    bundle::write(&a,&db,&options,&old)?;
+    crate::study_actions::undo(&mut db,&first)?;
+    let fresh=records::snapshot(&mut db,&cfg)?;
+    let package=a.join("cancelled.nagi");
+    bundle::write(&a,&db,&options,&package)?;
+    let dir=a.join("replica");
+    let mut replica=data::open(&dir)?;
+    for path in [&old,&package,&old] {bundle::read(&dir,&mut replica,path,false)?;}
+    assert_eq!(read(&replica,"SELECT json_array(reps,(SELECT count(*) FROM reviews)) FROM cards")?,"[0,0]");
+    review::grade(&mut other,&json!({"card":"c","deck":"Nagi","id":"b-answer","session":"t","grade":3,"reps":1}))?;
+    assert!(crate::study_actions::undo(&mut other,&first).is_err());
+    let late=records::snapshot(&mut other,&second)?;
+    records::merge(&mut db,&cfg,&late,&mut stats,&Value::Null)?;
+    records::merge(&mut other,&second,&fresh,&mut stats,&Value::Null)?;
+    let query="SELECT json_array(reps,last_review,due,stability,fast,difficulty) FROM cards";
+    assert_eq!(read(&db,query)?,read(&other,query)?);
+    assert_eq!(read(&db,"SELECT json_extract(payload,'$.missing') FROM review_context")?,"cancelled-predecessor");
+    assert_eq!(read(&db,"SELECT json_array(json_extract(payload,'$.new'),json_extract(payload,'$.fsrs')) FROM review_context")?,"[1,null]");
+    assert!(!stats.warnings.is_empty());
+    Ok(())
+}
+
+#[test]
+fn study_offline_import_undo_and_history_cutoff() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,_,_)=setup()?;
+    let mut db=data::open(&a)?;
+    db.execute_batch("DELETE FROM reviews;INSERT INTO offline_pack VALUES('q','c',0)")?;
+    let original=json!({"id":"q","version":1,"votes":[{"card":"c","stamp":1000,"grade":1}]});
+    let corrected=json!({"id":"q","version":2,"votes":[{"card":"c","stamp":3000,"grade":3,"revision":1}],
+        "cancelled":[{"card":"c","original":1000,"stamp":2000,"revision":0}]});
+    crate::transfer::merge(&mut db,&original)?;
+    let check=json!({"deck":"Nagi","ids":["c"],"now":2500,"history":true});
+    assert_eq!(crate::study_simulation::run(&db,&check)?[0]["reviews"],1);
+    let mut broken=corrected.clone();
+    broken["votes"][0]["revision"]=json!(2);
+    assert!(crate::transfer::merge(&mut db,&broken).is_err());
+    assert_eq!(read(&db,"SELECT json_array(grade) FROM reviews")?,"[1]");
+    for batch in [&corrected,&original,&corrected] {crate::transfer::merge(&mut db,batch)?;}
+    assert_eq!(read(&db,"SELECT json_array(reps,(SELECT grade FROM reviews)) FROM cards")?,"[1,3]");
+    assert_eq!(crate::study_simulation::run(&db,&check)?[0]["reviews"],0);
+    Ok(())
+}
+
+
+#[test]
+fn study_html_roundtrip_preserves_options_and_rejects_stale_queue() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,_,_)=setup()?;
+    let mut db=data::open(&a)?;
+    db.execute("DELETE FROM reviews",[])?;
+    let path=a.join("study.html");
+    let mut options=json!({"cards":["c"],"path":path,"last":{"c":100},"timing":{"retention":92,"maximum":5,"retry":13},"deck":"Nagi"});
+    assert!(crate::transfer::export(&a,&mut db,&options).is_err());
+    options["last"]["c"]=json!(0);
+    options["deck"]=json!("outro");
+    assert!(crate::transfer::export(&a,&mut db,&options).is_err());
+    options["deck"]=json!("Nagi");
+    let pack=crate::transfer::export(&a,&mut db,&options)?;
+    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('review.schedule',?)",[json!({"retry":1}).to_string()])?;
+    let at=stamp();
+    let vote=json!({"id":pack["id"],"version":1,"votes":[{"card":"c","grade":1,"offset":32400,"stamp":at,"example":"e"}]});
+    crate::transfer::merge(&mut db,&vote)?;
+    assert_eq!(read(&db,"SELECT json_array(due-stamp) FROM reviews")?,"[780000]");
+    assert_eq!(read(&db,"SELECT json_array(json_extract(payload,'$.target'),json_extract(payload,'$.new'),json_extract(payload,'$.offset'),json_extract(payload,'$.missing')) FROM review_context")?,json!([92,1,32400,"offline"]).to_string());
+    assert_eq!(read(&db,"PRAGMA integrity_check")?,"ok");
+    Ok(())
+}
+
+#[test]
+fn study_forecast_is_independent_of_current_rating_and_undo_restores_memory() -> Result<()> {
+    let _serial=GROUP.lock().unwrap_or_else(|p|p.into_inner());
+    let (a,_,_)=setup()?;
+    let mut db=data::open(&a)?;
+    fs::create_dir_all(a.join("srs"))?;
+    fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.tools/rwkv-model/sm113_weights.int8.bin"),a.join("srs/sm113_weights.int8.bin"))?;
+    db.execute("UPDATE reviews SET stamp=?",[stamp()-86_400_000*4])?;
+    review::replay(&db,"c")?;
+    let before=read(&db,"SELECT json_array(reps,due,stability,difficulty,fast,last_review) FROM cards")?;
+    for (id,grade) in [("error",1),("success",3)] {
+        let answer=json!({"card":"c","id":id,"grade":grade,"reps":1,"session":"paired","deck":"Nagi"});
+        let saved=review::grade(&mut db,&answer)?;
+        let meta:Value=serde_json::from_str(saved["reviewMeta"].as_str().unwrap())?;
+        assert_eq!(meta["at"],saved["stamp"]);
+        assert_eq!(meta["at"],meta["targetAt"]);
+        assert_eq!(meta["previousId"],"r");
+        assert!(meta["fsrs"].is_number());
+        assert!(meta["rwkv"].is_number());
+        crate::study_actions::undo(&mut db,&answer)?;
+        assert_eq!(read(&db,"SELECT json_array(reps,due,stability,difficulty,fast,last_review) FROM cards")?,before);
+        assert_eq!(meta["rwkv"],crate::instant::forecast(&db,"c",meta["at"].as_i64().unwrap()));
+    }
+    Ok(())
+}

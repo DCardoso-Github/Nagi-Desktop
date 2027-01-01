@@ -45,6 +45,7 @@ button:focus-visible{outline:3px solid #aa96fd;outline-offset:2px}
 </article>
 <div id="end" hidden><strong>Sessão concluída</strong><p>Salve o arquivo de respostas para atualizar sua agenda no computador.</p></div>
 <footer>
+<button id="undo">Desfazer última resposta</button>
 <button id="out">Salvar respostas</button>
 <p id="message"></p>
 <small>Revisão offline · O Nagi calcula as novas datas quando você importa as respostas em Revisão no Windows. Guarde este arquivo em local privado.</small>
@@ -55,9 +56,13 @@ const pack=__NAGI_DATA__
 const get=id=>document.getElementById(id)
 const set=(id,value)=>get(id).textContent=value
 const key='nagi-'+pack.id
-let votes=[],audio,example=0,started=Date.now(),persist=true
+let votes=[],cancelled=[],audio,example=0,started=Date.now(),persist=true
 try{const previous=JSON.parse(localStorage.getItem(key)||'[]')
- if(Array.isArray(previous)&&previous.every((v,i)=>v.card===pack.cards[i]?.id))votes=previous
+ const answers=Array.isArray(previous)?previous:previous.votes
+ if(Array.isArray(answers)&&answers.every((v,i)=>v.card===pack.cards[i]?.id)){
+   votes=answers
+   if(Array.isArray(previous.cancelled))cancelled=previous.cancelled
+ }
 }catch{persist=false}
 function stopSound(){if(!audio)return; audio.onended=audio.onerror=null;audio.pause();audio=undefined}
 function listen(src,next){
@@ -74,7 +79,8 @@ function show(back=false){
  const c=pack.cards[votes.length],done=!c
  get('bar').max=pack.cards.length;get('bar').value=votes.length
  set('count',votes.length+' / '+pack.cards.length)
- get('out').disabled=!votes.length && !(typeof manual!=='undefined' && manual)
+ get('undo').disabled=!votes.length||cancelled.length>=1000
+ get('out').disabled=!votes.length&&!cancelled.length && !(typeof manual!=='undefined' && manual)
  get('card').hidden=done;get('end').hidden=!done
  if(!persist)set('message','Este navegador não retém os dados locais. Salve as respostas antes de sair.')
  if(done)return
@@ -91,11 +97,20 @@ function show(back=false){
  for(const id of ['grades','answer','detail'])get(id).hidden=!back
  get('reveal').hidden=back
 }
+function save(){
+ try{localStorage.setItem(key,JSON.stringify({votes,cancelled}))}catch{persist=false}
+ started=Date.now();example=0;show();window.scrollTo(0,0)
+}
+get('undo').onclick=()=>{
+ if(!votes.length||cancelled.length>=1000)return
+ const {card,stamp,revision=0}=votes.pop()
+ cancelled.push({card,original:stamp,revision,stamp:Date.now()})
+ save()
+}
 function apply(grade){
  const c=pack.cards[votes.length];if(!c||get('grades').hidden)return
- votes.push({card:c.id,example:c.examples[example%c.examples.length].id,grade,stamp:Date.now(),duration:Math.min(600000,Date.now()-started)})
- try{localStorage.setItem(key,JSON.stringify(votes))}catch{persist=false}
- started=Date.now();example=0;show();window.scrollTo(0,0)
+ votes.push({card:c.id,offset:-60*new Date().getTimezoneOffset(),revision:cancelled.filter(r=>r.card===c.id).length,example:c.examples[example%c.examples.length].id,grade,stamp:Date.now(),duration:Math.min(600000,Date.now()-started)})
+ save()
 }
 get('next').onclick=()=>{example++;show(true)}
 get('reveal').onclick=()=>{
@@ -108,7 +123,7 @@ get('again').onclick=()=>apply(1);get('hard').onclick=()=>apply(2);get('good').o
 get('out').onclick=()=>{
  if(typeof manual!=='undefined' && manual){exportCards(pack,votes);return}
  const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,id:pack.id,votes})],{type:'application/json'}))
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({version:cancelled.length?2:1,id:pack.id,votes,cancelled})],{type:'application/json'}))
  a.download='Nagi-respostas-'+pack.id.slice(0,8)+'.json'
  document.body.appendChild(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(a.href),60000)

@@ -21,7 +21,10 @@ const TABLES: &[&str] = &[
     "anki_media",
     "examples",
     "anki_context",
+    "card_study",
+    "review_void",
     "reviews",
+    "review_context",
     "review_examples",
     "review_policies",
     "review_skills",
@@ -75,14 +78,14 @@ fn export_data(c: &Connection, p: &Value) -> Result<Value> {
         tx.execute_batch("INSERT OR IGNORE INTO take_work SELECT work FROM sessions UNION SELECT work FROM tracking UNION SELECT id FROM works WHERE position>0 OR progress<>'' OR status='Concluída';")?;
     }
     let mut data =
-        json!({"format":"nagi/1","stamp":stamp(),"options":p["options"],"progress":history});
+        json!({"format":if tx.prepare("SELECT 1 FROM review_void WHERE card IN take_card")?.exists([])? {"nagi/2"}else{"nagi/1"},"stamp":stamp(),"options":p["options"],"progress":history});
     for table in TABLES {
         let filter = match *table {
             "works" => "id IN take_work",
             "cards" => "id IN take_card",
-            "tags" | "card_format" | "card_extras" | "anki_notes" | "examples" | "reviews" => "card IN take_card",
+            "tags" | "card_format" | "card_extras" | "anki_notes" | "examples" | "card_study" | "review_void" | "reviews" => "card IN take_card",
             "anki_context" => "example IN (SELECT id FROM examples WHERE card IN take_card)",
-            "review_examples" | "review_policies" | "review_skills" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
+            "review_examples" | "review_context" | "review_policies" | "review_skills" => "review IN (SELECT id FROM reviews WHERE card IN take_card)",
             "anki_media" if p["media"] == true => {
                 "guid IN (SELECT guid FROM anki_notes WHERE card IN take_card)"
             }
@@ -345,13 +348,14 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
         ensure!(input.size() <= 256 * 1024 * 1024, "Manifesto grande demais");
         serde_json::from_reader(input.take(256 * 1024 * 1024))?
     };
-    ensure!(data["format"] == "nagi/1", "Versão de pacote desconhecida");
+    ensure!(matches!(data["format"].as_str(),Some("nagi/1"|"nagi/2")), "Versão de pacote desconhecida");
     if from_device {
         ensure!(
             data["delta"] == true,
             "Esperado um pacote de alterações do Android"
         );
     }
+    let supports_undo = data["format"]=="nagi/2";
     let delta = data["delta"] == true;
     let progress = data["progress"] == true;
     let selected:HashSet<String>=data["lanWorks"].as_array().into_iter().flatten().filter_map(|v|v.as_str().map(str::to_owned)).collect();
@@ -378,6 +382,9 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
                     "works"
                         | "cards"
                         | "examples"
+                        | "card_study"
+                        | "review_context"
+                        | "review_void"
                         | "reviews"
                         | "review_examples"
                         | "review_policies"
@@ -418,6 +425,17 @@ pub fn read(root: &Path, c: &mut Connection, path: &Path, from_device: bool) -> 
             if let Some(id) = cards.get(text(row, "card")) {
                 row["card"] = json!(id);
             }
+            if t=="review_void" {
+                ensure!(supports_undo,"Cancelamento em pacote incompatível.");
+                crate::study_actions::cancel(&tx,row)?;
+                update.insert(required(row,"card")?.to_owned());
+                continue;
+            }
+            if t=="reviews" && crate::study_actions::cancelled(&tx,required(row,"id")?)?{
+                update.insert(required(row,"card")?.to_owned());
+                continue;
+            }
+            if matches!(t,"review_examples"|"review_context"|"review_policies"|"review_skills") && crate::study_actions::cancelled(&tx,required(row,"review")?)? {continue;}
             if let Some(id) = examples.get(text(row, "example")) {
                 row["example"] = json!(id);
             }

@@ -217,9 +217,11 @@ export function forecast(cards,reviews,now,extra=0,light=false,eligible=c=>c.due
   let fresh=0
   for(const c of cards){
     if(c.suspended)continue
-    if(!c.reps&&!c.last_review){fresh++;continue}
-    const i=eligible(c)?0:days.findIndex(d=>d.until>c.due)
-    if(i>=0&&!(i===0&&c.due<=now&&!eligible(c)))days[i].reviews++
+    const due=Math.max(c.due||0,c.deferred||0)
+    if(!c.reps&&!c.last_review){if(due<=now)fresh++;continue}
+    const ready=!(c.deferred>now)&&eligible(c)
+    const i=ready?0:days.findIndex(d=>d.until>due)
+    if(i>=0&&!(i===0&&due<=now&&!ready))days[i].reviews++
   }
   const durations=reviews.filter(r=>r.stamp<=now&&r.stamp>=now-90*86400000&&r.duration>=300&&r.duration<=180000)
     .map(r=>r.duration).sort((a,b)=>a-b)
