@@ -703,6 +703,15 @@ impl RwkvRuntime {
         Ok(())
     }
 
+    /// Nagi: stream the lossless state into a bounded, checksummed container.
+    pub fn write_snapshot(&self, out: &mut impl io::Write) -> Result<(), RwkvError> {
+        if self.poisoned {
+            return Err(RwkvError::Poisoned);
+        }
+        self.inference.write_snapshot(out)?;
+        Ok(())
+    }
+
     /// Writes the existing lossless snapshot format, flushes it and syncs it to
     /// disk. Use a temporary path and promote it only after success: I/O errors
     /// can leave a partial file, but never change the runtime.
@@ -724,7 +733,12 @@ impl RwkvRuntime {
         let file = std::fs::File::open(path)?;
         let len = file.metadata()?.len();
         let mut input = io::BufReader::with_capacity(256 * 1024, file);
-        self.inference.read_snapshot(&mut input, len)?;
+        self.read_snapshot(&mut input, len)
+    }
+
+    /// Nagi: restore from the verified payload of a snapshot container.
+    pub fn read_snapshot(&mut self, input: &mut impl io::Read, len: u64) -> Result<(), RwkvError> {
+        self.inference.read_snapshot(input, len)?;
         self.poisoned = false;
         self.clear_journal();
         self.scores.clear();

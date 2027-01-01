@@ -1,3 +1,4 @@
+import { FullHistory } from './FullHistory'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { call, notifyError, type Card, type Data } from './core'
 import { Modal, type Services } from './ui'
@@ -61,6 +62,7 @@ function History({ api, card: c }: { api: Services; card: Card }) {
       <p>
         {!c.reps
           ? 'Primeira apresentação · ordem de novos do baralho'
+          : api.db.queuePending ? 'Calculando a disponibilidade…'
           : api.db.instant?.scores[c.id] != null
             ? 'O Instant estima ' +
               percent(api.db.instant.scores[c.id]) +
@@ -284,7 +286,9 @@ function Editor({
         )}
       </div>
       {(error || error2) && <p role="alert">{error || error2}</p>}
-      <History api={api} card={c} />
+      <FullHistory db={api.db} cards={[c]}>{db =>
+        <History api={{...api,db}} card={c} />
+      }</FullHistory>
     </div>
   )
 }
@@ -452,10 +456,16 @@ export function BrowserActions({
     [batchField, batchValue, cards, dialog],
   )
   const { error, busy, undo, commit } = useChanges(api)
-  const decks = useMemo(() => [...new Set(cards.map((c) => c.deck))], [cards])
+  const counts = useMemo(() => {
+    const result = new Map<string, number>()
+    if (dialog === 'actions')
+      for (const c of cards) result.set(c.deck, (result.get(c.deck) || 0) + 1)
+    return result
+  }, [cards, dialog])
+  const decks = [...counts.keys()]
   const chosen = decks.length === 1 ? decks[0] : decks.includes(deck) ? deck : ''
   const eligible = useMemo(() => {
-    if (!chosen) return []
+    if (!chosen || api.db.queuePending) return []
     const o = optionsFor(api.db, chosen)
     const q = scheduled(
       api.db,
@@ -465,7 +475,7 @@ export function BrowserActions({
     )
     return o.limit ? q.slice(0, o.limit) : q
   }, [chosen, cards, api.db])
-  const practice = cards.filter((c) => !c.suspended)
+  const practice = dialog === 'actions' ? cards.filter((c) => !c.suspended) : []
   const changes = useMemo(
     () =>
       !find
@@ -512,7 +522,7 @@ export function BrowserActions({
                   <option value="">Escolha um baralho</option>
                   {decks.map((d) => (
                     <option key={d} value={d}>
-                      {d} · {cards.filter((c) => c.deck === d).length}
+                      {d} · {counts.get(d)}
                     </option>
                   ))}
                 </select>
@@ -528,7 +538,7 @@ export function BrowserActions({
                   )
                 }
               >
-                Revisar agora · {eligible.length}
+                {api.db.queuePending ? 'Calculando fila…' : 'Revisar agora · ' + eligible.length}
               </button>
               <button
                 className="secondary"
@@ -625,14 +635,14 @@ export function BrowserActions({
       )}
       {dialog === 'stats' && (
         <Modal title="Estatísticas da seleção" close={close} wide>
-          <ReviewInsights
-            api={api}
+          <FullHistory db={api.db} cards={cards}>{db => <ReviewInsights
+            api={{...api,db}}
             cards={cards}
             openCards={(ids) => {
               selectIds(ids)
               close()
             }}
-          />
+          />}</FullHistory>
         </Modal>
       )}
       {dialog === 'columns' && (

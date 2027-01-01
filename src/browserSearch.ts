@@ -108,6 +108,7 @@ function sourceFilter(db: Data, key: string) {
 
 export function browserSearch(db: Data, query: string, now: number) {
   const terms = lower(query).match(/-?\(|\)|(?:[^\s"()]|"[^"]*")+/g) ?? []
+  if (!terms.length) return db.cards
   const byTerm = new Map<string, number>()
   const identity = (c: Card) =>
     [c.kind, c.term.normalize('NFKC').trim(), c.reading?.normalize('NFKC')].join('\0')
@@ -117,13 +118,17 @@ export function browserSearch(db: Data, query: string, now: number) {
   const week = new Date(now)
   week.setHours(0, 0, 0, 0)
   week.setDate(week.getDate() - 6)
-  for (const r of db.reviews)
-    if (r.grade === 1 && r.stamp >= +week && r.stamp <= now)
-      fails.set(r.card, (fails.get(r.card) || 0) + 1)
+  if (terms.some(t => t.replaceAll('"', '').includes('errors7:'))) {
+    for (const r of db.reviews)
+      if (r.grade === 1 && r.stamp >= +week && r.stamp <= now)
+        fails.set(r.card, (fails.get(r.card) || 0) + 1)
+  }
   type Test = (c: Card) => boolean
   const groups = deckGroups(db)
   const day = new Date(now).setHours(0, 0, 0, 0)
-  const errors = new Set(db.reviews.filter((r) => r.stamp >= day && r.grade === 1).map((r) => r.card))
+  const errors = new Set<string>()
+  if (terms.some(t => t.replaceAll('"','').includes('error')))
+    for (const r of db.reviews) if (r.stamp >= day && r.grade === 1) errors.add(r.card)
   const predicate = (t: string): Test => {
     const negate = t.startsWith('-')
     const raw = t.slice(negate ? 1 : 0).replaceAll('"', '')

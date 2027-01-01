@@ -153,7 +153,8 @@ import { setting } from './jlpt'
 import {CompareSubs} from './CompareSubs'
 import { createPortal } from 'react-dom'
 import { Home } from './Home'
-import { loadDashboard } from './homeSummary'
+import { collectionReader } from './collectionReader'
+import { loadDashboard, loadQueueCounts } from './homeSummary'
 import { Dock, Shortcuts, Captures } from './Workspace'
 import { usePreference } from './preferences'
 import { lateral, reviewTotals, type Pin } from './navigation'
@@ -1610,13 +1611,22 @@ function Detached({options}:{options:DetachedOptions}) {
   const [seed,search] = useState(options.seed)
   const [message,say] = useState('')
   const [error,fail] = useState('')
-  const revision = useRef(0)
   const msg=(value:string)=>say(value)
-  const read=async()=>{
-    const n=++revision.current
-    const next=await call<Data>('snapshot')
-    if(n===revision.current){set(next);fail('')}
-  }
+  const cards=options.label==='cards'
+  const read=useMemo(()=>collectionReader(
+    () => call<Data>(cards ? 'browserSnapshot' : 'snapshot'),
+    next => {
+      set(next)
+      fail('')
+      if (!next.queuePending) return
+      const apply = (instant: Data['instant']) => set(current =>
+        current === next ? { ...current, queuePending: false, instant } : current)
+      void call<Data['instant']>('instant').then(apply).catch(e => {
+        apply(null)
+        say(notifyError(e))
+      })
+    }
+  ),[cards])
   const refresh=async()=>{
     await read()
     await emitTo('main','nagi-captured',{window:options.label}).catch(()=>{})
@@ -1629,14 +1639,18 @@ function Detached({options}:{options:DetachedOptions}) {
   useEffect(()=>{
     const sync=()=>void read().catch(e=>fail(notifyError(e)))
     const subs=[listen<string>('nagi-query',({payload})=>search(payload)),
-      listen('nagi-captured',sync), listen('nagi-learning',sync)]
-    window.addEventListener('focus',sync)
+      listen('nagi-captured',sync), listen<{window:string}>('nagi-learning',({payload})=>{
+        // Card edits already await refresh() after the command. Only updates
+        // from other windows can invalidate that read.
+        if(!cards || payload.window !== options.label) sync()
+      })]
+    const focus=()=>void read(false).catch(e=>fail(notifyError(e)))
+    window.addEventListener('focus',focus)
     sync()
-    return ()=>{window.removeEventListener('focus',sync);subs.forEach(off=>void off.then(fn=>fn()))}
-  },[])
+    return ()=>{window.removeEventListener('focus',focus);subs.forEach(off=>void off.then(fn=>fn()))}
+  },[read])
   const api=db && {db,msg,refresh}
   const run=(task:Promise<unknown>)=>void task.catch(e=>msg(notifyError(e)))
-  const cards=options.label==='cards'
   const captures=options.label==='captures'
   const Icon=cards||captures?Layers3:BookOpenText
   return <>
@@ -1691,6 +1705,7 @@ function App() {
   const revision = useRef(0)
   const fullCollection = useRef(false)
   const requestNumber = useRef(0)
+  const queueReady = useRef(false)
   const applyGrade = (answer: SavedGrade) => {
     revision.current++
     set((old) => recordAnswer(old, answer))
@@ -1701,12 +1716,29 @@ function App() {
     let data: Data, current: number
     do {
       current = revision.current
-      data = fullCollection.current ? await call<Data>('snapshot') : await loadDashboard()
+      data = fullCollection.current ? await call<Data>('snapshot') : await loadDashboard(!queueReady.current)
       if (request !== requestNumber.current) return
     } while (revision.current !== current)
     if (!data.homeTotals) fullCollection.current = true
     observeVideos(data)
     set(data)
+    if (data.homeTotals?.pending) {
+      // Keep the library usable while Instant builds the first queue. Never let
+      // an old count overwrite a refresh, a grade or navigation to a full view.
+      const active = () => request === requestNumber.current && !fullCollection.current &&
+        revision.current === current
+      void loadQueueCounts().then(counts => {
+        if (!active()) return
+        queueReady.current = true
+        set(old => old.homeTotals === data.homeTotals
+          ? { ...old, homeTotals: { ...data.homeTotals!, ...counts } } : old)
+      }).catch(e => {
+        if (!active()) return
+        queueReady.current = true
+        msg(notifyError(e))
+        void refresh().catch(err => error(notifyError(err)))
+      })
+    } else if (data.homeTotals) queueReady.current = true
     void recoverVideoEndings(data).then(works=>{
       if(request===requestNumber.current && works!==data.works)
         set(old=>old.works===data.works?{...old,works}:old)
@@ -2033,10 +2065,13 @@ function App() {
   const minute = Math.floor(clock / 60_000)
   const lastMinute = useRef(minute)
   useEffect(() => {
+    // Do not restart a long initial replay at the minute boundary. Catch
+    // up once it completes, even if more than one minute elapsed.
+    if (db.homeTotals?.pending) return
     if (minute !== lastMinute.current && db.homeTotals && !fullCollection.current)
       void refresh().catch((e) => msg(notifyError(e)))
     lastMinute.current = minute
-  }, [minute])
+  }, [minute, db.homeTotals?.pending])
   useEffect(() => {
     if (!ready || focus || !db.reviews.length || (tab !== 'Início' && tab !== 'Revisão')) return
     if (db.instant && Math.floor(db.instant.asOf / 60_000) === minute) return

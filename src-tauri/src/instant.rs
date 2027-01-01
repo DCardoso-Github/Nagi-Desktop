@@ -1,5 +1,6 @@
 //! RWKV-Instant decides eligibility only. FSRS-7 owns memory and the fallback dates.
 //! Source and model pins, validation and attribution are documented in docs/fushi.md.
+mod checkpoint;
 use anyhow::{Result, ensure};
 use fushi_rwkv::{Model, ReviewInput, RwkvRuntime, SMALL_MODEL_INT8_SHA256};
 use rusqlite::Connection;
@@ -61,6 +62,8 @@ fn input(a: &Answer, at: i64, previous: Option<i64>, zone: i64, kind: Option<i64
 struct Engine {
     runtime: RwkvRuntime,
     model_path: std::path::PathBuf,
+    checkpoint: Option<std::path::PathBuf>,
+    checkpoint_at: usize,
     zone: i64,
     history: Vec<Answer>,
     // Last answer index and whether this card has ever graduated.
@@ -83,6 +86,8 @@ impl Engine {
         Ok(Self {
             runtime: RwkvRuntime::new(&model, model.kind().default_precision(), 2)?,
             model_path: path.to_owned(),
+            checkpoint: None,
+            checkpoint_at: 0,
             zone,
             history: Vec::new(),
             last: BTreeMap::new(),
@@ -93,29 +98,40 @@ impl Engine {
     fn score(&mut self, events: Vec<Answer>, now: i64, target: Option<&str>) -> Result<Value> {
         if events.len() != self.history.len() {
             self.cached = None;
-            let mut inputs = Vec::new();
+            // Rebuild the inexpensive per-card index even when a snapshot was restored.
+            // A missing, obsolete or damaged checkpoint simply falls back to full replay.
+            if self.history.is_empty() {
+                if let Some(file) = &self.checkpoint {
+                    self.checkpoint_at = checkpoint::restore(&mut self.runtime, file, &events, self.zone).unwrap_or(0);
+                }
+            }
+            let mut inputs = Vec::with_capacity(events.len() - self.history.len().max(self.checkpoint_at));
             for (i, a) in events.iter().enumerate().skip(self.history.len()) {
                 let last = self
                     .last
                     .get(&a.card)
                     .map(|&(j, learned)| (&events[j], learned));
-                let kind = state(
-                    last.map(|(p, learned)| (p.grade, learned, day(p.at, self.zone))),
-                    day(a.at, self.zone),
-                );
-                inputs.push(input(
-                    a,
-                    a.at,
-                    last.map(|(p, _)| p.at),
-                    self.zone,
-                    Some(kind),
-                ));
+                if i >= self.checkpoint_at {
+                    let kind = state(
+                        last.map(|(p, learned)| (p.grade, learned, day(p.at, self.zone))),
+                        day(a.at, self.zone),
+                    );
+                    inputs.push(input(
+                        a,
+                        a.at,
+                        last.map(|(p, _)| p.at),
+                        self.zone,
+                        Some(kind),
+                    ));
+                }
                 self.last.insert(
                     a.card.clone(),
                     (i, a.grade != 1 || last.is_some_and(|(_, b)| b)),
                 );
             }
-            self.runtime.replay(&inputs, false)?;
+            if !inputs.is_empty() {
+                self.runtime.replay(&inputs, false)?;
+            }
             self.history = events;
         }
         if let Some(card)=target {
@@ -123,6 +139,13 @@ impl Engine {
             let a=&self.history[i];
             let p=self.runtime.query(&[input(a,now,Some(a.at),self.zone,None)])?;
             return Ok(json!(p.first().copied().filter(|v|(0.0..=1.0).contains(v))));
+        }
+        // Never block a grade to persist a cache. Rate-limit retries on a read-only disk.
+        if self.history.len() - self.checkpoint_at >= checkpoint::STRIDE {
+            if let Some(file) = &self.checkpoint {
+                let _ = checkpoint::save(&self.runtime, file, &self.history, self.zone);
+                self.checkpoint_at = self.history.len();
+            }
         }
         let minute = now / 60_000;
         if let Some((m, v)) = &self.cached {
@@ -164,23 +187,13 @@ impl Engine {
     }
 }
 
-fn evaluate_for(cache: &mut Option<Engine>, c: &Connection, now: i64, zone: i64,target:Option<&str>) -> Result<Value> {
-    let mut q = c.prepare("SELECT r.card,c.deck,r.stamp,r.grade,r.duration FROM reviews r JOIN cards c ON c.id=r.card WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id")?;
-    let events = q
-        .query_map([], |r| {
-            Ok(Answer {
-                card: r.get(0)?,
-                deck: r.get(1)?,
-                at: r.get(2)?,
-                grade: r.get(3)?,
-                duration: r.get(4)?,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    ensure!(
-        events.iter().all(|a| (0..=now).contains(&a.at)),
-        "Confira a data e a hora do dispositivo"
-    );
+fn evaluate_for(
+    cache: &mut Option<Engine>,
+    c: &Connection,
+    now: i64,
+    zone: i64,
+    target: Option<&str>,
+) -> Result<Value> {
     let path = Path::new(c.path().unwrap_or_default())
         .parent()
         .map(|p| p.join("srs").join(MODEL_FILE));
@@ -200,14 +213,41 @@ fn evaluate_for(cache: &mut Option<Engine>, c: &Connection, now: i64, zone: i64,
         )
     });
     let path = path.ok_or_else(|| anyhow::anyhow!("Perfil indisponível"))?;
+    let checkpoint = c
+        .path()
+        .map(Path::new)
+        .filter(|p| p.is_absolute() && p.ends_with("study.sqlite"))
+        .map(|p| p.with_file_name("instant-cache-v1.bin"));
+    // In FSRS-only installations, skip reading the entire history for an unavailable model.
+    ensure!(path.is_file(), "Modelo indisponível");
+    let mut q = c.prepare("SELECT r.card,c.deck,r.stamp,r.grade,r.duration FROM reviews r JOIN cards c ON c.id=r.card WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp,r.id")?;
+    let events = q
+        .query_map([], |r| {
+            Ok(Answer {
+                card: r.get(0)?,
+                deck: r.get(1)?,
+                at: r.get(2)?,
+                grade: r.get(3)?,
+                duration: r.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    ensure!(
+        events.iter().all(|a| (0..=now).contains(&a.at)),
+        "Confira a data e a hora do dispositivo"
+    );
     // Rebuild on a profile change, retroactive import, deck change, deletion or time zone change.
-    if cache
-        .as_ref()
-        .is_none_or(|s| s.model_path != path || s.zone != zone || !events.starts_with(&s.history))
-    {
-        *cache = Some(Engine::new(zone, &path)?);
+    if cache.as_ref().is_none_or(|s| {
+        s.model_path != path
+            || s.checkpoint != checkpoint
+            || s.zone != zone
+            || !events.starts_with(&s.history)
+    }) {
+        let mut engine = Engine::new(zone, &path)?;
+        engine.checkpoint = checkpoint;
+        *cache = Some(engine);
     }
-    cache.as_mut().unwrap().score(events, now,target)
+    cache.as_mut().unwrap().score(events, now, target)
 }
 
 fn evaluate(cache:&mut Option<Engine>,c:&Connection,now:i64,zone:i64)->Result<Value>{
@@ -262,6 +302,65 @@ mod tests {
         assert!(evaluate(&mut cache, &c, 10000, 0).is_err());
         Ok(())
     }
+    #[test]
+    fn checkpoint_matches_replay_and_rejects_stale_inputs() -> Result<()> {
+        let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let weights = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../.tools/rwkv-model")
+            .join(MODEL_FILE);
+        let events: Vec<Answer> = (1..=6)
+            .map(|i| Answer {
+                card: if i % 2 == 0 { "a".into() } else { "b".into() },
+                deck: "空".into(),
+                at: i * DAY,
+                grade: if i == 1 { 1 } else { 3 },
+                duration: 2500,
+            })
+            .collect();
+        let now = 8 * DAY;
+        let mut seed = Engine::new(0, &weights)?;
+        let before = seed.score(events[..4].to_vec(), now, None)?;
+        checkpoint::save(&seed.runtime, &file, &seed.history, 0)?;
+        let run = |input: &[Answer], zone: i64, expected: usize| -> Result<Value> {
+            let mut restored = Engine::new(zone, &weights)?;
+            restored.checkpoint = Some(file.clone());
+            let actual = restored.score(input.to_vec(), now, None)?;
+            assert_eq!(restored.checkpoint_at, expected);
+            let mut fresh = Engine::new(zone, &weights)?;
+            assert_eq!(actual, fresh.score(input.to_vec(), now, None)?);
+            assert_eq!(
+                restored.score(input.to_vec(), now + 60000, Some("a"))?,
+                fresh.score(input.to_vec(), now + 60000, Some("a"))?
+            );
+            Ok(actual)
+        };
+        assert_eq!(before, run(&events[..4], 0, 4)?);
+        run(&events, 0, 4)?;
+        run(&events[..3], 0, 0)?;
+        run(&events, 3600000, 0)?;
+        for field in 0..5 {
+            let mut changed = events.clone();
+            match field {
+                0 => changed[1].grade = 1,
+                1 => changed[1].duration += 1,
+                2 => changed[1].deck.push('a'),
+                3 => changed[1].card.push('b'),
+                _ => changed[1].at += 1,
+            }
+            run(&changed, 0, 0)?;
+        }
+        let mut bytes = std::fs::read(&file)?;
+        // The streamed payload must still be the exact native snapshot.
+        assert_eq!(&bytes[40..], seed.runtime.snapshot()?.as_slice());
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&file, &bytes)?;
+        run(&events, 0, 0)?;
+        std::fs::write(&file, &bytes[..24])?;
+        run(&events, 0, 0)?;
+        std::fs::remove_file(file)?;
+        Ok(())
+    }
+
     #[test]
     fn rejects_missing_and_damaged_weights() -> Result<()> {
         let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

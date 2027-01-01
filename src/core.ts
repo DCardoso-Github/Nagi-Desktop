@@ -160,7 +160,10 @@ export type Data = {
   deckNames?: string[]
   libraryRevision?: number
   drafts?: number
-  homeTotals?: { due: number; fresh: number; answers: { stamp: number; total: number }[] }
+  // Only the detached card browser receives a rolling review window.
+  partialHistory?: boolean
+  queuePending?: boolean
+  homeTotals?: { pending?: boolean; due: number; fresh: number; answers: { stamp: number; total: number }[] }
   instant?: import('./reviewQueue').Instant | null
   trash?: Pick<Work, 'id' | 'kind' | 'title'>[]
   works: Work[]
@@ -220,7 +223,7 @@ const captures = new Set<Promise<unknown>>()
 export const finishCaptures = () => Promise.allSettled([...captures])
 export const call = <T = unknown>(action: string, payload: object = {}) => {
   const pending = invoke<T>('request', { action, payload })
-  if (action === 'snapshot' || action === 'homeSummary') return pending.then(data => {
+  if (action === 'snapshot' || action === 'browserSnapshot' || action === 'homeSummary') return pending.then(data => {
     // Normalize the visible labels without touching originals or stored provider records.
     const view = data as Partial<Data>
     if(view.works && view.sessions) Object.assign(view,project(view.works,view.sessions,collectionSettings(view.settings||[]),view.settings))

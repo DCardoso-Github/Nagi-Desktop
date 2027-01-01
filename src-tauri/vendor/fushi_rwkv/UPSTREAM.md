@@ -188,3 +188,7 @@ RWKV_UPSTREAM_SHA=c639bcec696f2317f9bb9a736d433b9d6c0d9c56 \
   与之交互的用户提供对应源码（含本 crate 与任何修改）。
 - 上游重新同步时：在 kuma3-anki-core 新提交上重复「删了什么 / 改了什么」，重新生成黄金值并核对，
   更新本文件与 `src/lib.rs` 的 `UPSTREAM_SHA`。
+
+## Nagi Desktop 0.34.1
+
+The Rust wrapper exposes the existing streaming snapshot reader and writer for Nagi’s bounded cache. The model, inference code, snapshot format and C ABI are unchanged.

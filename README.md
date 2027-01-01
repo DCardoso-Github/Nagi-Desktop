@@ -156,6 +156,8 @@ Atualize todos os computadores antes de sincronizar respostas desfeitas. As corr
 
 O aplicativo usa **Tauri 2** e **Rust** para integrar os recursos do Windows, **React 19** e **TypeScript** na interface e **SQLite** para armazenamento local. A [documentação dos componentes](docs/componentes.md) reúne as referências aos motores de revisão, reprodução e reconhecimento de texto.
 
+[Desempenho em coleções grandes](docs/desempenho-colecoes.md) reúne as medições em produção, os limites do cache de revisão e as instruções para repetir o teste.
+
 Síntese de voz com [VOICEVOX](https://voicevox.hiroshiba.jp/) · VOICEVOX:四国めたん · VOICEVOX:ずんだもん
 
 <sub>Capturas do Nagi Desktop 0.33.0 no Windows. As imagens do leitor, do recorte de mangá e da transcrição são da galeria de versões anteriores.</sub>

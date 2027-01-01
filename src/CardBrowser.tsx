@@ -1,3 +1,4 @@
+import { FullHistory } from './FullHistory'
 import {BrowserActions} from './ReviewExtras'
 import {optionsFor, orderNew} from './deckOptions'
 import { BrowserDivider } from './BrowserDivider'
@@ -92,8 +93,9 @@ export function CardBrowser({
   const { db, refresh, msg } = api
   const [sourcesOpen, sources] = useState(false)
   const [health,openHealth]=useState(false),[undoCare,rememberCare]=useState<Repair[]>([])
-  const groups = deckGroups(db)
-  const workFilters = useMemo(() => sourceGroups(db), [db])
+  // A new score map changes due status but leaves the collection indexes intact.
+  const groups = useMemo(() => deckGroups(db), [db.cards, db.examples, db.works, db.settings])
+  const workFilters = useMemo(() => sourceGroups(db), [groups])
   const [openSource, expandSource] = useState('')
   const citations = useMemo(() => [
     ...workFilters.flatMap(g=>[[g.title,g.key],...g.children.map(c=>[g.title+' · '+c.title,c.key])]),
@@ -162,13 +164,21 @@ export function CardBrowser({
     window.addEventListener('focus', update)
     return () => {clearInterval(id);window.removeEventListener('focus',update)}
   }, [])
-  const tagList = useMemo(() => [...new Set(db.cards.flatMap((c) => tags(c.labels)))].sort(), [db])
-  const list=useMemo(()=>browserSearch(db,q,now).filter(c=>!scope||scope.has(c.id)),[db,q,now,scope])
+  const tagList = useMemo(() => [...new Set(db.cards.flatMap((c) => tags(c.labels)))].sort(), [db.cards])
+  const awaitingQueue = db.queuePending && /is:due\b/i.test(q.normalize('NFKC').replaceAll('"', ''))
+  const list=useMemo(()=>{
+    if(awaitingQueue) return []
+    const matches = browserSearch(db,q,now)
+    return scope ? matches.filter(c=>scope.has(c.id)) : matches
+  },[db,q,now,scope,awaitingQueue])
+  const needsPositions = sort==='position' || keys.includes('position')
+  const positionTime = needsPositions ? now : 0
   const positions=useMemo(()=>{
     const index=new Map<string,number>()
+    if (!needsPositions) return index
     for(const [deck,items] of groups.groups)orderNew([...items].filter(c=>!c.reps&&!c.suspended&&(c.deferred||0)<=now),optionsFor(db,deck),now).forEach((c,i)=>index.set(c.id,i+1))
     return index
-  },[groups,db,now])
+  },[groups,db.settings,positionTime,needsPositions])
   const sortValue=(c:Card,k:Column)=>k==='position'?positions.get(c.id):c[k]
   const rows = useMemo(() => {
     const compare = new Intl.Collator('ja', { numeric: true })
@@ -185,7 +195,7 @@ export function CardBrowser({
   const page = rows.slice(start, start + size)
   const active = page.find((g) => g[0].id === focus) || page[0]
   const card = active?.[0]
-  const selected = list.filter((c) => picked.has(c.id))
+  const selected = useMemo(() => picked.size ? list.filter(c => picked.has(c.id)) : [], [list,picked])
   const pageIds = page.flat().map((c) => c.id)
   const all = pageIds.length > 0 && pageIds.every((id) => picked.has(id))
   const form = card && (drafts[card.id] ?? fields(card))
@@ -286,6 +296,7 @@ export function CardBrowser({
       ? 'Suspenso'
       : !c.reps
         ? 'Novo'
+        : db.queuePending ? 'Calculando…'
         : eligible(c, db.instant, now)
           ? 'A revisar'
           : date(c.due)
@@ -655,7 +666,7 @@ export function CardBrowser({
                 })}
               </tbody>
             </table>
-            {!page.length && <p className="empty">Nenhum cartão encontrado.</p>}
+            {!page.length && <p className="empty">{awaitingQueue ? 'Calculando a fila de revisão…' : 'Nenhum cartão encontrado.'}</p>}
           </div>
           <footer>
             <small>
@@ -750,13 +761,14 @@ export function CardBrowser({
           </form>
         )}
       </div>
-      {health&&<CareReport api={api} cards={selected.length?selected:list} close={()=>openHealth(false)}
+      {health&&<FullHistory db={db} cards={selected.length?selected:list} close={()=>openHealth(false)}>{complete =>
+        <CareReport api={{...api,db:complete}} cards={selected.length?selected:list} close={()=>openHealth(false)}
         undo={undoCare} remember={rememberCare} open={c=>{
           openHealth(false)
           const i=rows.findIndex(g=>g.some(x=>x.id===c.id))
           if(i>=0&&rows[i][0].id===c.id){move(Math.floor(i/size)*size);choose(c.id);toggle(true)}
           else view([c])
-        }}/>}
+        }}/> }</FullHistory>}
       {targets && <AudioBatch api={api} cards={targets} close={()=>audio(undefined)}/>}
       {preview && (
         <CardExplorer

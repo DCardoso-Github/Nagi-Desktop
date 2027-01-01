@@ -75,6 +75,7 @@ fn estimate(
     reading: &str,
     word: &str,
     index: &Index,
+    has_meta: bool,
 ) -> Result<Option<u8>> {
     if word.chars().count() > 18 || word.contains(['。', '？', '！', '、']) {
         return Ok(None);
@@ -91,27 +92,29 @@ fn estimate(
     // Compare ranks, not counts. Count each corpus once even when it lists
     // several spellings or parts of speech for the same reading.
     let mut ranks = HashMap::<String, u64>::new();
-    let mut stmt = db.prepare_cached("SELECT dict,reading,info FROM meta m LEFT JOIN preferences p ON p.title=m.dict
-        WHERE term=? AND kind='freq' AND dict IN ('CC100','BCCWJ','JPDBv2㋕') AND COALESCE(p.enabled,1)=1")?;
-    let mut rows = stmt.query([raw])?;
-    while let Some(row) = rows.next()? {
-        let kana = row.get::<_, Option<String>>(1)?.unwrap_or_default();
-        if !reading.is_empty() && !kana.is_empty() && normalize(&kana) != reading {
-            continue;
-        }
-        let Ok(info) = serde_json::from_str::<Value>(&row.get::<_, String>(2)?) else {
-            continue;
-        };
-        let freq = &info["frequency"];
-        if let Some(n) = freq
-            .as_u64()
-            .or_else(|| freq["value"].as_u64())
-            .filter(|n| *n > 0)
-        {
-            ranks
-                .entry(row.get(0)?)
-                .and_modify(|old| *old = (*old).min(n))
-                .or_insert(n);
+    if has_meta {
+        let mut stmt = db.prepare_cached("SELECT dict,reading,info FROM meta m LEFT JOIN preferences p ON p.title=m.dict
+            WHERE term=? AND kind='freq' AND dict IN ('CC100','BCCWJ','JPDBv2㋕') AND COALESCE(p.enabled,1)=1")?;
+        let mut rows = stmt.query([raw])?;
+        while let Some(row) = rows.next()? {
+            let kana = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            if !reading.is_empty() && !kana.is_empty() && normalize(&kana) != reading {
+                continue;
+            }
+            let Ok(info) = serde_json::from_str::<Value>(&row.get::<_, String>(2)?) else {
+                continue;
+            };
+            let freq = &info["frequency"];
+            if let Some(n) = freq
+                .as_u64()
+                .or_else(|| freq["value"].as_u64())
+                .filter(|n| *n > 0)
+            {
+                ranks
+                    .entry(row.get(0)?)
+                    .and_modify(|old| *old = (*old).min(n))
+                    .or_insert(n);
+            }
         }
     }
     let mut ranks: Vec<_> = ranks.into_values().collect();
@@ -147,6 +150,7 @@ fn frequency(word:&str)->Option<u32>{
 pub fn enrich(db: &Connection, entries: &mut [Value]) -> Result<()> {
     let idx = reference();
     let mut estimates = HashMap::new();
+    let has_meta = db.prepare("SELECT 1 FROM meta LIMIT 1")?.exists([])?;
     for row in entries {
         if row["kind"]=="term" {
             let raw = text(row,"term");
@@ -191,7 +195,7 @@ pub fn enrich(db: &Connection, entries: &mut [Value]) -> Result<()> {
             let level = if let Some(v) = estimates.get(&key) {
                 *v
             } else {
-                let v = estimate(db, raw, &reading, &word, idx)?;
+                let v = estimate(db, raw, &reading, &word, idx, has_meta)?;
                 estimates.insert(key, v);
                 v
             };

@@ -1,4 +1,4 @@
-// Local WebView2 integration check. Start a debug Tauri build with NAGI_TEST_HOME
+// Local WebView2 integration check. Use test-review-windows.ps1 with NAGI_TEST_HOME
 // pointing at an empty temporary profile. Never modify an existing collection.
 import { chromium } from '@playwright/test'
 import assert from 'node:assert/strict'
@@ -9,7 +9,9 @@ import { setTimeout as pause } from 'node:timers/promises'
 const root = resolve(process.env.NAGI_TEST_HOME || '.')
 assert.match(relative(resolve('.tools'), root), /^review-webview-[a-f0-9-]+$/)
 const dbFile = join(root, 'study.sqlite')
-const file = join(root, 'webview', 'EBWebView', 'DevToolsActivePort')
+const mode = process.argv[2]
+assert.ok(!mode || ['seed','cold','warm'].includes(mode))
+const file = join(root, mode ? 'webview-' + mode : 'webview', 'EBWebView', 'DevToolsActivePort')
 for (let n = 0; n < 160 && (!existsSync(file) || !existsSync(dbFile)); n++) await pause(250)
 const [port, socket] = readFileSync(file, 'utf8').trim().split(/\r?\n/)
 assert.match(port, /^\d+$/)
@@ -24,7 +26,7 @@ const hub = async (key) => {
   await main.locator('.ng-brand').click()
   await main.locator('.ng-hub [data-dest="' + key + '"]').click()
 }
-try {
+async function checkReview() {
   main.setDefaultTimeout(12000)
   await main.locator('.ng-brand').waitFor()
   assert.equal(db.prepare('select count(*) as n from cards').get().n, 0)
@@ -76,7 +78,13 @@ try {
   assert.equal(db.prepare("select reps from cards where id='b'").get().reps, 0)
   await cards.getByRole('button', { name: 'Explorar', exact: true }).click()
   await cards.getByRole('button', { name: /Estatísticas ·/ }).click()
-  await cards.getByLabel('Baralho das estatísticas').selectOption('Vocabulário')
+  const statsDeck = cards.getByLabel('Baralho das estatísticas')
+  await statsDeck.selectOption('Vocabulário')
+  // An external change must refresh the choices without resetting the report.
+  db.exec("UPDATE cards SET deck='Mineração 2' WHERE id='b'")
+  await cards.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await statsDeck.getByText('Mineração 2', { exact: true }).waitFor({ state: 'attached' })
+  assert.equal(await statsDeck.inputValue(), 'Vocabulário')
   await cards.locator('.ng-tabs').getByText('Simulação', { exact: true }).click()
   await cards.getByRole('button', { name: 'Comparar', exact: true }).click()
   await cards
@@ -131,6 +139,12 @@ try {
   console.log(
     'OK · seleção 8/30, duas janelas, baralho exato, desfazer, corrigir, simular e abrir grupo no navegador.',
   )
+}
+try {
+  if (mode) {
+    const {benchmark} = await import('./benchmark-review-windows.mjs')
+    await benchmark({main,context,db,root,mode})
+  } else await checkReview()
 } catch (e) {
   for (const page of context.pages())
     console.error(

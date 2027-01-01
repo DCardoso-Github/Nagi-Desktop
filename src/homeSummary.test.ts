@@ -61,3 +61,10 @@ it('aceita acentos e largura alternativa, preservando o dakuten e o handakuten',
   expect(pickerKey('ｶﾞ')).toBe('ガ')
   expect(new Set(['は', 'ば', 'ぱ'].map(pickerKey)).size).toBe(3)
 })
+
+it('preserva a atividade e diferencia uma contagem pendente de uma fila vazia', () => {
+  const waiting = dashboardView({ ...data, pending: true, due: 0 })
+  expect(waiting.homeTotals).toMatchObject({ pending: true, fresh: 3 })
+  expect(activity(waiting, date).today.answers).toBe(2)
+  expect(dashboardView({...data, pending: false, due: 0}).homeTotals?.pending).toBe(false)
+})

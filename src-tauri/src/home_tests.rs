@@ -85,7 +85,7 @@ fn home_consistent_with_collection_and_queue() -> Result<()> {
 #[ignore = "Manual IPC payload benchmark, 30 samples per dataset"]
 fn measure_home() -> Result<()> {
     let action = std::env::var("NAGI_BENCH_ACTION").unwrap_or_else(|_|"snapshot".to_string());
-    ensure!(matches!(action.as_str(), "snapshot" | "homeSummary"));
+    ensure!(matches!(action.as_str(), "snapshot" | "homeSummary" | "browserSnapshot"));
     let clients = std::env::var("NAGI_BENCH_CLIENTS").unwrap_or_else(|_| "1".into()).parse::<usize>()?;
     ensure!(clients == 1 || clients == 3);
     for (works,cards,reviews) in [(5,50,250),(200,8000,40000),(1000,20000,100000)] {
@@ -118,5 +118,64 @@ fn measure_home() -> Result<()> {
         println!("{}",json!({"action":action,"works":works,"cards":cards,"reviews":reviews,"clients":clients,"bytes":bytes,"us":samples}));
         std::fs::remove_dir_all(root)?;
     }
+    Ok(())
+}
+
+#[test]
+fn progressive_views_preserve_totals_and_history() -> Result<()> {
+    let root = fixture(2, 8, 32)?;
+    {
+        let c = data::open(&root)?;
+        let dictionary = dict::db(&root)?;
+        c.execute_batch(
+            "INSERT INTO card_trash VALUES('c2',1,'test');
+            INSERT INTO settings VALUES('suspended:c1','1');
+            INSERT INTO card_study(card,deferred) VALUES ('c4',9999999999999);
+            INSERT INTO review_context(review,payload) VALUES('r3','{\"deck\":\"空\"}');",
+        )?;
+        c.execute(
+            "UPDATE reviews SET stamp=?,grade=1 WHERE id='r3'",
+            [stamp() - 3_600_000],
+        )?;
+        dictionary.execute("INSERT INTO levels VALUES('練習','れんしゅう','N2')", [])?;
+        let full = data::snapshot(&c, &dictionary)?;
+        let home = data::dashboard(&c, &Value::Null, true)?;
+        assert_eq!(home["pending"], true);
+        assert_eq!(home["fresh"], 1);
+        assert_eq!(home["answers"], data::home_summary(&c)?["answers"]);
+        let targets = json!({"学習":85});
+        let ready = data::home_with_targets(&c, &targets)?;
+        let counts = data::dashboard_counts(&c, &targets)?;
+        for key in ["due", "fresh"] {
+            assert_eq!(counts[key], ready[key]);
+        }
+        let browser = data::collection(&c, &dictionary, true)?;
+        for key in ["cards", "examples", "settings", "works"] {
+            assert_eq!(browser[key], full[key]);
+        }
+        assert_eq!(browser["partialHistory"], true);
+        assert_eq!(browser["queuePending"], true);
+        assert!(browser.get("instant").is_none());
+        assert_eq!(browser["reviews"].as_array().unwrap().len(), 1);
+        assert_eq!(browser["reviews"][0]["grade"], 1);
+        let history = |p: Value| -> Result<Value> {
+            Ok(serde_json::from_str(&data::browser_history(&c, &p)?)?)
+        };
+        assert_eq!(history(json!({}))?, full["reviews"]);
+        assert_eq!(history(json!({"ids":[]}))?, json!([]));
+        assert!(history(json!({"ids":"c3"})).is_err());
+        let subset = history(json!({"ids":["c3","c3","c2"]}))?;
+        assert_eq!(subset.as_array().unwrap().len(), 4);
+        assert_eq!(subset[0]["reviewMeta"], "{\"deck\":\"空\"}");
+        c.execute("DELETE FROM reviews WHERE id='r3'", [])?;
+        assert_eq!(history(json!({"ids":["c3"]}))?.as_array().unwrap().len(), 3);
+        c.execute("UPDATE cards SET reps=0", [])?;
+        c.execute("UPDATE cards SET due=9999999999999 WHERE id='c5'", [])?;
+        let only_new = data::dashboard(&c, &Value::Null, true)?;
+        assert_eq!(only_new["pending"], false);
+        // Suspension, trash, deferral and a future due date each exclude one card.
+        assert_eq!(only_new["fresh"], 4);
+    }
+    std::fs::remove_dir_all(root)?;
     Ok(())
 }

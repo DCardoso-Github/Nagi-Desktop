@@ -32,7 +32,7 @@ function Summary({ api, go, now }: Pick<Actions, 'api' | 'go'> & { now: number }
   const meta = [
     [<Clock3 />, today.minutes + ' / ' + minutes + ' min', () => edit(true)],
     [<Flame />, streak + (streak === 1 ? ' dia' : ' dias'), () => go('Progresso')],
-    [<Layers3 />, due ? num(due) + ' pendente' + (due === 1 ? '' : 's') : 'Em dia', () => go('Revisão')],
+    [<Layers3 />, db.homeTotals?.pending ? 'Calculando…' : due ? num(due) + ' pendente' + (due === 1 ? '' : 's') : 'Em dia', () => go('Revisão')],
     [null, duration(week.reduce((s, d) => s + d.minutes, 0)), () => go('Progresso')],
     [<CheckCheck />, num(today.answers), () => go('Progresso')],
     [<Sparkles />, num(fresh), () => go('Cartões', 'new-only')],
@@ -207,8 +207,10 @@ export function Home(props:HomeActions) {
     <div className="ng-top">
       <h1>Início</h1>
       {!!db.drafts && <button title="Retomar importação" onClick={()=>add('batch')}><FileStack/>{db.drafts}</button>}
-      <button className="ng-review" data-origin="home-review" onClick={count ? review : ()=>go('Revisão')}>
-        <Layers3/>{count ? <>Revisar <strong>{num(count)}</strong></> : 'Em dia · Baralhos'}
+      <button className="ng-review" data-origin="home-review" aria-busy={!!db.homeTotals?.pending}
+        title={db.homeTotals?.pending ? 'Calculando a fila de revisão' : undefined}
+        onClick={count && !db.homeTotals?.pending ? review : ()=>go('Revisão')}>
+        <Layers3/>{db.homeTotals?.pending ? 'Revisar · Baralhos' : count ? <>Revisar <strong>{num(count)}</strong></> : 'Em dia · Baralhos'}
       </button>
       {!!rows.length && <button aria-label="Adicionar obra" title="Adicionar obra" onClick={()=>add(true)}><Plus/>Adicionar obra</button>}
     </div>

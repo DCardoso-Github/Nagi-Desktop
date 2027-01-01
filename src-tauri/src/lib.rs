@@ -88,16 +88,17 @@ fn rows<P: rusqlite::Params>(c: &Connection, sql: &str, p: P) -> Result<Value> {
         .collect::<Vec<_>>();
     let out = stmt
         .query_map(p, |r| {
-            let mut row = json!({});
+            let mut row = serde_json::Map::with_capacity(keys.len());
             for (i, k) in keys.iter().enumerate() {
-                row[k] = match r.get_ref(i)? {
-                    ValueRef::Integer(n) => json!(n),
-                    ValueRef::Real(n) => json!(n),
-                    ValueRef::Text(t) => json!(String::from_utf8_lossy(t)),
+                let value = match r.get_ref(i)? {
+                    ValueRef::Integer(n) => Value::from(n),
+                    ValueRef::Real(n) => Value::from(n),
+                    ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
                     _ => Value::Null,
                 };
+                row.insert(k.clone(), value);
             }
-            Ok(row)
+            Ok(Value::Object(row))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Value::Array(out))
@@ -290,6 +291,7 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         "jimaku" => online::jimaku(root, p)?,
         "bookmark" => online::bookmark(&mut c, p)?,
         "deck" => learning::deck(&mut c, p)?,
+        "browserSnapshot" => data::collection(&c, &dict::db(root)?, true)?,
         "snapshot" => data::snapshot(&c, &dict::db(root)?)?,
 
         "playQueue" => json!({
@@ -303,6 +305,8 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
             "settings": rows(&c,"SELECT key,value FROM settings WHERE key LIKE 'study:v%' OR key='jlpt.target'",[])?
         }),
         "readerStudyIndex" => reader::study_index(&c)?,
+        "homeCounts" => data::dashboard_counts(&c, &p["targets"])?,
+        "homeSummary" if p["progressive"] == true => data::dashboard(&c, &p["targets"], true)?,
         "homeSummary" => data::home_with_targets(&c, &p["targets"])?,
         "instant" => review::queue(&c),
         "addWork" => data::add_work(&mut c, p)?,
@@ -421,6 +425,32 @@ fn execute(root: &Path, action: &str, p: &Value, app: Option<&tauri::AppHandle>)
         _ => bail!("Ação desconhecida"),
     })
 }
+// SQLite has already encoded these rows. Returning an IPC JSON body avoids
+// escaping the entire history into another string and parsing it a second time.
+#[tauri::command]
+async fn browser_history(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    payload: Value,
+) -> Result<tauri::ipc::Response, String> {
+    if window.label() != "cards" {
+        return Err("Abra o navegador de cartões.".into());
+    }
+    if let Some(reason) = &app.state::<storage::Profile>().failure {
+        return Err(reason.clone());
+    }
+    tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        let _access = storage::access(&app)?;
+        let db = data::open(app.state::<PathBuf>().inner())?;
+        Ok(tauri::ipc::Response::new(data::browser_history(
+            &db, &payload,
+        )?))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
 async fn request(
     window: tauri::WebviewWindow,
@@ -575,7 +605,7 @@ pub fn run() {
                 });
             }
         })
-        .invoke_handler(tauri::generate_handler![request])
+        .invoke_handler(tauri::generate_handler![request, browser_history])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar Nagi");
 }

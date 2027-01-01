@@ -53,7 +53,8 @@ pub fn open(root: &Path) -> Result<Connection> {
     }
     // Additive schema, also usable with previous desktop releases.
     c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS review_policies(
+        "CREATE INDEX IF NOT EXISTS reviews_by_time ON reviews(stamp,id);
+      CREATE TABLE IF NOT EXISTS review_policies(
       review TEXT PRIMARY KEY REFERENCES reviews(id) ON DELETE CASCADE, policy TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS review_skills(
       review TEXT PRIMARY KEY REFERENCES reviews(id) ON DELETE CASCADE,
@@ -145,35 +146,73 @@ pub fn home_summary(c: &Connection) -> Result<Value> {
 }
 
 pub fn home_with_targets(c: &Connection, targets: &Value) -> Result<Value> {
+    dashboard(c, targets, false)
+}
+
+// The first paint does not need a replay of the collection's review history.
+// A pending count is never used to select cards or shown as an empty queue.
+pub fn dashboard(c: &Connection, targets: &Value, progressive: bool) -> Result<Value> {
     let tx = c.unchecked_transaction()?;
-    let mut instant = review::queue(&tx);
-    if instant.is_object() && targets.as_object().is_some_and(|v| !v.is_empty()) {
-        instant["targets"] = targets.clone();
-    }
-    let (due, fresh) = home_counts(&tx, &instant, stamp())?;
+    let (due, fresh, pending) =
+        if progressive {
+            tx.query_row(
+            "SELECT count(*) FILTER (WHERE reps=0 AND due<=?1), count(*) FILTER (WHERE reps>0)>0
+             FROM cards WHERE id NOT IN (SELECT card FROM card_trash)
+             AND NOT EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||cards.id)
+             AND NOT EXISTS(SELECT 1 FROM card_study WHERE card=cards.id AND deferred>?1)",
+            [stamp()], |r| Ok((0, r.get::<_,i64>(0)? as u64, r.get::<_,bool>(1)?)))?
+        } else {
+            let (due, fresh) = queue_counts(&tx, targets)?;
+            (due, fresh, false)
+        };
     // One real timestamp per local day. JS uses the same local calendar as the
     // desktop and keeps its interval union for overlapping immersion sessions.
-    let answers = rows(&tx,
+    let answers = rows(
+        &tx,
         "SELECT min(stamp) stamp,count(*) total FROM reviews
          WHERE card NOT IN (SELECT card FROM card_trash)
-         GROUP BY date(stamp / 1000.0, 'unixepoch', 'localtime')", [])?;
-    let sessions = rows(&tx,
-        "SELECT s.*,w.kind,w.title,m.chars,m.pages,m.listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC", [])?;
+         GROUP BY date(stamp / 1000.0, 'unixepoch', 'localtime')",
+        [],
+    )?;
+    let sessions = rows(
+        &tx,
+        "SELECT s.*,w.kind,w.title,m.chars,m.pages,m.listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",
+        [],
+    )?;
     let drafts: i64 = tx.query_row("SELECT count(*) FROM import_drafts", [], |r| r.get(0))?;
     let summary = json!({
         "works":dashboard_works(&tx)?, "settings":dashboard_settings(&tx)?,
         "libraryRevision":editorial::revision(&tx)?,
-        "sessions":sessions, "answers":answers, "due":due, "fresh":fresh, "drafts":drafts,
+        "sessions":sessions, "answers":answers, "due":due, "fresh":fresh, "pending":pending, "drafts":drafts,
     });
     tx.commit()?;
     Ok(summary)
 }
 
+fn queue_counts(c: &Connection, targets: &Value) -> Result<(u64, u64)> {
+    let mut instant = review::queue(c);
+    if instant.is_object() && targets.as_object().is_some_and(|v| !v.is_empty()) {
+        instant["targets"] = targets.clone();
+    }
+    home_counts(c, &instant, stamp())
+}
+
+pub fn dashboard_counts(c: &Connection, targets: &Value) -> Result<Value> {
+    let tx = c.unchecked_transaction()?;
+    let (due, fresh) = queue_counts(&tx, targets)?;
+    tx.commit()?;
+    Ok(json!({"due":due, "fresh":fresh}))
+}
+
 pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
+    collection(c, d, false)
+}
+
+pub fn collection(c: &Connection, d: &Connection, browser: bool) -> Result<Value> {
     let tx = c.unchecked_transaction()?;
     let mut cards = rows(
         c,
-        "SELECT c.*,EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended,(SELECT usage FROM learning_cards WHERE card=c.id LIMIT 1) usage,coalesce(t.labels,'') labels,x.related,x.memo,
+        "SELECT c.*,NULL AS level,EXISTS(SELECT 1 FROM settings WHERE key='suspended:'||c.id) suspended,(SELECT usage FROM learning_cards WHERE card=c.id LIMIT 1) usage,coalesce(t.labels,'') labels,x.related,x.memo,
           s.override_level AS overrideLevel,s.flag,s.favorite,s.deferred,
           (SELECT active FROM example_sort WHERE card=c.id) exampleOrder,
           (SELECT previous FROM example_sort WHERE card=c.id) previousOrder,
@@ -181,40 +220,96 @@ pub fn snapshot(c: &Connection, d: &Connection) -> Result<Value> {
          FROM cards c LEFT JOIN tags t ON t.card=c.id LEFT JOIN card_extras x ON x.card=c.id LEFT JOIN card_format fmt ON fmt.card=c.id LEFT JOIN card_study s ON s.card=c.id WHERE c.id NOT IN (SELECT card FROM card_trash) ORDER BY created DESC",
         [],
     )?;
-    let mut lookup=d.prepare("SELECT level FROM levels WHERE term=? AND (reading=? OR reading='') ORDER BY reading DESC LIMIT 1")?;
-    for card in cards.as_array_mut().unwrap() {
-        card["level"] = json!(
-            lookup
-                .query_row(params![text(card, "term"), text(card, "reading")], |r| {
-                    r.get::<_, String>(0)
-                })
-                .optional()?
-        );
+    // Hold one dictionary read snapshot instead of opening up to two transactions per card.
+    let lexicon = d.unchecked_transaction()?;
+    if d.prepare("SELECT 1 FROM levels LIMIT 1")?.exists([])? {
+        let mut lookup=d.prepare("SELECT level FROM levels WHERE term=? AND (reading=? OR reading='') ORDER BY reading DESC LIMIT 1")?;
+        for card in cards.as_array_mut().unwrap() {
+            card["level"] = json!(
+                lookup
+                    .query_row(params![text(card, "term"), text(card, "reading")], |r| {
+                        r.get::<_, String>(0)
+                    })
+                    .optional()?
+            );
+        }
     }
-    super::level::enrich(d,cards.as_array_mut().unwrap())?;
+    super::level::enrich(d, cards.as_array_mut().unwrap())?;
+    lexicon.commit()?;
     study_actions::enrich(cards.as_array_mut().unwrap());
-    let snapshot = json!({
+    let mut snapshot = json!({
     "drafts":c.query_row("SELECT count(*) FROM import_drafts", [], |r|r.get::<_,i64>(0))?,
-    "instant":review::queue(c),
     "sources":rows(c,"SELECT * FROM works WHERE kind='Estudo'",[])?,
     "trash":rows(c,"SELECT id,title,kind FROM works WHERE NOT (path='' AND id IN ('demo','yuugure','ame','neko','matsuri')) AND EXISTS(SELECT 1 FROM settings WHERE key='trash:'||works.id) ORDER BY title",[])?,
     "works":dashboard_works(c)?,
     "libraryRevision":editorial::revision(c)?,
-    "cards":cards,"examples":rows(c,"SELECT e.*,EXISTS(SELECT 1 FROM capture_receipts WHERE example=e.id AND origin IS NOT NULL) has_clip,
-        EXISTS(SELECT 1 FROM voice_variants WHERE example=e.id AND enhanced=e.voice) voice_enhanced,
-        (SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY coalesce((SELECT j.key FROM example_sort s,json_each(nullif(s.active,'')) j WHERE s.card=e.card AND j.value=e.id LIMIT 1),2147483647),e.created,e.rowid",[])?,
     "captures":rows(c,"SELECT object example, json_extract(payload,'$.session') session FROM changes WHERE kind='example' AND json_extract(payload,'$.session') IS NOT NULL ORDER BY stamp DESC LIMIT 300",[])?,
     "sessions":rows(c,"SELECT s.*,w.kind,w.title,m.chars,m.pages,min(m.listening,s.seconds) listening FROM sessions s JOIN works w ON w.id=s.work LEFT JOIN session_metrics m ON m.session=s.id ORDER BY s.stamp DESC",[])?,
-    "reviews":rows(c,"SELECT r.*,e.example,s.skill,m.payload AS reviewMeta FROM reviews r LEFT JOIN review_context m ON m.review=r.id LEFT JOIN review_examples e ON r.id=e.review LEFT JOIN review_skills s ON s.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC",[])?,
     "packages":dict::list(d)?,
     "removedPackages":rows(d,"SELECT title FROM removed_packages ORDER BY title",[])?,
     "imports":rows(d,"SELECT * FROM import_log ORDER BY stamp DESC",[])?,
     "levels":rows(d,"SELECT level,count(*) total FROM levels GROUP BY level",[])?,
     "settings":dashboard_settings(c)?
     });
+    // Move the large arrays into the response. json! would clone every object.
+    snapshot["cards"] = cards;
+    snapshot["examples"] = rows(c,"SELECT e.*,EXISTS(SELECT 1 FROM capture_receipts WHERE example=e.id AND origin IS NOT NULL) has_clip,
+        EXISTS(SELECT 1 FROM voice_variants WHERE example=e.id AND enhanced=e.voice) voice_enhanced,
+        (SELECT speaker FROM generated_voice WHERE example=e.id AND e.synth=1) tts,a.translation,a.prompt,a.focus,a.start FROM examples e LEFT JOIN anki_context a ON a.example=e.id WHERE e.card NOT IN (SELECT card FROM card_trash) ORDER BY coalesce((SELECT j.key FROM example_sort s,json_each(nullif(s.active,'')) j WHERE s.card=e.card AND j.value=e.id LIMIT 1),2147483647),e.created,e.rowid",[])?;
+    if browser {
+        // The search filters need seven local days and the daily quota needs today.
+        // An extra day covers timezone and DST changes. History views read the original rows.
+        const WINDOW: i64 = 8 * 86_400_000;
+        snapshot["reviews"] = rows(
+            c,
+            "SELECT card,stamp,grade FROM reviews
+            WHERE stamp>=? AND card NOT IN (SELECT card FROM card_trash) ORDER BY stamp DESC,id DESC",
+            [stamp() - WINDOW],
+        )?;
+        snapshot["partialHistory"] = json!(true);
+        snapshot["queuePending"] = json!(c.prepare("SELECT 1 FROM reviews LIMIT 1")?.exists([])?);
+    } else {
+        snapshot["reviews"] = rows(
+            c,
+            "SELECT r.*,e.example,s.skill,m.payload AS reviewMeta FROM reviews r LEFT JOIN review_context m ON m.review=r.id LEFT JOIN review_examples e ON r.id=e.review LEFT JOIN review_skills s ON s.review=r.id WHERE r.card NOT IN (SELECT card FROM card_trash) ORDER BY r.stamp DESC,r.id DESC",
+            [],
+        )?;
+        snapshot["instant"] = review::queue(c);
+    }
     tx.commit()?;
     Ok(snapshot)
 }
+// Only the history tab, diagnostics and analytics need past answers. Let SQLite
+// encode them in one pass, avoiding a second tree of JSON objects in Rust.
+// The string payload preserves reviewMeta as a string, just like snapshot().
+pub fn browser_history(c: &Connection, p: &Value) -> Result<String> {
+    let filter = match p.get("ids") {
+        None => "",
+        Some(Value::Array(ids)) if ids.iter().all(Value::is_string) => {
+            " AND r.card IN (SELECT value FROM json_each(?1))"
+        }
+        _ => bail!("Seleção inválida."),
+    };
+    let sql = format!(
+        "SELECT json_group_array(json_object(
+        'id',id,'card',card,'stamp',stamp,'grade',grade,'duration',duration,
+        'interval',interval,'due',due,'stability',stability,'difficulty',difficulty,
+        'fast',fast,'example',example,'skill',skill,'reviewMeta',reviewMeta))
+        FROM (SELECT r.*,e.example,s.skill,m.payload AS reviewMeta FROM reviews r
+            LEFT JOIN review_context m ON m.review=r.id
+            LEFT JOIN review_examples e ON r.id=e.review
+            LEFT JOIN review_skills s ON s.review=r.id
+            WHERE r.card NOT IN (SELECT card FROM card_trash){filter} ORDER BY r.stamp DESC,r.id DESC)"
+    );
+    let mut stmt = c.prepare(&sql)?;
+    let encoded: String = if filter.is_empty() {
+        stmt.query_row([], |r| r.get(0))?
+    } else {
+        stmt.query_row([p["ids"].to_string()], |r| r.get(0))?
+    };
+    Ok(encoded)
+}
+
 pub fn add_work(conn: &mut Connection, p: &Value) -> Result<Value> {
     let title = required(p, "title")?.trim();
     let kind = required(p, "kind")?;

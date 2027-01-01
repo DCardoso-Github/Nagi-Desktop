@@ -1,3 +1,4 @@
+import { FullHistory } from './FullHistory'
 import { ExampleEditor, type Fragment } from './ExampleEditor'
 import { CardAudio } from './CardAudio'
 import { DefinitionPicker } from './DefinitionPicker'
@@ -70,7 +71,6 @@ export function CardFields({
     choose(false)
   }
   const examples = arrange(db.examples.filter((e) => e.card === card.id),form.exampleOrder)
-  const reviews = db.reviews.filter((r) => r.card === card.id).sort((a, b) => b.stamp - a.stamp)
   const field = (
     key: Exclude<keyof Draft, 'exampleEdits'>,
     title: string,
@@ -192,15 +192,20 @@ export function CardFields({
               <b>{v}</b>
             </div>
           ))}
-          <strong>
-            <ListChecks /> Respostas · {reviews.length}
-          </strong>
-          {reviews.map((r, i) => (
-            <div key={r.id || i}>
-              <small>{date(r.stamp)}</small>
-              <b>{['', 'Errei', 'Difícil', 'Bom', 'Fácil'][r.grade] || r.grade}</b>
-            </div>
-          ))}
+          <FullHistory db={db} cards={[card]}>
+            {complete => {
+              const reviews = complete.reviews.filter(r => r.card === card.id).sort((a,b) => b.stamp-a.stamp)
+              return <>
+                <strong><ListChecks /> Respostas · {reviews.length}</strong>
+                {reviews.map((r, i) => (
+                  <div key={r.id || i}>
+                    <small>{date(r.stamp)}</small>
+                    <b>{['', 'Errei', 'Difícil', 'Bom', 'Fácil'][r.grade] || r.grade}</b>
+                  </div>
+                ))}
+              </>
+            }}
+          </FullHistory>
         </section>
       )}
     </>
